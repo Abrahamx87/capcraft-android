@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -68,7 +69,16 @@ import kotlinx.coroutines.withContext
  * One stroke of a drawing: its points as fractions of the frame, its brush, colour, opacity and
  * width (a fraction of the frame's width), or an eraser's sweep.
  */
-class DrawStroke(val points: List<Offset>, val brush: String, val color: Color, val alpha: Float, val width: Float, val erase: Boolean)
+class DrawStroke(
+    val points: List<Offset>,
+    val brush: String,
+    val color: Color,
+    val alpha: Float,
+    val width: Float,
+    val erase: Boolean,
+    /** The S Pen's pressure at each point (0 to 1), when the stroke was drawn with it; null for a finger. */
+    val pressures: List<Float>? = null,
+)
 
 /** The drawing being made, kept while the Draw sheet is open. */
 object Drawing {
@@ -229,7 +239,21 @@ private fun paintStroke(canvas: android.graphics.Canvas, stroke: DrawStroke, w: 
                 }
             }
         }
-        else -> canvas.drawPath(path, line(width, argb))
+        else -> {
+            val pressure = stroke.pressures
+            if (pressure != null && pressure.size == stroke.points.size && stroke.points.size > 1) {
+                // drawn with the S Pen: the harder it presses, the thicker the line, segment by segment
+                val segment = line(width, argb)
+                for (i in 1 until stroke.points.size) {
+                    val a = stroke.points[i - 1]
+                    val b = stroke.points[i]
+                    segment.strokeWidth = width * (0.35f + 1.3f * ((pressure[i - 1] + pressure[i]) / 2f).coerceIn(0f, 1f))
+                    canvas.drawLine(a.x * w, a.y * h, b.x * w, b.y * h, segment)
+                }
+            } else {
+                canvas.drawPath(path, line(width, argb))
+            }
+        }
     }
     canvas.restoreToCount(layer)
 }
@@ -241,31 +265,44 @@ private fun paintStroke(canvas: android.graphics.Canvas, stroke: DrawStroke, w: 
 @Composable
 fun DrawSurface(modifier: Modifier) {
     var live by remember { mutableStateOf<List<Offset>>(emptyList()) }
+    // the S Pen's pressure along the stroke being made; null for a finger
+    var livePressure by remember { mutableStateOf<List<Float>?>(null) }
     Canvas(
         modifier
             .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
+                    val pen = down.type == PointerType.Stylus
                     val w = size.width.toFloat()
                     val h = size.height.toFloat()
                     val points = mutableListOf(Offset(down.position.x / w, down.position.y / h))
+                    val pressures = mutableListOf(down.pressure)
                     live = points.toList()
+                    livePressure = if (pen) pressures.toList() else null
                     while (true) {
                         val event = awaitPointerEvent()
                         val c = event.changes.first()
                         if (!c.pressed) break
                         points += Offset(c.position.x / w, c.position.y / h)
+                        pressures += c.pressure
                         live = points.toList()
+                        livePressure = if (pen) pressures.toList() else null
                         c.consume()
                     }
-                    Drawing.strokes += DrawStroke(points.toList(), Drawing.brush, Drawing.color, Drawing.alpha, Drawing.width, Drawing.erasing)
+                    Drawing.strokes += DrawStroke(
+                        points.toList(), Drawing.brush, Drawing.color, Drawing.alpha, Drawing.width, Drawing.erasing,
+                        if (pen) pressures.toList() else null,
+                    )
                     live = emptyList()
+                    livePressure = null
                 }
             },
     ) {
         val all = Drawing.strokes.toList() + listOfNotNull(
-            live.takeIf { it.isNotEmpty() }?.let { DrawStroke(it, Drawing.brush, Drawing.color, Drawing.alpha, Drawing.width, Drawing.erasing) },
+            live.takeIf { it.isNotEmpty() }?.let {
+                DrawStroke(it, Drawing.brush, Drawing.color, Drawing.alpha, Drawing.width, Drawing.erasing, livePressure)
+            },
         )
         drawIntoCanvas { c -> all.forEach { paintStroke(c.nativeCanvas, it, size.width, size.height) } }
     }

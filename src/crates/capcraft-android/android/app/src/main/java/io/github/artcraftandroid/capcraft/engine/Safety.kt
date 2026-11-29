@@ -1,10 +1,38 @@
 package io.github.artcraftandroid.capcraft.engine
 
 import android.content.Context
+import android.os.PowerManager
 import android.os.StatFs
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import java.io.File
 import java.util.Locale
+import org.json.JSONArray
 import org.json.JSONObject
+
+/**
+ * How hot the phone is, as Android's thermal status (0 none ... 3 severe ... 6 shutdown), kept up
+ * to date while the caller is on screen. Used to ease the preview's load before the phone slows down.
+ */
+@Composable
+fun rememberThermalStatus(): Int {
+    val context = LocalContext.current
+    var status by remember { mutableIntStateOf(PowerManager.THERMAL_STATUS_NONE) }
+    DisposableEffect(Unit) {
+        val power = context.getSystemService(PowerManager::class.java)
+        status = runCatching { power?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE }
+            .getOrDefault(PowerManager.THERMAL_STATUS_NONE)
+        val watcher = PowerManager.OnThermalStatusChangedListener { now -> status = now }
+        runCatching { power?.addThermalStatusListener(watcher) }
+        onDispose { runCatching { power?.removeThermalStatusListener(watcher) } }
+    }
+    return status
+}
 
 /**
  * Protections against what makes video editors stall, fail or lose work: an export started without
@@ -83,6 +111,61 @@ object Safety {
         good.copyTo(manifest, overwrite = true)
         true
     }.getOrDefault(false)
+
+    /**
+     * The names of files the timelines use that are no longer on the phone (moved, deleted, or on a
+     * card that was taken out). Files in the bin that no clip uses do not count.
+     */
+    fun missingMedia(projectPath: String): List<String> = runCatching {
+        val manifest = File(projectPath, MANIFEST)
+        if (!manifest.isFile) return@runCatching emptyList<String>()
+        val doc = JSONObject(manifest.readText())
+        val used = HashSet<String>()
+        fun walk(node: Any?) {
+            when (node) {
+                is JSONObject -> {
+                    val keys = node.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val value = node.opt(key)
+                        if (key == "mediaId" && value is String) {
+                            if (value.isNotEmpty()) used.add(value)
+                        } else {
+                            walk(value)
+                        }
+                    }
+                }
+                is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i))
+            }
+        }
+        walk(doc)
+        val bin = doc.optJSONArray("media") ?: return@runCatching emptyList<String>()
+        val missing = mutableListOf<String>()
+        for (i in 0 until bin.length()) {
+            val item = bin.optJSONObject(i) ?: continue
+            if (item.optString("id") !in used) continue
+            val path = item.optString("path")
+            if (path.startsWith("/") && !File(path).exists()) {
+                missing += item.optString("name").ifEmpty { File(path).name }
+            }
+        }
+        missing
+    }.getOrDefault(emptyList())
+
+    /**
+     * Marks the project as being edited and tells whether the last session never closed it (the app
+     * was killed, crashed or lost power). [markClosed] removes the mark on a clean exit.
+     */
+    fun markOpen(projectPath: String): Boolean = runCatching {
+        val mark = File(projectPath, "editing.lock")
+        val crashed = mark.exists()
+        mark.writeText(System.currentTimeMillis().toString())
+        crashed
+    }.getOrDefault(false)
+
+    fun markClosed(projectPath: String) {
+        runCatching { File(projectPath, "editing.lock").delete() }
+    }
 
     /** Export files left in the cache for a day are given back to the phone. */
     fun sweepExports(cacheDir: File) {

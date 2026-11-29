@@ -175,13 +175,16 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         if (session != null) return
         viewModelScope.launch {
             // a document cut short by a crash or a power cut is replaced by the newest good copy
+            var crashed = false
             val opened = withContext(Threads.commands) {
                 Safety.recoverIfBroken(path)
+                crashed = Safety.markOpen(path)
                 runCatching { MobileSession.open(path) }
             }
             opened.onFailure { fail(it); return@launch }
             val s = opened.getOrThrow()
             session = s
+            if (crashed) message = "La última vez la app se cerró de forma inesperada. Tu proyecto se abrió con lo último que se guardó."
             timeline = withContext(Threads.commands) { s.view() }
             // a photo project opened again exports a picture, as it did when it was made
             if (java.io.File(path, PHOTO_MARK).exists()) {
@@ -994,12 +997,14 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 runCatching { session?.save() }
                 Safety.snapshot(path, force = true)
             }
+            Safety.markClosed(path)
         }
     }
 
     override fun onCleared() {
         super.onCleared()
         runCatching { session?.save() }
+        Safety.markClosed(path)
         runCatching { clearPlayback() }
         session?.destroy()
     }

@@ -143,6 +143,15 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
         val size = exportSize(t.width, t.height, res.toUInt())
         val kbps = exportKbps(vm, size[0].toInt(), size[1].toInt())
         val gif = vm.exportGif
+        // a file the project uses that has gone from the phone would stop the export halfway: say which, now
+        vm.saveNow()
+        val missing = withContext(Dispatchers.IO) { Safety.missingMedia(vm.path) }
+        if (missing.isNotEmpty()) {
+            val names = missing.take(3).joinToString(", ")
+            val more = if (missing.size > 3) " y ${missing.size - 3} más" else ""
+            stage = Stage.Failed("Faltan archivos que usa tu proyecto: $names$more. Vuelve a agregarlos o quítalos de la línea de tiempo.")
+            return@LaunchedEffect
+        }
         // a video needs room for two copies and the encoder's work: better to say so now than to stall at 99%
         if (!gif) {
             val problem = Safety.exportRoomProblem(context.applicationContext, t.durationUs, kbps)
