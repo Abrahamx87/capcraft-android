@@ -1,7 +1,11 @@
-# Release pipeline: pushing a version tag (v0.0.1-beta, v0.2.0, v1.0.0-rc.1, …) builds the APK (for
-# 64-bit ARM phones) signed with the release key and publishes it at once as a GitHub release named
-# after the tag, with the commits since the last release as its notes (betas too: while the app is in
-# beta, every release is one). The app's own updater (update/Updater.kt) finds it within a minute.
+# Release pipeline. Two ways in, one result: the APK (for 64-bit ARM phones), signed with the release
+# key, published at once as a GitHub release named after the version, with the commits since the last
+# release as its notes (betas too: while the app is in beta, every release is one). The app's own
+# updater (update/Updater.kt) finds it within a minute.
+#   - Pushing a change of capcraft.version / capcraft.versionCode in gradle.properties to the espanol
+#     branch releases that version: this workflow makes the tag itself. A push that leaves the version
+#     as it is (a tag v<version> already exists) releases nothing.
+#   - Pushing a version tag (v0.0.1-beta, v0.2.0, v1.0.0-rc.1, …) does the same for that tag.
 #
 # A manual run (Actions › Release › Run workflow) is a dry run: it builds the APK at the version in
 # gradle.properties and keeps it as the run's artifact, and releases nothing.
@@ -14,6 +18,7 @@ name: Release
 
 on:
   push:
+    branches: [espanol]
     tags: ['v*']
   workflow_dispatch:
 
@@ -34,10 +39,38 @@ env:
   NDK_VERSION: 29.0.14206865
 
 jobs:
+  # decides whether this run releases: a manual run (dry run) and a tag push always build; a push to
+  # the branch builds only when the version in gradle.properties has no tag yet
+  gate:
+    name: Is there a new version?
+    runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.g.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: g
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != push ] || [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "release=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          v="$(sed -n 's/^capcraft\.version=//p' src/crates/capcraft-android/android/gradle.properties)"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$v" >/dev/null 2>&1; then
+            echo "v$v is already released: nothing to do." >>"$GITHUB_STEP_SUMMARY"
+            echo "release=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "v$v is new: releasing it." >>"$GITHUB_STEP_SUMMARY"
+            echo "release=true" >>"$GITHUB_OUTPUT"
+          fi
+
   apk:
     name: APK
+    needs: gate
+    if: needs.gate.outputs.release == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v7
 
@@ -112,7 +145,7 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             printf '%s' "$KEYSTORE_BASE64" | base64 -d >"$RUNNER_TEMP/release.p12"
             echo "CAPCRAFT_KEYSTORE=$RUNNER_TEMP/release.p12" >>"$GITHUB_ENV"
-          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
             echo "::error::No release key: a release is never signed with the debug key"
             exit 1
           else
@@ -139,7 +172,7 @@ jobs:
           echo >>"$GITHUB_STEP_SUMMARY"
           for apk in dist/*.apk; do
             certs="$("$apksigner" verify --print-certs "$apk")"
-            if [ "$GITHUB_REF_TYPE" = tag ] && grep -q "CN=Android Debug" <<<"$certs"; then
+            if [ "$GITHUB_EVENT_NAME" = push ] && grep -q "CN=Android Debug" <<<"$certs"; then
               echo "::error::$apk is signed with the debug key"
               exit 1
             fi
@@ -162,7 +195,7 @@ jobs:
   release:
     name: GitHub Release
     needs: apk
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -176,11 +209,15 @@ jobs:
           path: dist
 
       - name: Publish the release
+        env:
+          VERSION: ${{ needs.apk.outputs.version }}
         run: |
-          # a release made by hand on github.com (which also makes the tag) only gets the APK added
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          tag="v$VERSION"
+          # a release made by hand on github.com (which also makes the tag) only gets the APK added;
+          # otherwise the release makes its own tag on the commit that was built
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
           else
-            gh release create "$GITHUB_REF_NAME" --latest --verify-tag --title "$GITHUB_REF_NAME" --generate-notes -- dist/*
+            gh release create "$tag" --target "$GITHUB_SHA" --latest --title "$tag" --generate-notes -- dist/*
           fi
-          echo "Release **$GITHUB_REF_NAME** is published: the app updates itself from it." >>"$GITHUB_STEP_SUMMARY"
+          echo "Release **$tag** is published: the app updates itself from it." >>"$GITHUB_STEP_SUMMARY"
