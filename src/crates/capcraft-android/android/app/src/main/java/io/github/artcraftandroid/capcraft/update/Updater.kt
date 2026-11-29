@@ -95,14 +95,24 @@ object Updater {
         return info.longVersionCode / 10
     }
 
-    /** Looks for a newer release. Cheap enough to call every minute: GitHub answers 304 when nothing changed. */
-    suspend fun check(context: Context) {
+    /** The person asked: forget postponing and the cache, look again, and say whether GitHub could be asked. */
+    suspend fun checkNow(context: Context): Boolean {
+        postponed = -1
+        etag = null
+        return check(context)
+    }
+
+    /**
+     * Looks for a newer release. Cheap enough to call every minute: GitHub answers 304 when nothing
+     * changed. False when GitHub could not be asked (no network, busy).
+     */
+    suspend fun check(context: Context): Boolean {
         val s = _state.value
-        if (s is UpdateState.Downloading || s is UpdateState.Installing || s is UpdateState.Failed) return
-        if (!busy.tryLock()) return
+        if (s is UpdateState.Downloading || s is UpdateState.Installing || s is UpdateState.Failed) return true
+        if (!busy.tryLock()) return true
         try {
             val app = context.applicationContext
-            val releases = withContext(Dispatchers.IO) { fetchReleases() } ?: return
+            val releases = withContext(Dispatchers.IO) { fetchReleases() } ?: return false
             val mine = installedBase(app)
             var best: UpdateInfo? = null
             for (i in 0 until releases.length()) {
@@ -134,8 +144,10 @@ object Updater {
                 cur is UpdateState.Available && cur.info.versionBase == best.versionBase -> {}
                 else -> _state.value = UpdateState.Available(best)
             }
+            return true
         } catch (_: Exception) {
             // no network, GitHub busy: try again at the next check
+            return false
         } finally {
             busy.unlock()
         }

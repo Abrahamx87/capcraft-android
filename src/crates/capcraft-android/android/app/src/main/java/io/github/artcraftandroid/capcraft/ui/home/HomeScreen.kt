@@ -1118,7 +1118,27 @@ private fun AboutScreen(onBack: () -> Unit) {
                 "Not affiliated with or endorsed by ByteDance or CapCut.",
                 style = ink(13f, color = Home.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
             )
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(24.dp))
+            // updates come from the app itself: this asks GitHub right now
+            var found by remember { mutableStateOf<String?>(null) }
+            val scope = rememberCoroutineScope()
+            Text(
+                found ?: "Buscar actualizaciones",
+                style = ink(14f, FontWeight.SemiBold, color = Palette.Accent),
+                modifier = Modifier.clickable {
+                    found = "Buscando…"
+                    scope.launch {
+                        val asked = io.github.artcraftandroid.capcraft.update.Updater.checkNow(context)
+                        val state = io.github.artcraftandroid.capcraft.update.Updater.state.value
+                        found = when {
+                            !asked -> "No se pudo buscar. Revisa tu conexión."
+                            state is io.github.artcraftandroid.capcraft.update.UpdateState.Idle -> "Ya tienes la última versión"
+                            else -> "Hay una versión nueva"
+                        }
+                    }
+                }.padding(8.dp),
+            )
+            Spacer(Modifier.height(20.dp))
             // the source, as the licence asks of every copy handed on
             Text("Source code", style = ink(13f, color = Home.Muted))
             Spacer(Modifier.height(4.dp))
