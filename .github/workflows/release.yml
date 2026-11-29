@@ -177,5 +177,10 @@ jobs:
 
       - name: Publish the release
         run: |
-          gh release create "$GITHUB_REF_NAME" --latest --verify-tag --title "$GITHUB_REF_NAME" --generate-notes -- dist/*
+          # a release made by hand on github.com (which also makes the tag) only gets the APK added
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" --latest --verify-tag --title "$GITHUB_REF_NAME" --generate-notes -- dist/*
+          fi
           echo "Release **$GITHUB_REF_NAME** is published: the app updates itself from it." >>"$GITHUB_STEP_SUMMARY"
