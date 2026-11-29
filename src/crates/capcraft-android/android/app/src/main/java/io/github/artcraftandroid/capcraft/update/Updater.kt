@@ -54,7 +54,7 @@ sealed interface UpdateState {
  * Updates CapCraft from inside the app: asks GitHub for the newest release, downloads its APK and
  * hands it to Android's package installer. The same signing key must sign every release.
  *
- * The download uses several connections at once, each taking a piece of the file: where a network
+ * The download uses many connections at once, each taking a piece of the file: where a network
  * path to GitHub limits every single connection, the pieces add up. A cut download resumes where
  * it was.
  */
@@ -62,8 +62,10 @@ object Updater {
     const val REPO = "Abrahamx87/capcraft-android"
     const val ACTION_RESULT = "io.github.artcraftandroid.capcraft.UPDATE_RESULT"
 
-    private const val CONNECTIONS = 6
-    private const val PIECE = 2L * 1024 * 1024
+    // Some networks limit every connection to GitHub's file servers on its own (one gets 40 KB/s, six
+    // got 380): more connections, in smaller pieces, add up to more speed.
+    private const val CONNECTIONS = 24
+    private const val PIECE = 1L * 1024 * 1024
     private const val TRIES = 5
 
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
