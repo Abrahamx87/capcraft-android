@@ -25,6 +25,8 @@ class CapCraftApplication : Application() {
                 Os.setenv("TMPDIR", cacheDir.absolutePath, true)
                 Os.setenv("HOME", filesDir.absolutePath, true)
                 File(cacheDir, "exports").mkdirs()
+                // exports left in the cache for a day are given back to the phone
+                io.github.artcraftandroid.capcraft.engine.Safety.sweepExports(cacheDir)
                 init(filesDir.absolutePath, cacheDir.absolutePath)
                 NativeContext.start(this@CapCraftApplication)
                 engineLoaded = true

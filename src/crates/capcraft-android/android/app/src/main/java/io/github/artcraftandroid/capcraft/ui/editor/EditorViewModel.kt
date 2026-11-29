@@ -23,6 +23,7 @@ import io.github.artcraftandroid.capcraft.core.positionUs
 import io.github.artcraftandroid.capcraft.core.seek
 import io.github.artcraftandroid.capcraft.core.still
 import io.github.artcraftandroid.capcraft.engine.Media
+import io.github.artcraftandroid.capcraft.engine.Safety
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.toBitmap
 import io.github.artcraftandroid.capcraft.engine.userMessage
@@ -173,7 +174,11 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     fun open(incoming: List<Uri>, then: String? = null) {
         if (session != null) return
         viewModelScope.launch {
-            val opened = withContext(Threads.commands) { runCatching { MobileSession.open(path) } }
+            // a document cut short by a crash or a power cut is replaced by the newest good copy
+            val opened = withContext(Threads.commands) {
+                Safety.recoverIfBroken(path)
+                runCatching { MobileSession.open(path) }
+            }
             opened.onFailure { fail(it); return@launch }
             val s = opened.getOrThrow()
             session = s
@@ -960,14 +965,20 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         saveJob?.cancel()
         saveJob = viewModelScope.launch {
             delay(800)
-            withContext(Threads.commands) { runCatching { session?.save() } }
+            withContext(Threads.commands) {
+                runCatching { session?.save() }
+                Safety.snapshot(path)
+            }
         }
     }
 
     /** Writes the project now. */
     suspend fun saveNow() {
         saveJob?.cancel()
-        withContext(Threads.commands) { runCatching { session?.save() } }
+        withContext(Threads.commands) {
+            runCatching { session?.save() }
+            Safety.snapshot(path)
+        }
     }
 
     /** Saves now and lets the player go; a project left with nothing on it is deleted. */
@@ -981,6 +992,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                 runCatching { io.github.artcraftandroid.capcraft.core.deleteProject(path) }
             } else {
                 runCatching { session?.save() }
+                Safety.snapshot(path, force = true)
             }
         }
     }

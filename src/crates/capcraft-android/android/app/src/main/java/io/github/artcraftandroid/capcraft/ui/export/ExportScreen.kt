@@ -58,6 +58,7 @@ import io.github.artcraftandroid.capcraft.core.exportSize
 import io.github.artcraftandroid.capcraft.core.startExport
 import io.github.artcraftandroid.capcraft.core.startGifExport
 import io.github.artcraftandroid.capcraft.engine.ExportService
+import io.github.artcraftandroid.capcraft.engine.Safety
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.intoBitmap
 import io.github.artcraftandroid.capcraft.engine.userMessage
@@ -142,6 +143,14 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
         val size = exportSize(t.width, t.height, res.toUInt())
         val kbps = exportKbps(vm, size[0].toInt(), size[1].toInt())
         val gif = vm.exportGif
+        // a video needs room for two copies and the encoder's work: better to say so now than to stall at 99%
+        if (!gif) {
+            val problem = Safety.exportRoomProblem(context.applicationContext, t.durationUs, kbps)
+            if (problem != null) {
+                stage = Stage.Failed(problem)
+                return@LaunchedEffect
+            }
+        }
         val name = "CapCraft_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + if (gif) ".gif" else ".mp4"
         val out = withContext(Threads.commands) { exportPath(name) }
         val appContext = context.applicationContext
@@ -185,6 +194,17 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
             ExportService.finish(appContext, null)
             stage = Stage.Failed(it.userMessage)
         }
+    }
+
+    // a hot phone slows itself down and can stall an export: say so while it runs
+    var hot by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        val power = context.getSystemService(android.os.PowerManager::class.java)
+        val watcher = android.os.PowerManager.OnThermalStatusChangedListener { status ->
+            hot = status >= android.os.PowerManager.THERMAL_STATUS_SEVERE
+        }
+        runCatching { power?.addThermalStatusListener(watcher) }
+        onDispose { runCatching { power?.removeThermalStatusListener(watcher) } }
     }
 
     // keep the screen on while exporting
@@ -270,6 +290,14 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                             modifier = Modifier.width(240.dp),
                         )
                         Box(Modifier.padding(start = 8.dp).weight(1f).height(1.dp).background(Color(0x33FFFFFF)))
+                    }
+                    if (hot) {
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            "El teléfono está muy caliente y puede ir más lento. Déjalo descansar un momento o baja la calidad si se atora.",
+                            style = Type.Small.copy(textAlign = TextAlign.Center, color = Color(0xFFFFB74D)),
+                            modifier = Modifier.padding(horizontal = 32.dp),
+                        )
                     }
                 }
                 is Stage.Done -> {

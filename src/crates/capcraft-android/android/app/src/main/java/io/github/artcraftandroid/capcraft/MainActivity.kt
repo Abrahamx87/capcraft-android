@@ -45,6 +45,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
         )
         super.onCreate(savedInstanceState)
+        // the S25 Ultra's screen runs up to 120 Hz: ask for it, so the timeline and preview move smoothly
+        window.attributes = window.attributes.apply { preferredRefreshRate = 120f }
         shared.value = sharedUris(intent)
         val app = application as CapCraftApplication
         setContent {
