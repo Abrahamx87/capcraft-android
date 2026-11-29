@@ -174,7 +174,7 @@ pub fn sweep(project: &Path, keep: &HashSet<PathBuf>) -> usize {
 /// `target`, through a temporary name moved into place only when whole.
 /// Each slot of the copy's rate takes the file's frame nearest it, so a
 /// sixty-frame file comes out at fifteen and a variable-rate one at an
-/// even pace. In software: on a phone on every core, as its pictures are too
+/// even pace. In software: on a phone on half the cores, as its pictures are too
 /// small to be given one of the chip's few decoders (see
 /// `concat_media::hardware`); elsewhere on two threads, as a proxy is, so
 /// the machine stays usable. Returns the frames written.
@@ -199,7 +199,15 @@ pub fn write(
     let mut options = DecodeOptions::default()
         .scaled_to(width, height)
         .in_range(range);
-    if !cfg!(target_os = "android") {
+    if cfg!(target_os = "android") {
+        // Not every core: a file of 1080p at sixty frames and 80 Mb/s takes
+        // a software decoder on every core of a phone for as long as the
+        // copy is being written, right after the import, and the preview
+        // stutters for all of it. Half the cores finish a little later and
+        // leave the rest to playback and the UI.
+        let cores = std::thread::available_parallelism().map_or(4, |count| count.get());
+        options = options.threaded((cores / 2).clamp(2, 4) as u16);
+    } else {
         options = options.in_software().threaded(2);
     }
     let mut decoder = Decoder::open(source, &options).map_err(|error| error.to_string())?;

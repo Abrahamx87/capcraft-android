@@ -49,9 +49,11 @@ struct KnownModel {
 
 /// The models the settings panel offers, fastest first.
 ///
-/// All from the official `ggerganov/whisper.cpp` conversions. Nothing bigger
-/// than `small`: `medium` is 1.5 GB and minutes-per-minute on CPU, which is
-/// the opposite of what this feature is for.
+/// All from the official `ggerganov/whisper.cpp` conversions. The last three
+/// are quantized (q5): about a third of the size of the full model with
+/// almost the same accuracy, which is what makes `medium` and `large-v3-turbo`
+/// practical on a phone. `large-v3-turbo` hears sung and fast speech far
+/// better than `base`, at a speed close to `small`.
 const KNOWN_MODELS: &[KnownModel] = &[
     KnownModel {
         id: "tiny.en",
@@ -99,6 +101,30 @@ const KNOWN_MODELS: &[KnownModel] = &[
         blurb: "Best quality offered, any language.",
         approx_bytes: 487_601_967,
         sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+        english_only: false,
+    },
+    KnownModel {
+        id: "small-q5_1",
+        label: "Small (Multilingual, compact)",
+        blurb: "Good accuracy in a small download.",
+        approx_bytes: 190_085_487,
+        sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+        english_only: false,
+    },
+    KnownModel {
+        id: "medium-q5_0",
+        label: "Medium (Multilingual, compact)",
+        blurb: "Very good accuracy; slower.",
+        approx_bytes: 539_212_467,
+        sha256: "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
+        english_only: false,
+    },
+    KnownModel {
+        id: "large-v3-turbo-q5_0",
+        label: "Large v3 turbo (Multilingual, compact)",
+        blurb: "Best accuracy offered, any language.",
+        approx_bytes: 574_041_195,
+        sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
         english_only: false,
     },
 ];
@@ -356,6 +382,11 @@ pub struct TranscribeRequest {
     pub window: f64,
     /// Which model to use, e.g. "base.en".
     pub model_id: String,
+    /// The spoken language as whisper names it ("es", "en"...). `None` lets a
+    /// multilingual model detect it - fine for clear speech, unreliable for
+    /// singing, where naming the language is far more accurate.
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 struct LoadedModel {
@@ -566,18 +597,57 @@ impl Transcriber {
         let threads = std::thread::available_parallelism()
             .map(|count| count.get().saturating_sub(2).clamp(1, 8))
             .unwrap_or(4);
-        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        params.set_n_threads(threads as i32);
-        // The language is whisper's to hear, when it can hear more than
-        // one: a multilingual model detects it from the first window. An
-        // English-only model asked for "auto" still runs the detection,
-        // over a vocabulary it was never trained on, and "hears" Thai at
-        // one percent - so it is simply told English.
-        params.set_language(Some(if context.is_multilingual() {
-            "auto"
+        // Beam search weighs five readings of every phrase instead of taking
+        // the first likely one: slower, and much more coherent text. The two
+        // smallest models are too weak for it to matter, so they stay greedy.
+        let strategy = if matches!(
+            request.model_id.as_str(),
+            "tiny" | "tiny.en" | "base" | "base.en"
+        ) {
+            SamplingStrategy::Greedy { best_of: 1 }
         } else {
-            "en"
-        }));
+            SamplingStrategy::BeamSearch {
+                beam_size: 5,
+                patience: -1.0,
+            }
+        };
+        let mut params = FullParams::new(strategy);
+        params.set_n_threads(threads as i32);
+        // The language is named when the caller knows it. Otherwise it is
+        // whisper's to hear, when it can hear more than one: a multilingual
+        // model detects it from the first window. An English-only model asked
+        // for "auto" still runs the detection, over a vocabulary it was never
+        // trained on, and "hears" Thai at one percent - so it is simply told
+        // English.
+        let language = match request.language.as_deref() {
+            Some(code) if !code.is_empty() && context.is_multilingual() => code,
+            _ if context.is_multilingual() => "auto",
+            _ => "en",
+        };
+        params.set_language(Some(language));
+        params.set_translate(false);
+        // Each window is heard on its own: carrying the previous text over is
+        // what makes whisper fall into repeating one line for a whole song.
+        params.set_no_context(true);
+        // Music and noise tags ("[Music]", "(aplausos)") are not captions.
+        params.set_suppress_nst(true);
+        // A fallback to a warmer sampling when a window comes out repetitive
+        // or improbable, instead of keeping the bad text.
+        params.set_temperature_inc(0.2);
+        params.set_entropy_thold(2.4);
+        params.set_logprob_thold(-1.0);
+        // A little more willing to hear a voice over music than the default.
+        params.set_no_speech_thold(0.5);
+        // A hint of the register - accents, question marks, punctuation - for
+        // the languages that need them written.
+        match language {
+            "es" => params.set_initial_prompt(
+                "Transcripción en español, con tildes, signos de interrogación y exclamación, y puntuación correcta.",
+            ),
+            "pt" => params.set_initial_prompt("Transcrição em português, com acentos e pontuação correta."),
+            "fr" => params.set_initial_prompt("Transcription en français, avec accents et ponctuation correcte."),
+            _ => {}
+        }
         params.set_print_special(false);
         params.set_print_progress(false);
         params.set_print_realtime(false);
@@ -689,6 +759,7 @@ mod tests {
                     source_start: 0.0,
                     window,
                     model_id,
+                    language: std::env::var("CONCAT_CAPTION_LANG").ok(),
                 },
                 |_| {},
             )
@@ -782,6 +853,7 @@ mod real_audio {
             source_start: 0.0,
             window: 30.0,
             model_id: "tiny.en".to_owned(),
+            language: None,
         };
         let segments = transcriber
             .transcribe(&dirs, &request, |stage| eprintln!("{stage:?}"))

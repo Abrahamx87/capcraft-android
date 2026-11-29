@@ -141,11 +141,17 @@ fun CaptionTemplatesPanel(vm: EditorViewModel) {
     }
 }
 
+/** The models the caption sheet offers, best first: the first is what Generate uses unless another is picked. */
+internal val CAPTION_MODEL_ORDER = listOf("large-v3-turbo-q5_0", "medium-q5_0", "small-q5_1", "base", "tiny")
+
 /** The language a caption model hears, as the sheet names it. */
 private fun languageOf(m: SpeechModel): String = when (m.id) {
     "tiny" -> "Auto detect (fast)"
     "base" -> "Auto detect"
     "base.en" -> "English"
+    "small-q5_1" -> "Spanish - Good"
+    "medium-q5_0" -> "Spanish - Very good"
+    "large-v3-turbo-q5_0" -> "Spanish - Professional"
     else -> m.label
 }
 
@@ -171,7 +177,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
 
     LaunchedEffect(refresh) {
         models = withContext(Threads.thumbnails) {
-            runCatching { captionModels().filter { it.id == "tiny" || it.id == "base" || it.id == "base.en" } }.getOrDefault(emptyList())
+            runCatching { captionModels().filter { it.id in CAPTION_MODEL_ORDER }.sortedBy { CAPTION_MODEL_ORDER.indexOf(it.id) } }.getOrDefault(emptyList())
         }
     }
     DisposableEffect(Unit) { onDispose { if (job != null) runCatching { cancelSpeech() } } }

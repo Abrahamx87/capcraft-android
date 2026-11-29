@@ -65,6 +65,10 @@ pub trait TranscriptListener: Send + Sync {
     fn on_failed(&self, message: String);
 }
 
+/// The language captions are heard in. Spanish for this build; a multilingual
+/// model told the language is far more accurate than one left to guess it.
+const CAPTION_LANGUAGE: &str = "es";
+
 /// What is heard on the timeline: each audible clip's window of its file,
 /// with where the clip starts and its speed, to be heard with `model_id`.
 fn heard(
@@ -99,6 +103,9 @@ fn heard(
                         source_start: clip.source_start,
                         window: clip.duration * clip.speed,
                         model_id: model_id.to_owned(),
+                        // Named, not detected: detection over music or a
+                        // short first window is what made the text drift.
+                        language: Some(CAPTION_LANGUAGE.to_owned()),
                     },
                 ))
             })
@@ -409,6 +416,23 @@ impl MobileSession {
                     return;
                 }
                 captions.sort_by(|a, b| a.0.total_cmp(&b.0));
+                // Whisper sometimes loops, saying one line again and again over
+                // a stretch it cannot make out. A line said a third time in a
+                // row is that loop, not the song, and is dropped.
+                {
+                    let mut kept: Vec<(f64, f64, String)> = Vec::with_capacity(captions.len());
+                    for caption in captions {
+                        let same = |other: &(f64, f64, String)| {
+                            other.2.trim().eq_ignore_ascii_case(caption.2.trim())
+                        };
+                        let n = kept.len();
+                        if n >= 2 && same(&kept[n - 1]) && same(&kept[n - 2]) {
+                            continue;
+                        }
+                        kept.push(caption);
+                    }
+                    captions = kept;
+                }
                 // Phrases that overlap are trimmed to follow each other.
                 for i in 1..captions.len() {
                     if captions[i].0 < captions[i - 1].1 {

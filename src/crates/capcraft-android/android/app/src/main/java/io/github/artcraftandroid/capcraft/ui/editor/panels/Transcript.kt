@@ -69,7 +69,7 @@ fun TranscriptPanel(vm: EditorViewModel) {
 
     LaunchedEffect(refresh) {
         model = withContext(Threads.thumbnails) {
-            runCatching { captionModels().filter { it.id == "tiny" || it.id == "base" } }.getOrDefault(emptyList())
+            runCatching { captionModels().filter { it.id in CAPTION_MODEL_ORDER }.sortedBy { CAPTION_MODEL_ORDER.indexOf(it.id) } }.getOrDefault(emptyList())
                 .let { list -> list.firstOrNull { it.downloaded } ?: list.firstOrNull() }
         }
     }
