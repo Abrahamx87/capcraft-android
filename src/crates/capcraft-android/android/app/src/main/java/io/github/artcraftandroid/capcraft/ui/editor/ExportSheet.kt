@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -151,7 +151,7 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
             val dims = exportSize(t.width, t.height, res.toUInt())
             val suggested = (suggestedBitrateKbps(dims[0], dims[1], vm.exportFps.toUInt()).toInt() / 1000.0).roundToInt().coerceAtLeast(1)
             val mbps = vm.exportMbps ?: suggested
-            SettingSlider("Bitrate (Mbps)", "Suggested for this video: $suggested", MBPS.map { "$it" }, mbpsToPosition(mbps), continuous = true) {
+            SettingSlider("Bitrate (Mbps)", "Sugerido para este video: $suggested", MBPS.map { "$it" }, mbpsToPosition(mbps), continuous = true) {
                 val chosen = positionToMbps(it)
                 // the suggestion is sticky, so it can be found again
                 vm.exportMbps = if (abs(chosen - suggested) <= max(1, suggested / 10)) null else chosen
@@ -160,7 +160,7 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
             val kbps = exportKbps(vm, dims[0].toInt(), dims[1].toInt())
             val mb = (kbps + 128) / 8.0 / 1000.0 * (t.durationUs / 1e6)
             Text(
-                "Estimated file size: %s MB".format(if (mb < 10) "%.1f".format(mb) else "${mb.roundToInt()}"),
+                "Tamaño estimado del archivo: %s MB".format(if (mb < 10) "%.1f".format(mb) else "${mb.roundToInt()}"),
                 style = Type.Small.copy(fontSize = 13.sp),
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )

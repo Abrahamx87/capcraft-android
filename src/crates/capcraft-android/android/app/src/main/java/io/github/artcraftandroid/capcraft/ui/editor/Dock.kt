@@ -32,7 +32,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -596,8 +596,8 @@ fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
     val effects = io.github.artcraftandroid.capcraft.ui.editor.panels.rememberPackages("effect")
         .filter { it.category !in setOf("Cutout", "Color", "Basic", "Text") }
     val words = query.trim()
-    val tools = if (words.isEmpty()) emptyList() else all.filter { it.label.contains(words, ignoreCase = true) }
-    val found = if (words.isEmpty()) emptyList() else effects.filter { it.name.contains(words, ignoreCase = true) }.take(8)
+    val tools = if (words.isEmpty()) emptyList() else all.filter { io.github.artcraftandroid.capcraft.ui.i18n.Es.hit(it.label, words) }
+    val found = if (words.isEmpty()) emptyList() else effects.filter { io.github.artcraftandroid.capcraft.ui.i18n.Es.hit(it.name, words) }.take(8)
 
     /** The clip a suggestion acts on: the selected picture, or the main clip under the playhead. */
     fun target() = selected?.takeIf { it.kind == "video" || it.kind == "image" } ?: vm.mainClipAtPlayhead()

@@ -27,7 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -175,7 +175,7 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
         vm.message = if (Favorites.toggle(context, kind, p.id)) "Added to favorites" else "Removed from favorites"
     }
     val shown = when {
-        query.isNotBlank() -> all.filter { it.name.contains(query.trim(), ignoreCase = true) }
+        query.isNotBlank() -> all.filter { io.github.artcraftandroid.capcraft.ui.i18n.Es.hit(it.name, query) }
         keptTab -> all.filter { it.id in kept }
         category == 0 -> all
         else -> all.filter { it.category == categories.getOrNull(category) }
@@ -239,7 +239,7 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
     }
     removing?.let { look ->
         ConfirmDialog(
-            "Remove “${look.name}”?",
+            "¿Quitar “${io.github.artcraftandroid.capcraft.ui.i18n.Es.t(look.name)}”?",
             "Remove",
             destructive = true,
             onDismiss = { removing = null },
@@ -589,7 +589,7 @@ object AdjustPresets {
     fun save(context: android.content.Context, params: JSONObject): String {
         val items = all(context)
         val used = items.map { it.first }.toSet()
-        val name = (1..999).map { "Preset $it" }.first { it !in used }
+        val name = (1..999).map { "Ajuste $it" }.first { it !in used }
         write(context, listOf(name to params) + items)
         return name
     }
@@ -804,7 +804,7 @@ private fun ColumnScope.AdjustContent(vm: EditorViewModel) {
         val kept = JSONObject(adjust.toString())
         if (plus.length() > 0) kept.put(PRESET_PLUS, JSONObject(plus.toString()))
         val saved = AdjustPresets.save(vm.getApplication(), kept)
-        vm.message = "Saved as $saved"
+        vm.message = "Guardado como $saved"
     }
 
     /** The selected clip's adjustments, on every picture of the main track too. */

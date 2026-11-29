@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -118,7 +118,7 @@ fun TrackingPanel(vm: EditorViewModel) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             val running = progress
             Text(
-                if (running == null) "Drag the ring onto what the clip should follow, then start." else "Following… ${(running * 100).toInt()}%",
+                if (running == null) "Drag the ring onto what the clip should follow, then start." else "Siguiendo… ${(running * 100).toInt()}%",
                 style = Type.Body.copy(color = Palette.Text, textAlign = TextAlign.Center),
             )
             Spacer(Modifier.height(16.dp))
@@ -230,7 +230,7 @@ fun CameraTrackingPanel(vm: EditorViewModel) {
                         Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(running.coerceIn(0f, 1f)).height(40.dp).background(Palette.Accent.copy(alpha = 0.5f)))
                     }
                     Text(
-                        if (running == null) "Track" else "Stop  ${(running * 100).toInt()}%",
+                        if (running == null) "Seguir" else "Detener  ${(running * 100).toInt()}%",
                         style = Type.BodyStrong.copy(fontSize = 15.sp, color = Color.White),
                     )
                 }

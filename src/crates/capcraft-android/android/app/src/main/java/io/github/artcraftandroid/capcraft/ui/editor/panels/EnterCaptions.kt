@@ -23,7 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -210,8 +210,8 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
                 }
                 if (voiceover) {
                     Spacer(Modifier.height(10.dp))
-                    val size = model?.let { if (it.downloaded) "" else " · %.0f MB download".format(it.sizeBytes.toLong() / 1_048_576.0) }.orEmpty()
-                    Text("Read by: Text to speech$size", style = Type.Small.copy(color = Palette.TextSecondary))
+                    val size = model?.let { if (it.downloaded) "" else " · descarga de %.0f MB".format(it.sizeBytes.toLong() / 1_048_576.0) }.orEmpty()
+                    Text("Leído por: Texto a voz$size", style = Type.Small.copy(color = Palette.TextSecondary))
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         voiceList.forEach { v ->

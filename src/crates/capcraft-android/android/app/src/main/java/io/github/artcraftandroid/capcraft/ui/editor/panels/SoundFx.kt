@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -455,7 +455,7 @@ fun SoundFxPanel(vm: EditorViewModel) {
     DisposableEffect(Unit) { onDispose { track[0]?.release(); track[0] = null } }
     val categories = remember { listOf("All") + SOUNDS.map { it.category }.distinct() }
     val shown = when {
-        query.isNotBlank() -> SOUNDS.filter { it.name.contains(query.trim(), ignoreCase = true) }
+        query.isNotBlank() -> SOUNDS.filter { io.github.artcraftandroid.capcraft.ui.i18n.Es.hit(it.name, query) }
         category == 0 -> SOUNDS
         else -> SOUNDS.filter { it.category == categories[category] }
     }

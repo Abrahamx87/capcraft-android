@@ -36,7 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -551,7 +551,7 @@ private fun SpeedPanel(vm: EditorViewModel, curve: Boolean) {
             } else {
                 // the lengths before and after, heading the sheet
                 Row(Modifier.padding(start = 16.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Duration:  %.1fs".format(sourceUs / 1e6), style = Type.Small.copy(fontSize = 14.sp, color = Palette.TextSecondary))
+                    Text("Duración:  %.1fs".format(sourceUs / 1e6), style = Type.Small.copy(fontSize = 14.sp, color = Palette.TextSecondary))
                     Text("  →  ", style = Type.Small.copy(fontSize = 14.sp, color = Color(0xFFFFC94D)))
                     Text("%.1fs".format(sourceUs / 1e6 / speed), style = Type.Small.copy(fontSize = 14.sp, color = Palette.Text))
                 }
@@ -1032,7 +1032,7 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
     val kept = remember(Favorites.version.intValue) { Favorites.of(context, "transition") }
     val shown = remember(packages, query, tab, categories, keptTab, kept) {
         when {
-            query.isNotBlank() -> packages.filter { it.name.contains(query.trim(), ignoreCase = true) }
+            query.isNotBlank() -> packages.filter { io.github.artcraftandroid.capcraft.ui.i18n.Es.hit(it.name, query) }
             keptTab -> packages.filter { it.id in kept }
             tab == 0 -> packages
             else -> packages.filter { it.category == categories.getOrNull(tab) }

@@ -17,7 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -207,7 +207,7 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
                     val ready = m?.downloaded == true
                     val label = when {
                         m == null -> "…"
-                        !ready -> "Download (${mb(m.sizeBytes)})"
+                        !ready -> "Descargar (${mb(m.sizeBytes)})"
                         captions -> "Generate"
                         else -> "Generate"
                     }

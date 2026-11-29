@@ -649,7 +649,7 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                     translate(r.left + 7 * dp, r.top + (r.height - s) / 2) {
                         with(hintPlus) { draw(Size(s, s), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Palette.TextSecondary)) }
                     }
-                    val label = measurer.measure(text, TextStyle(color = Palette.TextSecondary, fontSize = 12.sp))
+                    val label = measurer.measure(io.github.artcraftandroid.capcraft.ui.i18n.Es.t(text), TextStyle(color = Palette.TextSecondary, fontSize = 12.sp))
                     drawText(label, topLeft = Offset(r.left + 7 * dp + s + 5 * dp, r.top + (r.height - label.size.height) / 2))
                     val tile = layout.hintTile(r)
                     if (tile.right > 0) {

@@ -37,7 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -438,7 +438,7 @@ fun HomeScreen(
         if (deletingMany) {
             val picked = managing.orEmpty()
             HomeConfirm(
-                text = "Move ${picked.size} project${if (picked.size == 1) "" else "s"} to the Trash? They're kept there for 30 days.",
+                text = "¿Mover ${picked.size} proyecto${if (picked.size == 1) "" else "s"} a la Papelera? Se guardan ahí 30 días.",
                 confirm = "Move",
                 onDismiss = { deletingMany = false },
             ) {
@@ -844,7 +844,7 @@ private fun ProjectsTab(
                 }
                 val count = shown?.size ?: projects.size
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("$count project${if (count == 1) "" else "s"}", style = ink(16f, FontWeight.Medium), modifier = Modifier.weight(1f))
+                    Text("$count proyecto${if (count == 1) "" else "s"}", style = ink(16f, FontWeight.Medium), modifier = Modifier.weight(1f))
                     Text(
                         if (managing == null) "Select" else "Done",
                         style = ink(15f, color = Home.Muted),
@@ -1056,7 +1056,7 @@ private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (Strin
             scope.launch {
                 val freed = withContext(Threads.commands) { clearCaches(context) }
                 cache = withContext(Threads.commands) { cacheSize(context) }
-                onCleared("Cleared ${size(freed)}")
+                onCleared("Se liberaron ${size(freed)}")
             }
         }
     }
@@ -1106,11 +1106,11 @@ private fun AboutScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(24.dp))
             Text("CapCraft", style = ink(26f, FontWeight.Bold))
             Spacer(Modifier.height(6.dp))
-            Text("Version $version", style = ink(13f, color = Home.Muted))
+            Text("Versión $version", style = ink(13f, color = Home.Muted))
             Spacer(Modifier.height(28.dp))
             Text(
-                "A free video editor that keeps your work on your phone. Built on Concat's engine; free " +
-                    "software under the GNU Affero General Public License, version 3 or later.",
+                "Un editor de video gratuito que guarda tu trabajo en tu teléfono. Hecho con el motor de Concat; software " +
+                    "libre bajo la Licencia Pública General Affero de GNU, versión 3 o posterior.",
                 style = ink(13f, color = Home.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
             )
             Spacer(Modifier.height(16.dp))
@@ -1214,10 +1214,10 @@ private fun Scrim(onDismiss: () -> Unit, alignment: Alignment, content: @Composa
 private fun ago(ms: Long): String {
     val minutes = (System.currentTimeMillis() - ms) / 60_000
     return when {
-        minutes < 1 -> "just now"
-        minutes < 60 -> "${minutes}m ago"
-        minutes < 60 * 24 -> "${minutes / 60}h ago"
-        minutes < 60 * 24 * 30 -> "${minutes / (60 * 24)}d ago"
+        minutes < 1 -> "justo ahora"
+        minutes < 60 -> "hace ${minutes} min"
+        minutes < 60 * 24 -> "hace ${minutes / 60} h"
+        minutes < 60 * 24 * 30 -> "hace ${minutes / (60 * 24)} d"
         else -> stamp(ms).substringBefore(' ')
     }
 }
@@ -1268,7 +1268,7 @@ private fun ProjectSheet(p: ProjectSummary, onDismiss: () -> Unit, onRename: () 
                 Column {
                     Text(p.name.ifBlank { "Untitled" }, style = ink(15f, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(2.dp))
-                    Text("${size(p.sizeBytes)} · Updated ${ago(p.modifiedMs)}", style = ink(12f, color = Home.Muted))
+                    Text("${size(p.sizeBytes)} · Actualizado ${ago(p.modifiedMs)}", style = ink(12f, color = Home.Muted))
                 }
             }
             Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).height(1.dp).background(Home.Hairline))

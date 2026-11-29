@@ -37,7 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -768,7 +768,7 @@ private fun WordArtTab(vm: EditorViewModel, clipId: String?, style: JSONObject, 
     val kept = remember(Favorites.version.intValue) { Favorites.of(context, "wordart") }
     val words = query?.trim().orEmpty()
     val shown = when {
-        words.isNotEmpty() -> WORD_ART.filter { it.name.contains(words, ignoreCase = true) }
+        words.isNotEmpty() -> WORD_ART.filter { io.github.artcraftandroid.capcraft.ui.i18n.Es.hit(it.name, words) }
         keptTab -> WORD_ART.filter { it.name in kept }
         kind == 0 -> WORD_ART
         else -> WORD_ART.filter { it.kind == WORD_ART_KINDS[kind] }

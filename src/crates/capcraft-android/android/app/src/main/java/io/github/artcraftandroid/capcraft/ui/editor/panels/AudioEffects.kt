@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -58,7 +58,7 @@ fun AudioEffectsPanel(vm: EditorViewModel) {
     val all = rememberPackages("audio").filter { it.id !in CLEANING }
     val ids = remember(all) { all.map { it.id }.toSet() }
     val shown = all.filter { p ->
-        if (query.isNotBlank()) p.name.contains(query.trim(), ignoreCase = true)
+        if (query.isNotBlank()) io.github.artcraftandroid.capcraft.ui.i18n.Es.hit(p.name, query)
         else if (tab == 0) p.category != "Voice" else p.category == "Voice"
     }
     val chain = remember(clip.json) { vm.clipJson(clip.id)?.optJSONArray("filters") ?: JSONArray() }

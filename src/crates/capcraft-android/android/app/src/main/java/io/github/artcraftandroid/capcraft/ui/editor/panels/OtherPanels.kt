@@ -29,7 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -409,7 +409,7 @@ fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null,
         // searched across the shelf, or the kept ones of it, or a category of it
         fun keyOf(a: Anim) = "$tab:${a.name}"
         val list = when {
-            query.isNotBlank() -> shelf.filter { it.name.contains(query.trim(), ignoreCase = true) }
+            query.isNotBlank() -> shelf.filter { io.github.artcraftandroid.capcraft.ui.i18n.Es.hit(it.name, query) }
             kept -> shelf.filter { keyOf(it) in keptSet }
             category == 0 -> shelf
             else -> shelf.filter { it.category == categories[category] }
@@ -760,7 +760,7 @@ fun VoiceoverPanel(vm: EditorViewModel) {
             RecordTool(LucideIcons.AudioWaveform, voice?.name ?: "Voice changer", on = voice != null, modifier = Modifier.weight(1f)) { choosingVoice = !choosingVoice }
         }
         Text(
-            if (recorder != null) "Recording ${clock(vm.playhead - startedAt)} · tap to stop" else "Tap to record",
+            if (recorder != null) "Grabando ${clock(vm.playhead - startedAt)} · toca para detener" else "Tap to record",
             style = Type.Small.copy(color = Palette.TextSecondary),
             modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp),
         )

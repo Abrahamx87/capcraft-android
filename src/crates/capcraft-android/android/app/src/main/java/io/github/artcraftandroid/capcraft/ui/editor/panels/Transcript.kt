@@ -16,7 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -215,7 +215,7 @@ fun TranscriptPanel(vm: EditorViewModel) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        if (m != null && !m.downloaded) "Download and transcribe (%.0f MB)".format(m.sizeBytes.toLong() / 1_048_576.0) else "Transcribe",
+                        if (m != null && !m.downloaded) "Descargar y transcribir (%.0f MB)".format(m.sizeBytes.toLong() / 1_048_576.0) else "Transcribe",
                         style = Type.BodyStrong.copy(fontSize = 16.sp, color = Palette.OnAccent),
                     )
                 }

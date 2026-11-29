@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -269,8 +269,8 @@ fun StickersPanel(vm: EditorViewModel) {
         val shown = if (query.isBlank() && shelf == -1) {
             SHELVES.flatMap { it.stickers }.filter { it.key in kept }
         } else if (query.isBlank()) SHELVES[shelf].stickers else {
-            val q = query.trim().lowercase()
-            SHELVES.flatMap { it.stickers }.filter { s -> s.words.split(' ').any { it.startsWith(q) } }
+            val q = io.github.artcraftandroid.capcraft.ui.i18n.Es.plainQuery(query)
+            SHELVES.flatMap { it.stickers }.filter { s -> io.github.artcraftandroid.capcraft.ui.i18n.Es.stickerWords(s.words).any { it.startsWith(q) } }
         }
         if (shown.isEmpty()) {
             Text(if (shelf == -1 && query.isBlank()) "Press and hold one to keep it here" else "No stickers found", style = Type.Small, modifier = Modifier.padding(24.dp))

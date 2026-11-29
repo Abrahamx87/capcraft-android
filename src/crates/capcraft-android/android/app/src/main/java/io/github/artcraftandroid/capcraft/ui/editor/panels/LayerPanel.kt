@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
+import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +43,7 @@ fun LayerPanel(vm: EditorViewModel) {
     PanelFrame("Layer", vm) {
         Spacer(Modifier.height(20.dp))
         Text(
-            if (count == 1) "Nothing else of its kind to stack against" else "Layer ${place + 1} of $count, counted from the back",
+            if (count == 1) "Nothing else of its kind to stack against" else "Capa ${place + 1} de $count, contando desde el fondo",
             style = Type.Small,
             modifier = Modifier.align(Alignment.CenterHorizontally),
         )
