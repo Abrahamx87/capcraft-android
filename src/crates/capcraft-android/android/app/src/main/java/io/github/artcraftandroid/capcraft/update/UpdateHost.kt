@@ -72,7 +72,7 @@ fun UpdateHost() {
         UpdateState.Idle -> {}
         is UpdateState.Available -> UpdateDialog(
             title = "Nueva versión disponible",
-            body = "CapCraft ${s.info.versionName}" + if (s.info.size > 0) " · ${s.info.size / 1_000_000} MB" else "",
+            body = "CapCraft ${s.info.versionName}" + sizeText(if (s.info.deltaUrl != null) s.info.deltaSize else s.info.size),
             notes = s.info.notes,
             dismiss = "Después",
             confirm = "Actualizar",
@@ -166,3 +166,10 @@ private fun UpdateDialog(
 private fun speedText(bytesPerSecond: Long): String =
     if (bytesPerSecond >= 1_000_000) String.format(java.util.Locale.US, "%.1f MB/s", bytesPerSecond / 1e6)
     else "${bytesPerSecond / 1000} KB/s"
+
+/** " · 0.5 MB" for what is about to be downloaded; nothing when the size is not known. */
+private fun sizeText(bytes: Long): String = when {
+    bytes <= 0 -> ""
+    bytes < 10_000_000 -> String.format(java.util.Locale.US, " · %.1f MB", bytes / 1e6)
+    else -> " · ${bytes / 1_000_000} MB"
+}

@@ -39,6 +39,11 @@ data class UpdateInfo(
     val apkUrl: String,
     val size: Long,
     val notes: String,
+    /** The APK's SHA-256 as GitHub lists it, hex (null when it does not say). */
+    val sha256: String? = null,
+    /** A small patch from the installed version to this one, when the release has one. */
+    val deltaUrl: String? = null,
+    val deltaSize: Long = 0,
 )
 
 sealed interface UpdateState {
@@ -116,6 +121,7 @@ object Updater {
             val app = context.applicationContext
             val releases = withContext(Dispatchers.IO) { fetchReleases() } ?: return false
             val mine = installedBase(app)
+            val mineName = app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
             var best: UpdateInfo? = null
             for (i in 0 until releases.length()) {
                 val r = releases.getJSONObject(i)
@@ -130,12 +136,22 @@ object Updater {
                     if (a.optString("name").endsWith(".apk")) { apk = a; break }
                 }
                 apk ?: continue
+                val newName = name.removePrefix("v")
+                // capcraft-android-<installed>-to-<new>.delta, made by the release workflow
+                var delta: org.json.JSONObject? = null
+                for (j in 0 until assets.length()) {
+                    val a = assets.getJSONObject(j)
+                    if (a.optString("name") == "capcraft-android-$mineName-to-$newName.delta") { delta = a; break }
+                }
                 best = UpdateInfo(
-                    versionName = name.removePrefix("v"),
+                    versionName = newName,
                     versionBase = base,
                     apkUrl = apk.getString("browser_download_url"),
                     size = apk.optLong("size"),
                     notes = cleanNotes(r.optString("body")),
+                    sha256 = apk.optString("digest").removePrefix("sha256:").takeIf { it.length == 64 },
+                    deltaUrl = delta?.optString("browser_download_url")?.takeIf { it.isNotEmpty() },
+                    deltaSize = delta?.optLong("size") ?: 0,
                 )
             }
             val cur = _state.value
@@ -212,7 +228,7 @@ object Updater {
         job = scope.launch {
             try {
                 _state.value = UpdateState.Downloading(info, 0f)
-                val file = download(app, info)
+                val file = viaPatch(app, info) ?: download(app, info)
                 _state.value = UpdateState.Installing(info)
                 withContext(Dispatchers.IO) { commit(app, file) }
             } catch (e: CancellationException) {
@@ -226,6 +242,50 @@ object Updater {
 
     private class RangesNotSupported : Exception()
 
+    /**
+     * The new APK rebuilt from the installed one and the release's small patch: a few hundred KB
+     * on the network instead of the whole APK. Null when there is no patch or anything about it
+     * fails; the whole APK is downloaded then.
+     */
+    private suspend fun viaPatch(context: Context, info: UpdateInfo): File? {
+        val url = info.deltaUrl ?: return null
+        return try {
+            val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val apkName = "capcraft-${info.versionName}.apk"
+            dir.listFiles()?.filter { !it.name.startsWith(apkName) }?.forEach { it.delete() }
+            val out = File(dir, apkName)
+            out.delete()
+            val patch = fetchFile(dir, "$apkName.delta", url, info.deltaSize, info)
+            withContext(Dispatchers.IO) {
+                val header = DeltaPatch.readHeader(patch)
+                val made = header.newSha256.joinToString("") { "%02x".format(it) }
+                // the patch must make the APK GitHub lists, not just some APK
+                if (info.sha256 != null && !info.sha256.equals(made, ignoreCase = true)) {
+                    throw java.io.IOException("the patch does not make the released APK")
+                }
+                DeltaPatch.apply(File(context.applicationInfo.sourceDir), patch, out)
+            }
+            patch.delete()
+            out
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun fetchFile(dir: File, name: String, url: String, size: Long, info: UpdateInfo): File =
+        try {
+            if (size <= 0) throw RangesNotSupported()
+            downloadInPieces(dir, name, url, size, info)
+        } catch (_: RangesNotSupported) {
+            File(dir, "$name.part").delete()
+            File(dir, "$name.done").delete()
+            val whole = File(dir, name)
+            whole.delete()
+            downloadWhole(whole, url, size, info)
+        }
+
     private suspend fun download(context: Context, info: UpdateInfo): File {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val name = "capcraft-${info.versionName}.apk"
@@ -234,18 +294,10 @@ object Updater {
         val finished = File(dir, name)
         if (info.size > 0 && finished.isFile && finished.length() == info.size) return finished
         finished.delete()
-        return try {
-            if (info.size <= 0) throw RangesNotSupported()
-            downloadInPieces(dir, name, info)
-        } catch (_: RangesNotSupported) {
-            File(dir, "$name.part").delete()
-            File(dir, "$name.done").delete()
-            downloadWhole(finished, info)
-        }
+        return fetchFile(dir, name, info.apkUrl, info.size, info)
     }
 
-    private suspend fun downloadInPieces(dir: File, name: String, info: UpdateInfo): File = coroutineScope {
-        val total = info.size
+    private suspend fun downloadInPieces(dir: File, name: String, url: String, total: Long, info: UpdateInfo): File = coroutineScope {
         val part = File(dir, "$name.part")
         val doneFile = File(dir, "$name.done")
         val count = ((total + PIECE - 1) / PIECE).toInt()
@@ -286,7 +338,7 @@ object Updater {
                     val i = next.getAndIncrement()
                     if (i >= count) break
                     if (i in done) continue
-                    fetchPiece(info, part, i * PIECE, sizeOf(i), fetched)
+                    fetchPiece(url, part, i * PIECE, sizeOf(i), fetched)
                     synchronized(noteDone) {
                         done.add(i)
                         doneFile.appendText("$i\n")
@@ -305,12 +357,12 @@ object Updater {
     }
 
     /** One piece of the file, with retries; what a failed try had added to [fetched] is taken back. */
-    private suspend fun fetchPiece(info: UpdateInfo, part: File, start: Long, length: Long, fetched: AtomicLong) {
+    private suspend fun fetchPiece(url: String, part: File, start: Long, length: Long, fetched: AtomicLong) {
         var attempt = 0
         while (true) {
             var written = 0L
             try {
-                val c = URL(info.apkUrl).openConnection() as HttpURLConnection
+                val c = URL(url).openConnection() as HttpURLConnection
                 try {
                     c.connectTimeout = 15_000
                     c.readTimeout = 20_000
@@ -354,14 +406,14 @@ object Updater {
     }
 
     /** A server that ignores Range gets one plain download. */
-    private suspend fun downloadWhole(out: File, info: UpdateInfo): File = withContext(Dispatchers.IO) {
-        val c = URL(info.apkUrl).openConnection() as HttpURLConnection
+    private suspend fun downloadWhole(out: File, url: String, size: Long, info: UpdateInfo): File = withContext(Dispatchers.IO) {
+        val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15_000
             c.readTimeout = 30_000
             c.setRequestProperty("User-Agent", "CapCraft-updater")
             if (c.responseCode != 200) error("GitHub respondió ${c.responseCode}")
-            val total = c.contentLengthLong.takeIf { it > 0 } ?: info.size
+            val total = c.contentLengthLong.takeIf { it > 0 } ?: size
             var done = 0L
             var shown = -1
             c.inputStream.use { input ->
