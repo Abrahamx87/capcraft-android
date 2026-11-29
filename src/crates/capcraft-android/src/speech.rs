@@ -65,9 +65,46 @@ pub trait TranscriptListener: Send + Sync {
     fn on_failed(&self, message: String);
 }
 
-/// The language captions are heard in. Spanish for this build; a multilingual
-/// model told the language is far more accurate than one left to guess it.
-const CAPTION_LANGUAGE: &str = "es";
+/// The language captions are heard in unless the person picks another for
+/// one run: Spanish. The editor puts it back after every run.
+const DEFAULT_CAPTION_LANGUAGE: &str = "es";
+
+fn caption_language_cell() -> &'static std::sync::Mutex<String> {
+    static ONE: OnceLock<std::sync::Mutex<String>> = OnceLock::new();
+    ONE.get_or_init(|| std::sync::Mutex::new(DEFAULT_CAPTION_LANGUAGE.to_owned()))
+}
+
+/// The language captions are heard in now: whisper's code ("es", "en"...),
+/// or "auto" to let a multilingual model detect it. Naming it is far more
+/// accurate than detecting it, above all over singing.
+fn caption_language() -> String {
+    caption_language_cell()
+        .lock()
+        .map(|language| language.clone())
+        .unwrap_or_else(|_| DEFAULT_CAPTION_LANGUAGE.to_owned())
+}
+
+/// Sets the language the next captions are heard in; an empty code is
+/// Spanish again.
+#[uniffi::export]
+pub fn set_caption_language(code: String) {
+    let code = code.trim().to_ascii_lowercase();
+    if let Ok(mut language) = caption_language_cell().lock() {
+        *language = if code.is_empty() {
+            DEFAULT_CAPTION_LANGUAGE.to_owned()
+        } else {
+            code
+        };
+    }
+}
+
+/// Removes a downloaded caption model from the phone to free its space.
+/// Refused while a transcription is using it.
+#[uniffi::export]
+pub fn delete_caption_model(id: String) -> Result<(), MobileError> {
+    transcriber().delete_model(&context()?.dirs, &id)?;
+    Ok(())
+}
 
 /// What is heard on the timeline: each audible clip's window of its file,
 /// with where the clip starts and its speed, to be heard with `model_id`.
@@ -105,7 +142,7 @@ fn heard(
                         model_id: model_id.to_owned(),
                         // Named, not detected: detection over music or a
                         // short first window is what made the text drift.
-                        language: Some(CAPTION_LANGUAGE.to_owned()),
+                        language: Some(caption_language()),
                     },
                 ))
             })

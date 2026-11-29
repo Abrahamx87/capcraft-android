@@ -43,6 +43,8 @@ import io.github.artcraftandroid.capcraft.core.SpeechModel
 import io.github.artcraftandroid.capcraft.core.TimelineView
 import io.github.artcraftandroid.capcraft.core.captionModels
 import io.github.artcraftandroid.capcraft.core.cancelSpeech
+import io.github.artcraftandroid.capcraft.core.deleteCaptionModel
+import io.github.artcraftandroid.capcraft.core.setCaptionLanguage
 import io.github.artcraftandroid.capcraft.core.downloadSpeechModel
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.userMessage
@@ -144,14 +146,19 @@ fun CaptionTemplatesPanel(vm: EditorViewModel) {
 /** The models the caption sheet offers, best first: the first is what Generate uses unless another is picked. */
 internal val CAPTION_MODEL_ORDER = listOf("large-v3-turbo-q5_0", "medium-q5_0", "small-q5_1", "base", "tiny")
 
-/** The language a caption model hears, as the sheet names it. */
-private fun languageOf(m: SpeechModel): String = when (m.id) {
-    "tiny" -> "Auto detect (fast)"
-    "base" -> "Auto detect"
-    "base.en" -> "English"
-    "small-q5_1" -> "Spanish - Good"
-    "medium-q5_0" -> "Spanish - Very good"
-    "large-v3-turbo-q5_0" -> "Spanish - Professional"
+/** The languages a caption can be heard in: whisper's code and its name. Spanish first, and the default. */
+private val CAPTION_LANGUAGES = listOf(
+    "es" to "Spanish", "en" to "English", "pt" to "Portuguese", "fr" to "French", "de" to "German",
+    "it" to "Italian", "ja" to "Japanese", "ko" to "Korean", "zh" to "Chinese", "auto" to "Auto detect",
+)
+
+/** How good a caption model is, as the sheet names it. */
+private fun qualityOf(m: SpeechModel): String = when (m.id) {
+    "tiny" -> "Fast draft"
+    "base" -> "Basic"
+    "small-q5_1" -> "Good"
+    "medium-q5_0" -> "Very good"
+    "large-v3-turbo-q5_0" -> "Professional"
     else -> m.label
 }
 
@@ -167,6 +174,9 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
     var models by remember { mutableStateOf<List<SpeechModel>>(emptyList()) }
     var model by remember { mutableIntStateOf(0) }
     var choosing by remember { mutableStateOf(false) }
+    // Spanish every time the sheet opens; another language is for one run only
+    var lang by remember { mutableStateOf("es") }
+    var choosingLang by remember { mutableStateOf(false) }
     var look by remember { mutableIntStateOf(0) }
     var job by remember { mutableStateOf<Pair<String, Float>?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -180,7 +190,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
             runCatching { captionModels().filter { it.id in CAPTION_MODEL_ORDER }.sortedBy { CAPTION_MODEL_ORDER.indexOf(it.id) } }.getOrDefault(emptyList())
         }
     }
-    DisposableEffect(Unit) { onDispose { if (job != null) runCatching { cancelSpeech() } } }
+    DisposableEffect(Unit) { onDispose { runCatching { setCaptionLanguage("es") }; if (job != null) runCatching { cancelSpeech() } } }
 
     /** The chosen look put on every caption the timeline lists. */
     fun dress() {
@@ -239,6 +249,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
         job = "Reading the sound" to 0f
         scope.launch(Threads.commands) {
             runCatching {
+                setCaptionLanguage(lang)
                 if (lyrics) s.autoLyrics(m.id, replace && existing > 0, listener) else s.autoCaptions(m.id, replace && existing > 0, listener)
             }
                 .onFailure { e -> launch(Dispatchers.Main) { job = null; vm.message = e.userMessage } }
@@ -278,19 +289,48 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
             }
             Spacer(Modifier.height(12.dp))
             Card {
+                SheetRow(LucideIcons.Languages, "Spoken language", CAPTION_LANGUAGES.firstOrNull { it.first == lang }?.second ?: lang, chevron = true, open = choosingLang) { choosingLang = !choosingLang; choosing = false }
+                if (choosingLang) {
+                    CAPTION_LANGUAGES.forEach { (code, name) ->
+                        Row(
+                            Modifier.fillMaxWidth().height(44.dp).clickable { lang = code; choosingLang = false }.padding(start = 48.dp, end = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(name, style = Type.Body.copy(color = if (code == lang) Palette.Accent else Palette.Text), modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Card {
                 val m = models.getOrNull(model)
-                SheetRow(LucideIcons.Languages, "Spoken language", m?.let(::languageOf) ?: "…", chevron = true, open = choosing) { choosing = !choosing }
+                SheetRow(LucideIcons.ScanText, "Quality", m?.let(::qualityOf) ?: "…", chevron = true, open = choosing) { choosing = !choosing; choosingLang = false }
                 if (choosing) {
                     models.forEachIndexed { i, option ->
                         Row(
                             Modifier.fillMaxWidth().height(44.dp).clickable { model = i; choosing = false }.padding(start = 48.dp, end = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(languageOf(option), style = Type.Body.copy(color = if (i == model) Palette.Accent else Palette.Text), modifier = Modifier.weight(1f))
+                            Text(qualityOf(option), style = Type.Body.copy(color = if (i == model) Palette.Accent else Palette.Text), modifier = Modifier.weight(1f))
                             Text(
                                 mb(option.sizeBytes) + if (option.downloaded) "" else "  ↓",
                                 style = Type.Small.copy(color = Palette.TextSecondary),
                             )
+                            if (option.downloaded && job == null) {
+                                Spacer(Modifier.width(12.dp))
+                                // frees the model's space; it is downloaded again the next time it is chosen
+                                Text(
+                                    "Delete",
+                                    style = Type.Small.copy(color = Palette.Danger),
+                                    modifier = Modifier.clickable {
+                                        scope.launch(Threads.thumbnails) {
+                                            runCatching { deleteCaptionModel(option.id) }
+                                                .onSuccess { launch(Dispatchers.Main) { refresh++ } }
+                                                .onFailure { e -> launch(Dispatchers.Main) { vm.message = e.userMessage } }
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
