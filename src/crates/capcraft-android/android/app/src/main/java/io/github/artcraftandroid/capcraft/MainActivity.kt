@@ -98,6 +98,7 @@ private fun App(shared: List<Uri>, consumeShared: () -> Unit) {
             )
         }
         io.github.artcraftandroid.capcraft.ui.common.MediaPickerHost()
+        io.github.artcraftandroid.capcraft.update.UpdateHost()
     }
 }
 
