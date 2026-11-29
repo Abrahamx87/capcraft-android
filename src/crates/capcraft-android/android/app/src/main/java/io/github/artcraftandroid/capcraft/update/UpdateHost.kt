@@ -20,7 +20,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,7 +37,6 @@ import io.github.artcraftandroid.capcraft.ui.Type
 import io.github.artcraftandroid.capcraft.ui.common.Divider
 import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /**
  * Looks for new releases while CapCraft is on screen (right away, and then every minute) and shows
@@ -58,7 +56,6 @@ fun UpdateHost() {
     }
 
     val state by Updater.state.collectAsState()
-    val scope = rememberCoroutineScope()
     val start: () -> Unit = {
         if (!context.packageManager.canRequestPackageInstalls()) {
             // once: "allow from this source" for CapCraft, then come back and tap Actualizar again
@@ -67,7 +64,7 @@ fun UpdateHost() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         } else {
-            scope.launch { Updater.install(context) }
+            Updater.install(context)
         }
     }
 
@@ -84,8 +81,10 @@ fun UpdateHost() {
         )
         is UpdateState.Downloading -> UpdateDialog(
             title = "Descargando ${s.info.versionName}",
-            body = "${(s.progress * 100).toInt()} %",
+            body = "${(s.progress * 100).toInt()} %" + if (s.speed > 0) "  ·  ${speedText(s.speed)}" else "",
             progress = s.progress,
+            dismiss = "Cancelar",
+            onDismiss = Updater::cancel,
         )
         is UpdateState.Installing -> UpdateDialog(
             title = "Instalando ${s.info.versionName}",
@@ -146,17 +145,24 @@ private fun UpdateDialog(
                     }
                 }
             }
-            if (dismiss != null && confirm != null) {
+            if (dismiss != null) {
                 Divider()
                 Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     Box(Modifier.weight(1f).fillMaxSize().clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
                         Text(dismiss, style = Type.Body.copy(color = Palette.TextSecondary))
                     }
-                    Box(Modifier.weight(1f).fillMaxSize().clickable(onClick = onConfirm), contentAlignment = Alignment.Center) {
-                        Text(confirm, style = Type.BodyStrong.copy(color = Palette.Accent))
+                    if (confirm != null) {
+                        Box(Modifier.weight(1f).fillMaxSize().clickable(onClick = onConfirm), contentAlignment = Alignment.Center) {
+                            Text(confirm, style = Type.BodyStrong.copy(color = Palette.Accent))
+                        }
                     }
                 }
             }
         }
     }
 }
+
+/** 3.2 MB/s, or 640 KB/s when slower. */
+private fun speedText(bytesPerSecond: Long): String =
+    if (bytesPerSecond >= 1_000_000) String.format(java.util.Locale.US, "%.1f MB/s", bytesPerSecond / 1e6)
+    else "${bytesPerSecond / 1000} KB/s"
