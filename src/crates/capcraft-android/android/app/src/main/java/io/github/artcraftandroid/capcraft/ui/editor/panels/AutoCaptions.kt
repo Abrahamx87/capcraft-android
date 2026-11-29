@@ -2,7 +2,12 @@ package io.github.artcraftandroid.capcraft.ui.editor.panels
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -60,7 +65,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** A look for the captions about to be made: fill, outline, plate and shadow, and a face. */
-private class CaptionLook(
+internal class CaptionLook(
     val name: String,
     val color: String = "#ffffff",
     val stroke: String? = null,
@@ -68,6 +73,8 @@ private class CaptionLook(
     val shadow: Boolean = false,
     val family: String? = null,
     val weight: Int = 700,
+    /** A soft light round the words, in this colour. */
+    val glow: String? = null,
 )
 
 private val CAPTION_LOOKS = listOf(
@@ -79,35 +86,216 @@ private val CAPTION_LOOKS = listOf(
     CaptionLook("Bold", shadow = true, family = "Anton", weight = 400),
     CaptionLook("Clean", color = "#000000", plate = "#ffffff"),
     CaptionLook("Soft", shadow = true, family = "Montserrat", weight = 700),
+    CaptionLook("Neon Blue", color = "#ffffff", glow = "#00b4ff", family = "Montserrat", weight = 800),
+    CaptionLook("Neon Pink", color = "#ffffff", glow = "#ff2fb9", family = "Montserrat", weight = 800),
+    CaptionLook("Fire", color = "#ffd60a", stroke = "#7a1f00", glow = "#ff6a00", family = "Anton", weight = 400),
 )
 
 /** The timeline's captions, as Auto captions and the caption files keep their ids. */
-private fun captionIds(vm: EditorViewModel): List<String> =
+internal fun captionIds(vm: EditorViewModel): List<String> =
     runCatching { vm.session?.extra("capcraftCaptions")?.takeIf { it.isNotBlank() }?.let(::JSONArray) }.getOrNull()
         ?.let { ids -> (0 until ids.length()).map { ids.optString(it) } }
         ?.filter { vm.clipJson(it) != null }
         .orEmpty()
 
-/** [look] put on every caption, in one step; true when there were any. */
-private fun dressCaptions(vm: EditorViewModel, look: CaptionLook): Boolean {
-    val batch = JSONArray()
-    captionIds(vm).forEach { id ->
-        val text = vm.clipJson(id)?.optJSONObject("text") ?: return@forEach
-        text.put("color", look.color)
-        if (look.stroke != null) {
-            text.put("strokeWidth", 0.004)
-            text.put("strokeColor", look.stroke)
-        } else {
-            text.put("strokeWidth", 0.0)
+/**
+ * What a caption can be given on top of a look: a glow, how opaque the words are, a font and an
+ * In animation. Each is read from the first caption when the panel opens, and put on every
+ * caption when changed.
+ */
+internal class CaptionExtras {
+    var glow by mutableStateOf<String?>(null)
+    var glowStrength by mutableIntStateOf(70)
+    var opacity by mutableIntStateOf(100)
+    var font by mutableStateOf<String?>(null)
+    var anim by mutableStateOf<String?>(null)
+
+    /** The parts changed since the panel opened, so only those are put on the captions. */
+    val touched = mutableSetOf<String>()
+
+    companion object {
+        /** The extras the timeline's first caption already has. */
+        fun read(vm: EditorViewModel): CaptionExtras {
+            val e = CaptionExtras()
+            val first = captionIds(vm).firstOrNull() ?: return e
+            val clip = vm.clipJson(first) ?: return e
+            clip.optJSONObject("text")?.let { t ->
+                e.opacity = (t.optDouble("opacity", 1.0) * 100).toInt().coerceIn(0, 100)
+                e.font = t.optString("fontFamily").trim('"').takeIf { it.isNotBlank() }
+            }
+            val chain = clip.optJSONArray("videoEffects")
+            if (chain != null) {
+                for (i in 0 until chain.length()) {
+                    val link = chain.getJSONObject(i)
+                    if (link.optString("id") == GLOW) {
+                        val params = link.optJSONObject("params") ?: JSONObject()
+                        e.glow = "#%06x".format((params.optDouble("color", 255.0).toLong() shr 8) and 0xFFFFFF)
+                        e.glowStrength = params.optInt("strength", 70)
+                    }
+                }
+            }
+            val note = animationNotes(vm)
+            e.anim = storedAnimations(note, first)[0]?.name?.takeIf { it in CAPTION_ANIMATIONS }
+            return e
         }
-        text.put("background", look.plate ?: "")
-        text.put("shadow", look.shadow)
-        look.family?.let { text.put("fontFamily", it) }
-        text.put("fontWeight", look.weight)
-        batch.put(JSONObject().put("op", "updateClip").put("clipId", id).put("patch", JSONObject().put("text", text)))
     }
+}
+
+/** The glow package's settings for a colour, or null for none. */
+private fun glowParams(colour: String?, strength: Int): JSONObject? =
+    colour?.let { JSONObject().put("color", packedColour(it)).put("strength", strength).put("range", 45) }
+
+/**
+ * Every caption restyled in one step (one undo): [look] first when given, then the [parts] of
+ * [extras] ("glow", "opacity", "font", "anim"). Each caption keeps its own words and timing.
+ * True when there were any captions.
+ */
+internal fun styleCaptions(vm: EditorViewModel, look: CaptionLook?, extras: CaptionExtras?, parts: Set<String>): Boolean {
+    // the captions styled alone keep what they were given
+    val own = ownCaptions(vm)
+    val ids = captionIds(vm).filter { it !in own }
+    if (ids.isEmpty()) return false
+    val batch = JSONArray()
+    val notes = animationNotes(vm)
+    for (id in ids) {
+        val clip = vm.clip(id) ?: continue
+        val json = vm.clipJson(id) ?: continue
+        val text = json.optJSONObject("text") ?: continue
+        var chain = JSONArray((json.optJSONArray("videoEffects") ?: JSONArray()).toString())
+        if (look != null) {
+            text.put("color", look.color)
+            if (look.stroke != null) {
+                text.put("strokeWidth", 0.004)
+                text.put("strokeColor", look.stroke)
+            } else {
+                text.put("strokeWidth", 0.0)
+            }
+            text.put("background", look.plate ?: "")
+            text.put("shadow", look.shadow)
+            look.family?.let { text.put("fontFamily", it) }
+            text.put("fontWeight", look.weight)
+            chain = chainWith(chain, mapOf(GLOW to glowParams(look.glow, 70)))
+        }
+        if (extras != null) {
+            if ("opacity" in parts) text.put("opacity", extras.opacity / 100.0)
+            if ("font" in parts) extras.font?.let { text.put("fontFamily", it) }
+            if ("glow" in parts) chain = chainWith(chain, mapOf(GLOW to glowParams(extras.glow, extras.glowStrength)))
+        }
+        val later = JSONArray()
+        var wrote = false
+        if (extras != null && "anim" in parts) {
+            val seconds = (clip.durationUs / 1e6).toFloat().coerceAtLeast(0.1f)
+            val (_, out, combo, loop) = storedAnimations(notes, id)
+            val inA = captionIn(extras.anim, seconds)
+            // an In replaces a Combo or a Loop, as choosing one does
+            wrote = animationOps(vm, id, seconds, inA, out, if (inA != null) null else combo, if (inA != null) null else loop, notes, later, chain)
+        }
+        val patch = JSONObject().put("text", text)
+        if (!wrote) patch.put("videoEffects", chain)
+        batch.put(JSONObject().put("op", "updateClip").put("clipId", id).put("patch", patch))
+        for (i in 0 until later.length()) batch.put(later.get(i))
+    }
+    if (extras != null && "anim" in parts) batch.put(animationNotesOp(notes))
     if (batch.length() > 0) vm.edit { applyBatch(batch.toString()) }
     return batch.length() > 0
+}
+
+/** [look] put on every caption, in one step; true when there were any. */
+private fun dressCaptions(vm: EditorViewModel, look: CaptionLook): Boolean = styleCaptions(vm, look, null, emptySet())
+
+/** The glow colours offered for the captions. */
+private val GLOW_COLOURS = listOf("#ffffff", "#00b4ff", "#ff2fb9", "#39ff14", "#ffd60a", "#ff6a00")
+
+/**
+ * Glow, Opacity, Font and Animation for the captions: with [live] a change goes on every caption
+ * at once (the Caption templates sheet); otherwise it is kept in [extras] for when they are made
+ * (the Auto captions sheet). A long press on a font keeps it, as the text panel's does.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun CaptionExtrasControls(vm: EditorViewModel, extras: CaptionExtras, live: Boolean) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun changed(part: String) {
+        extras.touched.add(part)
+        if (live) styleCaptions(vm, null, extras, setOf(part))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // glow: none, then a colour, then how strong
+        Text("Glow", style = Type.Small.copy(color = Palette.TextSecondary), modifier = Modifier.padding(start = 16.dp))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF3A3A3A))
+                    .then(if (extras.glow == null) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
+                    .clickable { extras.glow = null; changed("glow") },
+                contentAlignment = Alignment.Center,
+            ) { Glyph(LucideIcons.CircleSlash, Palette.TextSecondary, size = 18.dp, description = "None") }
+            GLOW_COLOURS.forEach { hex ->
+                val colour = Color(android.graphics.Color.parseColor(hex))
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape).background(colour)
+                        .then(if (extras.glow == hex) Modifier.border(2.dp, Color.White, CircleShape) else Modifier.border(1.dp, Color(0x55FFFFFF), CircleShape))
+                        .clickable { extras.glow = hex; changed("glow") },
+                )
+            }
+        }
+        if (extras.glow != null) {
+            ValueSlider(
+                value = extras.glowStrength.toFloat(),
+                range = 10f..100f,
+                label = { "${it.toInt()}" },
+                onChange = { extras.glowStrength = it.toInt() },
+                onDone = { changed("glow") },
+                title = "Strength",
+            )
+        }
+        ValueSlider(
+            value = extras.opacity.toFloat(),
+            range = 0f..100f,
+            label = { "${it.toInt()}" },
+            onChange = { extras.opacity = it.toInt() },
+            onDone = { changed("opacity") },
+            title = "Opacity",
+        )
+        // fonts: the kept ones first, each name in its own face
+        Text("Font", style = Type.Small.copy(color = Palette.TextSecondary), modifier = Modifier.padding(start = 16.dp))
+        val faces = rememberFontFaces()
+        val keptFonts = remember(Favorites.version.intValue) { Favorites.of(context, "font") }
+        val ordered = remember(faces, keptFonts) { faces.sortedByDescending { it.first in keptFonts } }
+        LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(ordered, key = { it.first }) { (name, family) ->
+                val selected = extras.font == name
+                Box(
+                    Modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF3A3A3A))
+                        .then(if (selected) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
+                        .combinedClickable(
+                            onClick = { extras.font = name; changed("font") },
+                            onLongClick = {
+                                vm.message = if (Favorites.toggle(context, "font", name)) "Added to favorites" else "Removed from favorites"
+                            },
+                        )
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(name, style = Type.Body.copy(color = Palette.Text, fontSize = 14.sp), fontFamily = family, maxLines = 1)
+                    if (name in keptFonts) Glyph(LucideIcons.Bookmark, Color.White, Modifier.align(Alignment.TopEnd), size = 10.dp)
+                }
+            }
+        }
+        // animation: how each caption comes in
+        Text("Animation", style = Type.Small.copy(color = Palette.TextSecondary), modifier = Modifier.padding(start = 16.dp))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (listOf<String?>(null) + CAPTION_ANIMATIONS).forEach { name ->
+                val selected = extras.anim == name
+                Box(
+                    Modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF3A3A3A))
+                        .then(if (selected) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
+                        .clickable { extras.anim = name; changed("anim") }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(name ?: "None", style = Type.Body.copy(color = Palette.Text, fontSize = 14.sp), maxLines = 1) }
+            }
+        }
+    }
 }
 
 /**
@@ -118,7 +306,9 @@ private fun dressCaptions(vm: EditorViewModel, look: CaptionLook): Boolean {
 fun CaptionTemplatesPanel(vm: EditorViewModel) {
     var chosen by remember { mutableIntStateOf(-1) }
     val any = remember(vm.timeline?.revision) { captionIds(vm).isNotEmpty() }
-    PanelFrame("Caption templates", vm, height = 260.dp) {
+    // what the captions have already, read once as the sheet opens
+    val extras = remember { CaptionExtras.read(vm) }
+    PanelFrame("Caption templates", vm, tall = true) {
         if (!any) {
             Text(
                 "Make captions first - with Auto captions, Enter captions or a caption file - then give them all a look here.",
@@ -127,7 +317,10 @@ fun CaptionTemplatesPanel(vm: EditorViewModel) {
             )
             return@PanelFrame
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             CAPTION_LOOKS.chunked(4).forEachIndexed { row, looks ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     looks.forEachIndexed { i, l ->
@@ -135,10 +328,16 @@ fun CaptionTemplatesPanel(vm: EditorViewModel) {
                         LookChip(l, index == chosen) {
                             chosen = index
                             dressCaptions(vm, l)
+                            // a look has its own glow and face: the controls show them
+                            extras.glow = l.glow
+                            l.family?.let { extras.font = it }
                         }
                     }
                 }
             }
+            Spacer(Modifier.height(4.dp))
+            CaptionExtrasControls(vm, extras, live = true)
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -178,6 +377,8 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
     var lang by remember { mutableStateOf("es") }
     var choosingLang by remember { mutableStateOf(false) }
     var look by remember { mutableIntStateOf(0) }
+    // a glow, opacity, font and animation for the captions about to be made
+    val extras = remember { CaptionExtras() }
     var job by remember { mutableStateOf<Pair<String, Float>?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     // set by a finished download, so generating follows on its own
@@ -194,7 +395,9 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
 
     /** The chosen look put on every caption the timeline lists. */
     fun dress() {
-        if (look != 0) dressCaptions(vm, CAPTION_LOOKS[look])
+        if (look != 0 || extras.touched.isNotEmpty()) {
+            styleCaptions(vm, CAPTION_LOOKS.getOrNull(look)?.takeIf { look != 0 }, extras, extras.touched.toSet())
+        }
     }
 
     val listener = remember {
@@ -346,8 +549,19 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CAPTION_LOOKS.forEachIndexed { i, l -> LookChip(l, i == look) { look = i } }
+                    CAPTION_LOOKS.forEachIndexed { i, l ->
+                        LookChip(l, i == look) {
+                            look = i
+                            // the glow and face a look has are what the controls below start from
+                            extras.glow = l.glow
+                            l.family?.let { extras.font = it }
+                            if (l.glow != null) extras.touched.add("glow")
+                        }
+                    }
                 }
+                Spacer(Modifier.height(4.dp))
+                CaptionExtrasControls(vm, extras, live = false)
+                Spacer(Modifier.height(14.dp))
             }
             if (existing > 0) {
                 Spacer(Modifier.height(12.dp))

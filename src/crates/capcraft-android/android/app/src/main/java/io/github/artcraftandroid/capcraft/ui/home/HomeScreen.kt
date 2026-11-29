@@ -13,6 +13,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -88,6 +89,7 @@ import io.github.artcraftandroid.capcraft.ui.MaterialIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
 import io.github.artcraftandroid.capcraft.ui.common.Toast
+import io.github.artcraftandroid.capcraft.ui.editor.panels.Favorites
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -390,6 +392,9 @@ fun HomeScreen(
                         onManaging = { managing = it },
                         onOpen = { edit(it.path, emptyList(), null) },
                         onMenu = { menuFor = it },
+                        onFavorite = { p ->
+                            message = if (Favorites.toggle(homeContext, "project", p.path)) "Added to favorites" else "Removed from favorites"
+                        },
                         onCreate = ::newVideo,
                         trash = trash,
                         showingTrash = showingTrash,
@@ -745,6 +750,7 @@ private fun ProjectsTab(
     onManaging: (Set<String>?) -> Unit,
     onOpen: (ProjectSummary) -> Unit,
     onMenu: (ProjectSummary) -> Unit,
+    onFavorite: (ProjectSummary) -> Unit,
     onCreate: () -> Unit,
     trash: List<ProjectSummary>?,
     showingTrash: Boolean,
@@ -754,12 +760,16 @@ private fun ProjectsTab(
     var query by remember { mutableStateOf("") }
     // All, Video and Photo, as the reference's chips sort its projects
     var kind by remember { mutableIntStateOf(0) }
+    // the projects kept with a long press come first, and have a chip of their own
+    val context = LocalContext.current
+    val kept = remember(Favorites.version.intValue) { Favorites.of(context, "project") }
     val shown = projects?.let { list ->
         val sorted = when (kind) {
             1 -> list.filter { !isPhoto(it) }
             2 -> list.filter { isPhoto(it) }
+            3 -> list.filter { it.path in kept }
             else -> list
-        }
+        }.sortedByDescending { it.path in kept }
         if (searching && query.isNotBlank()) sorted.filter { it.name.contains(query.trim(), ignoreCase = true) } else sorted
     }
     Box(Modifier.fillMaxSize()) {
@@ -826,14 +836,14 @@ private fun ProjectsTab(
                         Text("The Trash is empty", style = ink(14f, color = Home.Muted))
                     }
                     else -> LazyColumn(Modifier.fillMaxSize()) {
-                        items(bin, key = { it.path }) { p -> ProjectRow(p, ticked = null, onOpen = { onTrashMenu(p) }, onMenu = { onTrashMenu(p) }) }
+                        items(bin, key = { it.path }) { p -> ProjectRow(p, ticked = null, kept = false, onKeep = {}, onOpen = { onTrashMenu(p) }, onMenu = { onTrashMenu(p) }) }
                     }
                 }
                 return@Column
             }
             if (!projects.isNullOrEmpty()) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("All", "Video", "Photo").forEachIndexed { i, name ->
+                    listOf("All", "Video", "Photo", "Favorites").forEachIndexed { i, name ->
                         Box(
                             Modifier.height(34.dp).clip(RoundedCornerShape(8.dp))
                                 .border(if (i == kind) 1.5.dp else 1.dp, if (i == kind) Home.Ink else Home.Hairline, RoundedCornerShape(8.dp))
@@ -857,13 +867,22 @@ private fun ProjectsTab(
                     CircularProgressIndicator(color = Palette.Accent, modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
                 }
                 shown.isEmpty() -> Box(Modifier.fillMaxWidth().padding(top = 96.dp), contentAlignment = Alignment.Center) {
-                    Text(if (searching && query.isNotBlank()) "No projects found" else "No projects yet", style = ink(14f, color = Home.Muted))
+                    Text(
+                        when {
+                            searching && query.isNotBlank() -> "No projects found"
+                            kind == 3 -> "Press and hold a project to keep it here"
+                            else -> "No projects yet"
+                        },
+                        style = ink(14f, color = Home.Muted),
+                    )
                 }
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                     items(shown, key = { it.path }) { p ->
                         ProjectRow(
                             p,
                             ticked = managing?.contains(p.path),
+                            kept = p.path in kept,
+                            onKeep = { if (managing == null) onFavorite(p) },
                             onOpen = {
                                 val m = managing
                                 if (m != null) onManaging(if (p.path in m) m - p.path else m + p.path) else onOpen(p)
@@ -899,11 +918,12 @@ private fun ProjectsTab(
 /** Whether [p] was made as a photo (Edit photo, Smart lighting, a collage of photos). */
 private fun isPhoto(p: ProjectSummary) = java.io.File(p.path, io.github.artcraftandroid.capcraft.ui.editor.PHOTO_MARK).exists()
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ProjectRow(p: ProjectSummary, ticked: Boolean?, onOpen: () -> Unit, onMenu: () -> Unit) {
+private fun ProjectRow(p: ProjectSummary, ticked: Boolean?, kept: Boolean, onKeep: () -> Unit, onOpen: () -> Unit, onMenu: () -> Unit) {
     val cover = rememberCover(p)
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = onKeep).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(74.dp).clip(RoundedCornerShape(6.dp)).background(Home.Tile), contentAlignment = Alignment.Center) {
@@ -915,7 +935,13 @@ private fun ProjectRow(p: ProjectSummary, ticked: Boolean?, onOpen: () -> Unit, 
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(p.name.ifBlank { "Untitled" }, style = ink(15f, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (kept) {
+                    Glyph(LucideIcons.Star, Color(0xFFFFC107), size = 14.dp, description = "Favorites")
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(p.name.ifBlank { "Untitled" }, style = ink(15f, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Spacer(Modifier.height(4.dp))
             Text(stamp(p.modifiedMs), style = ink(13f, color = Home.Muted))
             Spacer(Modifier.height(4.dp))

@@ -151,6 +151,9 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     }
     var panel: Panel? by mutableStateOf(null)
     var message: String? by mutableStateOf(null)
+
+    /** Apply to all captions: a caption's style changes go on every caption, unless this is off and it is styled alone. */
+    var captionsToAll: Boolean by mutableStateOf(true)
     /** A long operation in progress, shown over the editor ("Importing"). */
     var busy: String? by mutableStateOf(null)
     var fullscreen by mutableStateOf(false)

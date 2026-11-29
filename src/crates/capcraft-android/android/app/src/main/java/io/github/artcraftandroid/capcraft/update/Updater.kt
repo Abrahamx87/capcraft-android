@@ -71,6 +71,10 @@ object Updater {
     // got 380): more connections, in smaller pieces, add up to more speed.
     private const val CONNECTIONS = 24
     private const val PIECE = 1L * 1024 * 1024
+
+    /** The last stretch of a download is cut finer, so the last connections finish together instead of one slow piece holding it all up. */
+    private const val TAIL_PIECE = 192L * 1024
+    private const val TAIL_SHARE = 0.12
     private const val TRIES = 5
 
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
@@ -300,8 +304,17 @@ object Updater {
     private suspend fun downloadInPieces(dir: File, name: String, url: String, total: Long, info: UpdateInfo): File = coroutineScope {
         val part = File(dir, "$name.part")
         val doneFile = File(dir, "$name.done")
-        val count = ((total + PIECE - 1) / PIECE).toInt()
-        fun sizeOf(i: Int) = minOf(PIECE, total - i * PIECE)
+        // big pieces first, then small ones for the last stretch
+        val bodyEnd = (total * (1 - TAIL_SHARE)).toLong() / PIECE * PIECE
+        val starts = ArrayList<Long>()
+        var at = 0L
+        while (at < total) {
+            starts.add(at)
+            at += if (at < bodyEnd) PIECE else TAIL_PIECE
+        }
+        val count = starts.size
+        fun startOf(i: Int) = starts[i]
+        fun sizeOf(i: Int) = minOf(if (starts[i] < bodyEnd) PIECE else TAIL_PIECE, total - starts[i])
 
         // pieces already downloaded by an earlier try
         val done = ConcurrentHashMap.newKeySet<Int>()
@@ -338,7 +351,7 @@ object Updater {
                     val i = next.getAndIncrement()
                     if (i >= count) break
                     if (i in done) continue
-                    fetchPiece(url, part, i * PIECE, sizeOf(i), fetched)
+                    fetchPiece(url, part, startOf(i), sizeOf(i), fetched)
                     synchronized(noteDone) {
                         done.add(i)
                         doneFile.appendText("$i\n")

@@ -199,7 +199,7 @@ private fun loops(vm: EditorViewModel, clipId: String) = vm.rowOf(clipId)?.kind 
 private const val ANIMATIONS = "capcraftAnimations"
 
 /** A chosen animation: the preset's name and how long it runs. */
-private data class Chosen(val name: String, val seconds: Float)
+internal data class Chosen(val name: String, val seconds: Float)
 
 /**
  * In, out and combo animations, made from the clip's own keys. An in and an out can be on a clip
@@ -272,46 +272,36 @@ private val SAMPLE_WORDS: androidx.compose.ui.graphics.ImageBitmap by lazy {
 }
 
 /**
- * The In, Out and Combo shelves for the clip [clipId], for the Animation panel and the text panel's
- * tab; a title or sticker has Loop in Combo's place, its motion repeated for the clip's length at
- * the pace its Speed sets.
+ * The ops that lay a clip's chosen animations on it: its keys for the In, Out, Combo or Loop, and
+ * the word-by-word package of a title; [all] is the timeline's note of every clip's choice, kept
+ * up to date. Several clips can share one [batch], so one undo takes them all back.
  */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null, query: String = "", kept: Boolean = false) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val keptSet = remember(Favorites.version.intValue) { Favorites.of(context, "animation") }
-    val clip = vm.clip(clipId) ?: return
-    var own by remember { mutableIntStateOf(0) }
-    // the Animations panel shows the tabs in its bar; the text panel's tab shows them here
-    val tab = fixedTab ?: own
-    val maxSeconds = (clip.durationUs / 1e6).toFloat().coerceAtLeast(0.1f)
-    val stored = remember(clip.id) {
-        runCatching { vm.session?.extra(ANIMATIONS)?.takeIf { it.isNotBlank() }?.let { JSONObject(it).optJSONObject(clip.id) } }.getOrNull()
-    }
-
-    fun read(part: String) = stored?.optJSONObject(part)?.let { Chosen(it.optString("name"), it.optDouble("seconds", 0.5).toFloat()) }
-    var inAnim by remember(clip.id) { mutableStateOf(read("in")) }
-    var outAnim by remember(clip.id) { mutableStateOf(read("out")) }
-    var comboAnim by remember(clip.id) { mutableStateOf(read("combo")) }
-    val looping = loops(vm, clip.id)
-    var loopAnim by remember(clip.id) { mutableStateOf(read("loop")) }
-
-    fun apply() {
-        val json = vm.clipJson(clip.id) ?: return
+internal fun animationOps(
+    vm: EditorViewModel,
+    clipId: String,
+    maxSeconds: Float,
+    inAnim: Chosen?,
+    outAnim: Chosen?,
+    comboAnim: Chosen?,
+    loopAnim: Chosen?,
+    all: JSONObject,
+    batch: JSONArray,
+    chainBase: JSONArray? = null,
+): Boolean {
+        var wroteChain = false
+        val json = vm.clipJson(clipId) ?: return false
         val base = Base(
             json.optDouble("scale", 1.0), json.optDouble("offsetX", 0.0), json.optDouble("offsetY", 0.0),
             json.optDouble("rotation", 0.0), json.optDouble("opacity", 1.0),
         )
-        val batch = JSONArray()
         for (p in listOf("opacity", "scale", "offsetX", "offsetY", "rotation")) {
-            batch.put(JSONObject().put("op", "clearClipKeys").put("clipId", clip.id).put("property", p))
+            batch.put(JSONObject().put("op", "clearClipKeys").put("clipId", clipId).put("property", p))
         }
 
         fun lay(anim: Anim, from: Double, span: Double) {
             anim.keys(base).forEach { (property, at, value) ->
                 batch.put(
-                    JSONObject().put("op", "setClipKey").put("clipId", clip.id).put("property", property)
+                    JSONObject().put("op", "setClipKey").put("clipId", clipId).put("property", property)
                         .put("at", (from + at * span).coerceIn(0.0, 1.0)).put("value", value)
                         .put("ease", JSONArray(listOf(0.42, 0.0, 0.58, 1.0))),
                 )
@@ -340,7 +330,7 @@ fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null,
 
         // word by word: the package on the title's chain, over the In's length
         val words = inAnim?.name?.takeIf { it in WORD_NAMES }
-        val chain = json.optJSONArray("videoEffects") ?: JSONArray()
+        val chain = chainBase ?: json.optJSONArray("videoEffects") ?: JSONArray()
         val hadWords = (0 until chain.length()).any { chain.getJSONObject(it).optString("id") == WORDS }
         if (words != null || hadWords) {
             // first on the chain, before the title's glow, shadow and curve
@@ -350,18 +340,59 @@ fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null,
                 next.put(JSONObject().put("id", WORDS).put("params", params))
             }
             for (i in 0 until chain.length()) chain.getJSONObject(i).let { if (it.optString("id") != WORDS) next.put(it) }
-            batch.put(JSONObject().put("op", "updateClip").put("clipId", clip.id).put("patch", JSONObject().put("videoEffects", next)))
+            batch.put(JSONObject().put("op", "updateClip").put("clipId", clipId).put("patch", JSONObject().put("videoEffects", next)))
+            wroteChain = true
         }
 
-        val all = runCatching { vm.session?.extra(ANIMATIONS)?.takeIf { it.isNotBlank() }?.let(::JSONObject) }.getOrNull() ?: JSONObject()
+
         val mine = JSONObject()
         fun keep(part: String, c: Chosen?) = c?.let { mine.put(part, JSONObject().put("name", it.name).put("seconds", it.seconds.toDouble())) }
         keep("in", inAnim)
         keep("out", outAnim)
         keep("combo", comboAnim)
         keep("loop", loopAnim)
-        if (mine.length() == 0) all.remove(clip.id) else all.put(clip.id, mine)
-        batch.put(JSONObject().put("op", "setTimelineExtra").put("key", ANIMATIONS).put("value", if (all.length() == 0) JSONObject.NULL else all))
+        if (mine.length() == 0) all.remove(clipId) else all.put(clipId, mine)
+        return wroteChain
+}
+
+/**
+ * The In, Out and Combo shelves for the clip [clipId], for the Animation panel and the text panel's
+ * tab; a title or sticker has Loop in Combo's place, its motion repeated for the clip's length at
+ * the pace its Speed sets.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null, query: String = "", kept: Boolean = false) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val keptSet = remember(Favorites.version.intValue) { Favorites.of(context, "animation") }
+    val clip = vm.clip(clipId) ?: return
+    var own by remember { mutableIntStateOf(0) }
+    // the Animations panel shows the tabs in its bar; the text panel's tab shows them here
+    val tab = fixedTab ?: own
+    val maxSeconds = (clip.durationUs / 1e6).toFloat().coerceAtLeast(0.1f)
+    val stored = remember(clip.id) {
+        runCatching { vm.session?.extra(ANIMATIONS)?.takeIf { it.isNotBlank() }?.let { JSONObject(it).optJSONObject(clip.id) } }.getOrNull()
+    }
+
+    fun read(part: String) = stored?.optJSONObject(part)?.let { Chosen(it.optString("name"), it.optDouble("seconds", 0.5).toFloat()) }
+    var inAnim by remember(clip.id) { mutableStateOf(read("in")) }
+    var outAnim by remember(clip.id) { mutableStateOf(read("out")) }
+    var comboAnim by remember(clip.id) { mutableStateOf(read("combo")) }
+    val looping = loops(vm, clip.id)
+    var loopAnim by remember(clip.id) { mutableStateOf(read("loop")) }
+
+    fun apply() {
+        val batch = JSONArray()
+        val all = animationNotes(vm)
+        // a caption's animations go on every caption the Apply to all toggle reaches, each as long as it allows
+        for (id in captionReach(vm, clip.id)) {
+            val other = vm.clip(id) ?: continue
+            val room = (other.durationUs / 1e6).toFloat().coerceAtLeast(0.1f)
+            fun fit(c: Chosen?) = if (id == clip.id) c else c?.let { Chosen(it.name, minOf(it.seconds, room)) }
+            animationOps(vm, id, if (id == clip.id) maxSeconds else room, fit(inAnim), fit(outAnim), fit(comboAnim), fit(loopAnim), all, batch)
+        }
+        ownMark(vm, clip.id)?.let(batch::put)
+        batch.put(animationNotesOp(all))
         vm.edit { applyBatch(batch.toString()) }
     }
 
@@ -818,3 +849,27 @@ fun CaptionsPanel(vm: EditorViewModel) {
 private fun CaptionsPanelImpl(vm: EditorViewModel) {
     SpeechPanel(vm, captions = true, clipId = null)
 }
+
+
+/** The In animations a caption is offered, in the order they are shown: all of them are on the shelves above. */
+internal val CAPTION_ANIMATIONS = listOf("Fade in", "Pop", "Bounce in", "Rise", "Zoom in", "Slide up", "Typewriter", "Karaoke")
+
+/** What the timeline noted for [clipId]'s animations: its In, Out, Combo and Loop. */
+internal fun storedAnimations(all: JSONObject, clipId: String): List<Chosen?> {
+    val stored = all.optJSONObject(clipId)
+    fun read(part: String) = stored?.optJSONObject(part)?.let { Chosen(it.optString("name"), it.optDouble("seconds", 0.5).toFloat()) }
+    return listOf(read("in"), read("out"), read("combo"), read("loop"))
+}
+
+/** The In a caption of [maxSeconds] gets for [name]: a word-by-word one takes most of it, the others half a second. */
+internal fun captionIn(name: String?, maxSeconds: Float): Chosen? = name?.let {
+    Chosen(it, if (it in WORD_NAMES) (maxSeconds * 0.8f).coerceAtLeast(0.1f) else minOf(0.5f, maxSeconds))
+}
+
+/** The timeline's note of every clip's animations, to be kept up to date by [animationOps]. */
+internal fun animationNotes(vm: EditorViewModel): JSONObject =
+    runCatching { vm.session?.extra(ANIMATIONS)?.takeIf { it.isNotBlank() }?.let(::JSONObject) }.getOrNull() ?: JSONObject()
+
+/** The op that writes [all] back as the timeline's note of animations. */
+internal fun animationNotesOp(all: JSONObject): JSONObject =
+    JSONObject().put("op", "setTimelineExtra").put("key", ANIMATIONS).put("value", if (all.length() == 0) JSONObject.NULL else all)

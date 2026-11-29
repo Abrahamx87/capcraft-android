@@ -209,17 +209,19 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
     var creating by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<JSONObject?>(null) }
     // a caption's look goes on every caption, as the reference's sheet does unless this is unticked
-    var toAll by remember { mutableStateOf(true) }
+    val toAll = vm.captionsToAll
     val caption = clipId != null && clipId in vm.captions
 
     fun push(next: JSONObject, gesture: String?) {
+        val before = style
         style = next
         val target = id
         when {
-            target != null && caption && toAll -> {
-                // each keeps its own words; one step for them all
+            target != null && caption -> {
+                // each keeps its own words; one step for them all. With Apply to all off the
+                // caption alone changes and is noted as styled alone, unless only its words changed.
                 val batch = org.json.JSONArray()
-                vm.captions.forEach { other ->
+                captionReach(vm, target).forEach { other ->
                     val look = if (other == target) {
                         next
                     } else {
@@ -228,6 +230,8 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                     }
                     batch.put(JSONObject().put("op", "updateClip").put("clipId", other).put("patch", JSONObject().put("text", look)))
                 }
+                val restyled = JSONObject(before.toString()).apply { remove("content") }.toString() != JSONObject(next.toString()).apply { remove("content") }.toString()
+                if (restyled) ownMark(vm, target)?.let(batch::put)
                 vm.command(JSONObject().put("op", "batch").put("commands", batch), gesture)
             }
             target != null -> vm.patch(target, JSONObject().put("text", next), gesture)
@@ -334,9 +338,9 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Timeline))
         // the look on every caption, on the tabs that set it
-        if (caption && tab in setOf(1, 2, 3, 6)) {
+        if (caption && tab in setOf(1, 2, 3, 4, 5, 6)) {
             Row(
-                Modifier.padding(start = 14.dp, top = 8.dp, bottom = 2.dp).clickable { toAll = !toAll }.padding(vertical = 4.dp),
+                Modifier.padding(start = 14.dp, top = 8.dp, bottom = 2.dp).clickable { vm.captionsToAll = !vm.captionsToAll }.padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -1126,13 +1130,13 @@ private const val MAX_PAD_Y = 0.06
  * then bent, lit and shadowed, so a word not yet in casts no glow and the curve bends what shows.
  */
 private const val WORDS = "capcraft.word-reveal"
-private const val CURVE = "capcraft.text-curve"
-private const val GLOW = "capcraft.text-glow"
-private const val SHADOW = "capcraft.text-shadow"
-private const val OUTLINE = "capcraft.text-outline"
+internal const val CURVE = "capcraft.text-curve"
+internal const val GLOW = "capcraft.text-glow"
+internal const val SHADOW = "capcraft.text-shadow"
+internal const val OUTLINE = "capcraft.text-outline"
 
 /** The letters bent first, then lined, lit and shadowed. */
-private val STYLE_ORDER = listOf(WORDS, CURVE, OUTLINE, GLOW, SHADOW)
+internal val STYLE_ORDER = listOf(WORDS, CURVE, OUTLINE, GLOW, SHADOW)
 
 /** The params on the title's [pkg] link, or null when it has none. */
 private fun styleParams(vm: EditorViewModel, clipId: String?, pkg: String): JSONObject? {
@@ -1149,24 +1153,35 @@ private fun styleParams(vm: EditorViewModel, clipId: String?, pkg: String): JSON
  * the chain in [STYLE_ORDER], so the letters are bent before they glow and cast a shadow; the
  * title's other effects follow as they were.
  */
-private fun setStyle(vm: EditorViewModel, clipId: String, pkg: String, params: JSONObject?, gesture: String? = null) {
-    val old = vm.clipJson(clipId)?.optJSONArray("videoEffects") ?: JSONArray()
-    val styles = HashMap<String, Any>()
-    val rest = JSONArray()
-    for (i in 0 until old.length()) {
-        val link = old.getJSONObject(i)
-        if (link.optString("id") in STYLE_ORDER) styles[link.optString("id")] = link else rest.put(link)
+private fun setStyle(vm: EditorViewModel, clipId: String, pkg: String, params: JSONObject?, gesture: String? = null) =
+    setStyles(vm, clipId, mapOf(pkg to params), gesture)
+
+/**
+ * [setStyle] for several packages at once, in one change of the chain (null takes one off). On a
+ * caption it goes on every caption the toggle reaches, in one step; see [captionReach].
+ */
+private fun setStyles(vm: EditorViewModel, clipId: String, params: Map<String, JSONObject?>, gesture: String? = null) {
+    val reach = captionReach(vm, clipId)
+    if (reach.size == 1 && clipId !in vm.captions) {
+        val old = vm.clipJson(clipId)?.optJSONArray("videoEffects") ?: JSONArray()
+        vm.patch(clipId, JSONObject().put("videoEffects", chainWith(old, params)), gesture)
+        return
     }
-    if (params == null) styles.remove(pkg) else styles[pkg] = JSONObject().put("id", pkg).put("params", params)
-    val next = JSONArray()
-    STYLE_ORDER.forEach { id -> styles[id]?.let(next::put) }
-    for (i in 0 until rest.length()) next.put(rest.get(i))
-    vm.patch(clipId, JSONObject().put("videoEffects", next), gesture)
+    val batch = JSONArray()
+    reach.forEach { id ->
+        val old = vm.clipJson(id)?.optJSONArray("videoEffects") ?: JSONArray()
+        batch.put(JSONObject().put("op", "updateClip").put("clipId", id).put("patch", JSONObject().put("videoEffects", chainWith(old, params))))
+    }
+    ownMark(vm, clipId)?.let(batch::put)
+    vm.command(JSONObject().put("op", "batch").put("commands", batch), gesture)
 }
 
-/** [setStyle] for several packages at once, in one change of the chain (null takes one off). */
-private fun setStyles(vm: EditorViewModel, clipId: String, params: Map<String, JSONObject?>, gesture: String? = null) {
-    val old = vm.clipJson(clipId)?.optJSONArray("videoEffects") ?: JSONArray()
+/**
+ * [old] chain with the style packages in [params] put on (or taken off, null), kept in
+ * [STYLE_ORDER] with the chain's other links after them: [setStyles] for a chain in hand, so
+ * several titles can be changed in one batch.
+ */
+internal fun chainWith(old: JSONArray, params: Map<String, JSONObject?>): JSONArray {
     val styles = HashMap<String, Any>()
     val rest = JSONArray()
     for (i in 0 until old.length()) {
@@ -1177,11 +1192,11 @@ private fun setStyles(vm: EditorViewModel, clipId: String, params: Map<String, J
     val next = JSONArray()
     STYLE_ORDER.forEach { id -> styles[id]?.let(next::put) }
     for (i in 0 until rest.length()) next.put(rest.get(i))
-    vm.patch(clipId, JSONObject().put("videoEffects", next), gesture)
+    return next
 }
 
 /** A `#rrggbb` colour as a package's colour knob holds it: red, green, blue and alpha in one number. */
-private fun packedColour(hex: String): Double =
+internal fun packedColour(hex: String): Double =
     runCatching { ((android.graphics.Color.parseColor(hex).toLong() and 0xFFFFFF) shl 8 or 0xFF).toDouble() }.getOrDefault(255.0)
 
 /** A package's colour knob back as `#rrggbb`. */
