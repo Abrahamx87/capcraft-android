@@ -24,9 +24,11 @@ use concat_core::frame::Signal;
 use concat_media::decode::{DecodeOptions, Decoder, FrameSource};
 use concat_media::{ColorRange, EncodeOptions, Encoder, FrameSink, Priority, RateMode, VideoCodec};
 
-/// A file with more pixels than this gets a proxy: anything larger than
-/// full HD.
-const PIXELS_WITHOUT_PROXY: u64 = 1920 * 1080;
+/// A file with this many pixels or more gets a proxy: full HD and up. A
+/// phone's portrait 1080 by 1920 is exactly full HD in pixels, and its
+/// 60 frames a second HEVC stutters in software decode, so full HD itself
+/// is included.
+const PIXELS_FOR_PROXY: u64 = 1920 * 1080;
 /// The proxy's long side is the original's divided by this, and never
 /// shorter than [`SHORTEST_LONG_SIDE`].
 const DIVISOR: u32 = 4;
@@ -34,7 +36,7 @@ const SHORTEST_LONG_SIDE: u32 = 960;
 
 /// Whether a `width` by `height` file is worth a proxy.
 pub fn wanted(width: u32, height: u32) -> bool {
-    u64::from(width) * u64::from(height) > PIXELS_WITHOUT_PROXY
+    u64::from(width) * u64::from(height) >= PIXELS_FOR_PROXY
 }
 
 /// The proxy's size for a `width` by `height` original: the long side a
@@ -340,8 +342,9 @@ mod tests {
     }
 
     #[test]
-    fn only_files_larger_than_hd_get_a_proxy() {
-        assert!(!wanted(1920, 1080));
+    fn only_files_of_full_hd_or_more_get_a_proxy() {
+        assert!(wanted(1920, 1080));
+        assert!(wanted(1080, 1920));
         assert!(!wanted(1280, 720));
         assert!(wanted(3840, 2160));
         assert!(wanted(2560, 1440));

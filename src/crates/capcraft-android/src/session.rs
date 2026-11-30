@@ -471,6 +471,12 @@ impl MobileSession {
         }))
     }
 
+    /// Hands the timeline's sound to the player again: the editor opened over
+    /// a session that was kept, after the player was emptied on leaving.
+    pub fn refresh_sound(&self) {
+        crate::playback::sync(&self.lock().session);
+    }
+
     /// The project folder.
     pub fn path(&self) -> String {
         self.lock().session.path().to_owned()

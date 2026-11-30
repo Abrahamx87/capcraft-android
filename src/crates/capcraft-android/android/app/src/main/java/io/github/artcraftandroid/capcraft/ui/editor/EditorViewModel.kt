@@ -175,7 +175,12 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     private var saveJob: Job? = null
 
     fun open(incoming: List<Uri>, then: String? = null) {
-        if (session != null) return
+        if (session != null) {
+            // Back in a project that stayed open: leaving emptied the player, so it gets the sound again.
+            val kept = session
+            viewModelScope.launch(Threads.commands) { runCatching { kept?.refreshSound() } }
+            return
+        }
         viewModelScope.launch {
             // a document cut short by a crash or a power cut is replaced by the newest good copy
             var crashed = false
