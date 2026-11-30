@@ -97,7 +97,8 @@ jobs:
           java-version: '21'
 
       - name: System libraries
-        run: sudo apt-get update && sudo apt-get install -y cmake libclang-dev
+        run: |
+          dpkg -s cmake libclang-dev >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y cmake libclang-dev; }
 
       # the Rust release src/rust-toolchain.toml names, with the phone's standard library
       - name: Install Rust
@@ -106,9 +107,17 @@ jobs:
           rustup toolchain install
           rustup target add aarch64-linux-android
 
+      # cargo-ndk is kept between runs: compiling it takes half a minute
+      - name: cargo-ndk (cached)
+        id: cargo-ndk
+        uses: actions/cache@v5
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-4.1.2-${{ runner.os }}
+
       - name: Install cargo-ndk and the Android NDK
         run: |
-          cargo install cargo-ndk --version 4.1.2 --locked
+          [ -x "$HOME/.cargo/bin/cargo-ndk" ] || cargo install cargo-ndk --version 4.1.2 --locked
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >>"$GITHUB_ENV"
 
@@ -192,13 +201,18 @@ jobs:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
           python3 -m pip install --break-system-packages bsdiff4
-          for tag in $(gh release list --exclude-drafts --limit 4 --json tagName --jq '.[].tagName'); do
+          # the last three releases, each patch made at the same time as the others: they took five
+          # minutes one after the other
+          for tag in $(gh release list --exclude-drafts --limit 3 --json tagName --jq '.[].tagName'); do
             old="${tag#v}"
             [ "$old" = "$VERSION" ] && continue
-            gh release download "$tag" --pattern "capcraft-android-$old.apk" --dir "$RUNNER_TEMP/old" --clobber || continue
-            python3 src/scripts/make-delta.py "$RUNNER_TEMP/old/capcraft-android-$old.apk" "dist/capcraft-android-$VERSION.apk" \
-              "dist/capcraft-android-$old-to-$VERSION.delta" || echo "::warning::no patch from $old"
+            (
+              gh release download "$tag" --pattern "capcraft-android-$old.apk" --dir "$RUNNER_TEMP/old-$old" --clobber || exit 0
+              python3 src/scripts/make-delta.py "$RUNNER_TEMP/old-$old/capcraft-android-$old.apk" "dist/capcraft-android-$VERSION.apk" \
+                "dist/capcraft-android-$old-to-$VERSION.delta" || echo "::warning::no patch from $old"
+            ) &
           done
+          wait
           ls -l dist >>"$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
