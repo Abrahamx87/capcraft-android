@@ -25,8 +25,10 @@ use concat_project::DocumentSettings;
 use concat_project::model::ColorSpace;
 
 /// How far ahead of the playhead playback opens the file a cut leads to;
-/// see [`Monitor::prefetch`].
-const NEXT_CUT: f64 = 1.0;
+/// see [`Monitor::prefetch`]. A second and a half: opening a long-GOP HEVC
+/// file at an offset decodes from its last whole picture, which can take
+/// a few hundred milliseconds.
+const NEXT_CUT: f64 = 1.5;
 
 /// A frame request: the instant and the size, with the clips coming from
 /// the session that owns them.
@@ -380,7 +382,9 @@ impl Monitor {
             early.extend(fresh.iter().map(|request| request.path.clone()));
             if !fresh.is_empty() {
                 let pool = Arc::clone(&self.pool);
-                crate::scheduler().submit(concat_media::Priority::Filmstrip, move || {
+                // At the playback priority: at the filmstrips' it waited behind
+                // the tiles of every clip of the timeline, and the cut came first.
+                crate::scheduler().submit(concat_media::Priority::Playback, move || {
                     for request in &fresh {
                         let _ = pool.frame(request);
                     }

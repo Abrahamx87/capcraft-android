@@ -71,12 +71,22 @@ abstract class CargoNdkBuild : DefaultTask() {
     @get:Input abstract val abis: ListProperty<String>
     @get:Input abstract val apiLevel: Property<Int>
     @get:Input abstract val runtimeLibs: Property<String>
+    /** A folder of per-ABI folders of libraries to ship as they are (the engine of an earlier build), instead of building it. */
+    @get:Input @get:org.gradle.api.tasks.Optional abstract val prebuilt: Property<String>
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     @TaskAction
     fun build() {
         val targets = abis.get().flatMap { listOf("-t", it) }
         val out = outputDir.get().asFile.absolutePath
+        val ready = prebuilt.orNull
+        if (ready != null) {
+            // Only the app's own code changed: the engine of the last release is reused as it is, so the
+            // update patch finds it identical and cargo is not run.
+            File(out).deleteRecursively()
+            File(ready).copyRecursively(File(out), overwrite = true)
+            return
+        }
         // Reproducible: the library mustn't hold the paths it was built in.
         val cargoHome = System.getenv("CARGO_HOME")?.takeIf { it.isNotBlank() } ?: File(System.getProperty("user.home"), ".cargo").absolutePath
         val remap = listOf(
@@ -111,6 +121,8 @@ abstract class UniffiBindgen : DefaultTask() {
     @get:Input abstract val cargo: Property<String>
     @get:Input abstract val workspaceDir: Property<String>
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val library: RegularFileProperty
+    /** Bindings made earlier from this very library, to use as they are instead of generating them. */
+    @get:Input @get:org.gradle.api.tasks.Optional abstract val ready: Property<String>
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     @TaskAction
@@ -118,6 +130,10 @@ abstract class UniffiBindgen : DefaultTask() {
         val out = outputDir.get().asFile
         out.deleteRecursively()
         out.mkdirs()
+        ready.orNull?.let {
+            File(it).copyRecursively(out, overwrite = true)
+            return
+        }
         execOperations.exec {
             workingDir(workspaceDir.get())
             commandLine(
@@ -315,6 +331,7 @@ androidComponents {
             abis.set(rustAbis)
             apiLevel.set(minApi)
             runtimeLibs.set(sherpaLibDir)
+            providers.gradleProperty("capcraft.nativeFrom").orNull?.let { prebuilt.set(it) }
             // cargo knows what changed
             outputs.upToDateWhen { false }
         }
@@ -324,6 +341,7 @@ androidComponents {
             cargo.set(cargoExecutable)
             workspaceDir.set(cargoWorkspaceDir.absolutePath)
             library.set(cargoBuild.flatMap { it.outputDir.file("${rustAbis.first()}/libcapcraft_android.so") })
+            providers.gradleProperty("capcraft.bindingsFrom").orNull?.let { ready.set(it) }
         }
         val icons = tasks.register<LucideIconsTask>("lucideIcons$name") {
             iconsDir.set(File(crateDir, "assets/icons"))

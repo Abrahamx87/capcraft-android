@@ -96,12 +96,33 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      # The engine (the Rust library, its Kotlin bindings, FFmpeg, ONNX Runtime) is rebuilt only when
+      # something outside the app's own Kotlin changed. Otherwise the last build of it is restored and
+      # the release is only the Kotlin: the update patch then finds the engine byte for byte the same.
+      - name: Engine (cached)
+        id: native
+        uses: actions/cache/restore@v5
+        with:
+          path: native-cache
+          key: native-${{ env.NDK_VERSION }}-${{ hashFiles('src/**', '!src/crates/capcraft-android/android/**', '!src/vendor/**', '!src/target/**') }}
+
+      - name: Gradle downloads (cached)
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('src/crates/capcraft-android/android/**/*.gradle.kts', 'src/crates/capcraft-android/android/gradle/**') }}
+          restore-keys: gradle-
+
       - name: System libraries
+        if: steps.native.outputs.cache-hit != 'true'
         run: |
           dpkg -s cmake libclang-dev >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y cmake libclang-dev; }
 
       # the Rust release src/rust-toolchain.toml names, with the phone's standard library
       - name: Install Rust
+        if: steps.native.outputs.cache-hit != 'true'
         working-directory: src
         run: |
           rustup toolchain install
@@ -110,14 +131,19 @@ jobs:
       # cargo-ndk is kept between runs: compiling it takes half a minute
       - name: cargo-ndk (cached)
         id: cargo-ndk
+        if: steps.native.outputs.cache-hit != 'true'
         uses: actions/cache@v5
         with:
           path: ~/.cargo/bin/cargo-ndk
           key: cargo-ndk-4.1.2-${{ runner.os }}
 
-      - name: Install cargo-ndk and the Android NDK
+      - name: Install cargo-ndk
+        if: steps.native.outputs.cache-hit != 'true'
         run: |
           [ -x "$HOME/.cargo/bin/cargo-ndk" ] || cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Android NDK
+        run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >>"$GITHUB_ENV"
 
@@ -125,24 +151,27 @@ jobs:
       # whatever happens to the Rust build after it
       - name: FFmpeg for Android (cached)
         id: ffmpeg
+        if: steps.native.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v5
         with:
           path: src/vendor/ffmpeg/aarch64-linux-android
           key: ffmpeg-aarch64-linux-android-${{ env.NDK_VERSION }}-${{ hashFiles('src/scripts/ffmpeg-mobile.sh') }}
       - name: FFmpeg for Android
-        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        if: steps.native.outputs.cache-hit != 'true' && steps.ffmpeg.outputs.cache-hit != 'true'
         run: src/scripts/ffmpeg-mobile.sh aarch64-linux-android
       - name: FFmpeg for Android (save)
-        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        if: steps.native.outputs.cache-hit != 'true' && steps.ffmpeg.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: src/vendor/ffmpeg/aarch64-linux-android
           key: ${{ steps.ffmpeg.outputs.cache-primary-key }}
 
       - name: sherpa-onnx for Android
+        if: steps.native.outputs.cache-hit != 'true'
         run: src/scripts/sherpa-mobile.sh aarch64-linux-android
 
       - uses: Swatinem/rust-cache@v2
+        if: steps.native.outputs.cache-hit != 'true'
         with:
           workspaces: src
           key: release-android
@@ -169,11 +198,34 @@ jobs:
           CAPCRAFT_KEY_PASSWORD: ${{ secrets.CAPCRAFT_KEY_PASSWORD }}
         run: |
           cd src
-          eval "$(scripts/mobile-env.sh aarch64-linux-android)"
-          cd crates/capcraft-android/android
-          ./gradlew assembleRelease "-Pcapcraft.abis=arm64-v8a" "-Pcapcraft.version=$VERSION" --no-daemon
+          if [ "${{ steps.native.outputs.cache-hit }}" = true ]; then
+            # only the Kotlin is built: the engine and its bindings come from the cache
+            cd crates/capcraft-android/android
+            native="-Pcapcraft.nativeFrom=$GITHUB_WORKSPACE/native-cache/jni -Pcapcraft.bindingsFrom=$GITHUB_WORKSPACE/native-cache/bindings"
+          else
+            eval "$(scripts/mobile-env.sh aarch64-linux-android)"
+            cd crates/capcraft-android/android
+            native=""
+          fi
+          ./gradlew assembleRelease "-Pcapcraft.abis=arm64-v8a" "-Pcapcraft.version=$VERSION" $native --no-daemon
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/dist/capcraft-android-$VERSION.apk"
+
+      # the engine just built is kept for the releases that only change the Kotlin
+      - name: Engine (collect)
+        if: steps.native.outputs.cache-hit != 'true'
+        run: |
+          gen=src/crates/capcraft-android/android/app/build/generated
+          mkdir -p native-cache/jni native-cache/bindings
+          cp -a "$gen"/jniLibs/cargoBuildRelease/. native-cache/jni/
+          cp -a "$gen"/java/uniffiBindgenRelease/. native-cache/bindings/
+          du -sh native-cache
+      - name: Engine (save)
+        if: steps.native.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: native-cache
+          key: ${{ steps.native.outputs.cache-primary-key }}
 
       - name: APK
         run: |
@@ -201,9 +253,8 @@ jobs:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
           python3 -m pip install --break-system-packages bsdiff4
-          # the last three releases, each patch made at the same time as the others: they took five
-          # minutes one after the other
-          for tag in $(gh release list --exclude-drafts --limit 3 --json tagName --jq '.[].tagName'); do
+          # the last four releases, the patches made at the same time (an unchanged engine is not searched)
+          for tag in $(gh release list --exclude-drafts --limit 4 --json tagName --jq '.[].tagName'); do
             old="${tag#v}"
             [ "$old" = "$VERSION" ] && continue
             (
