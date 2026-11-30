@@ -88,6 +88,7 @@ import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.MaterialIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
+import io.github.artcraftandroid.capcraft.capcut.CapCutImport
 import io.github.artcraftandroid.capcraft.ui.common.Toast
 import io.github.artcraftandroid.capcraft.ui.editor.panels.Favorites
 import java.text.SimpleDateFormat
@@ -306,6 +307,38 @@ fun HomeScreen(
         }
     }
 
+    // A CapCut project copied from a computer: its folder is picked, and it becomes a project here
+    val importContext = LocalContext.current
+    var importing by remember { mutableStateOf<String?>(null) }
+    var imported by remember { mutableStateOf<CapCutImport.Imported?>(null) }
+    var chooseImport by remember { mutableStateOf(false) }
+    fun runImport(work: suspend (CapCutImport.(say: (String) -> Unit) -> CapCutImport.Imported)) {
+        importing = "Abriendo el proyecto…"
+        scope.launch {
+            runCatching { CapCutImport.work { importing = it } }
+                .onSuccess { made ->
+                    importing = null
+                    refresh++
+                    if (made.skipped.isEmpty() && made.missing.isEmpty()) {
+                        message = "Proyecto de CapCut listo: ${made.summary}"
+                        edit(made.path, emptyList(), null)
+                    } else {
+                        imported = made
+                    }
+                }
+                .onFailure {
+                    importing = null
+                    message = (it as? CapCutImport.Refused)?.message ?: "No se pudo importar: ${it.message}"
+                }
+        }
+    }
+    val importFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) runImport { say -> import(importContext, tree, say) }
+    }
+    val importZip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { zip ->
+        if (zip != null) runImport { say -> importZip(importContext, zip, say) }
+    }
+
     /** The media picker for a new project; the shortcut belongs to this pick only, a cancelled pick forgets it. */
     fun pick(kinds: io.github.artcraftandroid.capcraft.ui.common.MediaKinds) =
         io.github.artcraftandroid.capcraft.ui.common.MediaPick.open(kinds, multiple = true, onCancel = { tool = null }) { uris ->
@@ -392,6 +425,7 @@ fun HomeScreen(
                         onManaging = { managing = it },
                         onOpen = { edit(it.path, emptyList(), null) },
                         onMenu = { menuFor = it },
+                        onImport = { chooseImport = true },
                         onFavorite = { p ->
                             message = if (Favorites.toggle(homeContext, "project", p.path)) "Added to favorites" else "Removed from favorites"
                         },
@@ -480,6 +514,58 @@ fun HomeScreen(
                         .onFailure { message = it.userMessage }
                     refresh++
                 }
+            }
+        }
+        if (chooseImport) {
+            Scrim({ chooseImport = false }, Alignment.Center) {
+                Column(
+                    Modifier.padding(horizontal = 40.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Home.Sheet).padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("Importar proyecto de CapCut", style = ink(16f, FontWeight.SemiBold))
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Copia a tu celular la carpeta del proyecto (con su video y audio), o un ZIP de esa carpeta.",
+                        style = ink(13f, color = Home.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Box(
+                        Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Accent)
+                            .clickable { chooseImport = false; importZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
+                        contentAlignment = Alignment.Center,
+                    ) { Text("Elegir un ZIP", style = ink(15f, FontWeight.Medium, Color.White)) }
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(6.dp)).background(Home.Field)
+                            .clickable { chooseImport = false; importFolder.launch(null) },
+                        contentAlignment = Alignment.Center,
+                    ) { Text("Elegir una carpeta", style = ink(15f, FontWeight.Medium)) }
+                }
+            }
+        }
+        importing?.let { step ->
+            Scrim({}, Alignment.Center) {
+                Column(
+                    Modifier.padding(horizontal = 40.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Home.Sheet).padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("Importando de CapCut", style = ink(16f, FontWeight.SemiBold))
+                    Spacer(Modifier.height(14.dp))
+                    CircularProgressIndicator(color = Palette.Accent, modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
+                    Spacer(Modifier.height(14.dp))
+                    Text(step, style = ink(14f, color = Home.Muted))
+                }
+            }
+        }
+        imported?.let { made ->
+            val notes = buildString {
+                append("Listo: ${made.summary}.")
+                if (made.skipped.isNotEmpty()) append("\n\nNo se trajo: ${made.skipped.joinToString(", ")}.")
+                if (made.missing.isNotEmpty()) append("\n\nFaltaron archivos en la carpeta: ${made.missing.take(4).joinToString(", ")}${if (made.missing.size > 4) " y ${made.missing.size - 4} más" else ""}.")
+            }
+            HomeConfirm(text = notes, confirm = "Open", onDismiss = { imported = null }) {
+                imported = null
+                edit(made.path, emptyList(), null)
             }
         }
         deleting?.let { p ->
@@ -751,6 +837,7 @@ private fun ProjectsTab(
     onOpen: (ProjectSummary) -> Unit,
     onMenu: (ProjectSummary) -> Unit,
     onFavorite: (ProjectSummary) -> Unit,
+    onImport: () -> Unit,
     onCreate: () -> Unit,
     trash: List<ProjectSummary>?,
     showingTrash: Boolean,
@@ -803,6 +890,10 @@ private fun ProjectsTab(
                     )
                 } else {
                     Text("Projects", style = ink(22f, FontWeight.Bold), modifier = Modifier.weight(1f))
+                    // a CapCut project copied from a computer
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable(onClick = onImport), contentAlignment = Alignment.Center) {
+                        Glyph(LucideIcons.Download, Home.Ink, size = 24.dp, description = "Importar proyecto de CapCut")
+                    }
                     Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable { onSearching(true) }, contentAlignment = Alignment.Center) {
                         Glyph(LucideIcons.Search, Home.Ink, size = 24.dp, description = "Search projects")
                     }
