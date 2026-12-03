@@ -356,7 +356,9 @@ private class ScrubMeter {
     fun rest(width: Int, height: Int) {
         if (frames == 0) return
         val span = (last - first).coerceAtLeast(1L)
-        android.util.Log.d("CapCraft", "scrub %d frames, %.1f fps, %.1f ms a frame at %dx%d".format(frames, frames * 1e9 / span, busy / 1e6 / frames, width, height))
+        val line = "scrub %d frames, %.1f fps, %.1f ms a frame at %dx%d".format(frames, frames * 1e9 / span, busy / 1e6 / frames, width, height)
+        android.util.Log.d("CapCraft", line)
+        io.github.artcraftandroid.capcraft.engine.Diagnostics.note(line)
         frames = 0
         busy = 0L
     }
@@ -401,6 +403,7 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
                 buffers.put(b)
                 return b
             }
+            val pressedAt = System.nanoTime()
             var shown = -1L
             var ready: Bitmap? = null
             var readyFrame = -1L
@@ -418,11 +421,14 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
                     if (shown >= 0 && frame > shown + 1) skipped += frame - shown - 1
                     val b = (if (frame == readyFrame) ready else null) ?: make(frame) ?: break
                     image = b.asImageBitmap()
+                    if (shown < 0) io.github.artcraftandroid.capcraft.engine.Diagnostics.note("play: first frame after %.0f ms".format((System.nanoTime() - pressedAt) / 1e6))
                     shown = frame
                     frames++
                     val now = System.nanoTime()
                     if (now - since >= 2_000_000_000L) {
-                        android.util.Log.d("CapCraft", "preview %.1f fps at %dx%d, %d frames skipped".format(frames * 1e9 / (now - since), width, height, skipped))
+                        val line = "preview %.1f fps at %dx%d, %d frames skipped".format(frames * 1e9 / (now - since), width, height, skipped)
+                        android.util.Log.d("CapCraft", line)
+                        io.github.artcraftandroid.capcraft.engine.Diagnostics.note(line)
                         frames = 0
                         skipped = 0
                         since = now

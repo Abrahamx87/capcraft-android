@@ -1164,7 +1164,9 @@ impl MobileSession {
             width,
             height,
             moving: motion == Motion::Playing,
-            proxy: false,
+            // Playback reads the lighter copy where there is one; a picture at
+            // rest and a drag read the file and the scrub copy as before.
+            proxy: motion == Motion::Playing,
             scrub: motion == Motion::Scrubbing,
             color_space,
             canvas: settings.canvas,
@@ -1188,6 +1190,8 @@ impl MobileSession {
             let monitor = context.monitor.clone();
             let mut warm = spec;
             warm.moving = true;
+            // what play would read, so the readers it needs are the ones warmed
+            warm.proxy = true;
             std::thread::spawn(move || monitor.prefetch(clips, &settings, warm, ahead));
         }
         Ok(Picture {

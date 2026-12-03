@@ -230,13 +230,30 @@ object Diagnostics {
         return "${stamp(at).substring(0, 16)} · $what"
     }
 
-    /** The app's own recent log lines (the phone shows an app only its own). */
+    /** Lines the phone's video decoder and window system write by the hundred a second: they drowned the log. */
+    private val NOISE = Regex(
+        "Codec2Buffer|AidlBufferPool|CCodec|MediaCodec|Codec2Client|VRI\\[|View    :|Insets|BLASTBuffer|HWUI|InputTransport|" +
+            "ImeTracker|ImeFocus|InputMethod|WindowOnBackDispatcher|Surface |SurfaceComposer|BufferQueue|perf_hint|Kumiho|BBA2|" +
+            "Choreographer|Bundle|InteractionJank|FirebaseSessions",
+    )
+
+    /** The app's own recent log lines (the phone shows an app only its own), without the noise. */
     private fun log(lines: Int): String = runCatching {
-        val process = ProcessBuilder("logcat", "-d", "-v", "threadtime", "-t", lines.toString()).redirectErrorStream(true).start()
-        val text = process.inputStream.bufferedReader().readText().takeLast(60_000)
+        val process = ProcessBuilder("logcat", "-d", "-v", "threadtime", "-t", "6000").redirectErrorStream(true).start()
+        val text = process.inputStream.bufferedReader().readLines().filterNot { NOISE.containsMatchIn(it) }.takeLast(lines).joinToString("\n")
         process.waitFor(2, TimeUnit.SECONDS)
-        text
+        text.takeLast(60_000)
     }.getOrDefault("(no se pudo leer el registro)")
+
+    private val perf = java.util.ArrayDeque<String>()
+
+    /** One line about how the preview is doing, kept for the report whatever the log holds by then. */
+    fun note(line: String) {
+        synchronized(perf) {
+            perf.addLast("${SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())} $line")
+            while (perf.size > 80) perf.removeFirst()
+        }
+    }
 
     /** The whole report as text: facts, how earlier runs ended, crashes written down, recent log. Off the main thread. */
     fun report(context: Context, note: String? = null): String = buildString {
@@ -278,6 +295,13 @@ object Diagnostics {
                 appendLine(f.readLines().take(70).joinToString("\n"))
                 appendLine()
             }
+        }
+
+        val speed = synchronized(perf) { perf.toList() }
+        if (speed.isNotEmpty()) {
+            appendLine("--- Rendimiento de la vista previa (lo más reciente al final) ---")
+            speed.forEach { appendLine(it) }
+            appendLine()
         }
 
         appendLine("--- Registro reciente ---")

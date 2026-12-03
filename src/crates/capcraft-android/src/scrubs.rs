@@ -58,6 +58,19 @@ pub(crate) fn see_to(session: &Session, seen: &mut HashSet<String>) {
                 video.range,
                 video.hdr,
             );
+            // And the copy playback reads, a larger one written once behind it:
+            // the originals are full-HD HEVC at 60 frames a second, which a phone
+            // does not decode in step with the clock, least of all two at a time
+            // across a transition. It was never asked for here, so playback read
+            // the files themselves and the preview stuttered.
+            concat_host::proxy::ensure(
+                project,
+                &video.path,
+                video.width,
+                video.height,
+                video.range,
+                video.hdr,
+            );
         }
     }
 }
@@ -71,6 +84,19 @@ pub(crate) fn sweep(session: &Session) {
         .filter_map(|(_, video)| concat_host::scrub::path_for(project, &video.path, video.range))
         .collect();
     let swept = concat_host::scrub::sweep(project, &keep);
+    // The playback copies too, an HDR file's under its own name.
+    let proxies: HashSet<_> = videos(session)
+        .iter()
+        .flat_map(|(_, video)| {
+            [true, false].into_iter().filter_map(move |hdr| {
+                concat_host::proxy::path_for(project, &video.path, video.range, hdr)
+            })
+        })
+        .collect();
+    let old = concat_host::proxy::sweep(project, &proxies);
+    if old > 0 {
+        log::info!("{old} stale playback copies swept from {}", project.display());
+    }
     if swept > 0 {
         log::info!(
             "{swept} stale scrub copies swept from {}",
