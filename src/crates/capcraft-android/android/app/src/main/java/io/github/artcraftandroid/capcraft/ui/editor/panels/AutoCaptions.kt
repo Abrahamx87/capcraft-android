@@ -377,6 +377,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
     // Spanish every time the sheet opens; another language is for one run only
     var lang by remember { mutableStateOf("es") }
     var choosingLang by remember { mutableStateOf(false) }
+    var choosingFrom by remember { mutableStateOf(false) }
     // over music, the singing is parted from the music before it is heard: far fewer invented lines.
     // It is kept from one time to the next.
     val captionPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("captions", android.content.Context.MODE_PRIVATE)
@@ -517,16 +518,30 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                 ) { Glyph(LucideIcons.X, Palette.Text, size = 24.dp, description = "Close") }
             }
             Card {
-                SheetRow(LucideIcons.ScanText, "Generate from", if (lyrics || voiceOnly) "Only the voice" else "All sound", chevron = false) {
-                    if (!lyrics) {
-                        voiceOnly = !voiceOnly
-                        captionPrefs.edit().putBoolean("voice_only", voiceOnly).apply()
+                SheetRow(LucideIcons.ScanText, "Generate from", if (lyrics || voiceOnly) "Only the voice" else "All sound", chevron = !lyrics, open = choosingFrom) {
+                    choosingFrom = !choosingFrom; choosing = false; choosingLang = false
+                }
+                if (choosingFrom && !lyrics) {
+                    listOf(false to "All sound", true to "Only the voice").forEach { (voice, name) ->
+                        Column(
+                            Modifier.fillMaxWidth().clickable {
+                                voiceOnly = voice
+                                captionPrefs.edit().putBoolean("voice_only", voice).apply()
+                                choosingFrom = false
+                            }.padding(start = 48.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+                        ) {
+                            Text(name, style = Type.Body.copy(color = if (voice == voiceOnly) Palette.Accent else Palette.Text))
+                            Text(
+                                if (voice) "Parts the voice from the music first: slower, closer to the lyrics" else "Hears everything as it sounds: faster",
+                                style = Type.Body.copy(fontSize = 12.sp, color = Palette.TextSecondary),
+                            )
+                        }
                     }
                 }
             }
             Spacer(Modifier.height(12.dp))
             Card {
-                SheetRow(LucideIcons.Languages, "Spoken language", CAPTION_LANGUAGES.firstOrNull { it.first == lang }?.second ?: lang, chevron = true, open = choosingLang) { choosingLang = !choosingLang; choosing = false }
+                SheetRow(LucideIcons.Languages, "Spoken language", CAPTION_LANGUAGES.firstOrNull { it.first == lang }?.second ?: lang, chevron = true, open = choosingLang) { choosingLang = !choosingLang; choosing = false; choosingFrom = false }
                 if (choosingLang) {
                     CAPTION_LANGUAGES.forEach { (code, name) ->
                         Row(
@@ -541,7 +556,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
             Spacer(Modifier.height(12.dp))
             Card {
                 val m = models.getOrNull(model)
-                SheetRow(LucideIcons.ScanText, "Quality", m?.let(::qualityOf) ?: "…", chevron = true, open = choosing) { choosing = !choosing; choosingLang = false }
+                SheetRow(LucideIcons.ScanText, "Quality", m?.let(::qualityOf) ?: "…", chevron = true, open = choosing) { choosing = !choosing; choosingLang = false; choosingFrom = false }
                 if (choosing) {
                     models.forEachIndexed { i, option ->
                         Row(
