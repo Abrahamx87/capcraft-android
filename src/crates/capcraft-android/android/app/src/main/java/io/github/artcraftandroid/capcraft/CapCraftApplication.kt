@@ -39,6 +39,7 @@ class CapCraftApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        io.github.artcraftandroid.capcraft.engine.Diagnostics.install(this)
         io.github.artcraftandroid.capcraft.engine.Jobs.init(this)
     }
 

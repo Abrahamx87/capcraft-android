@@ -95,6 +95,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
@@ -221,6 +222,7 @@ fun HomeScreen(
     open: (path: String, incoming: List<Uri>, then: String?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var projects by remember { mutableStateOf<List<ProjectSummary>?>(null) }
     var refresh by remember { mutableStateOf(0) }
     var menuFor by remember { mutableStateOf<ProjectSummary?>(null) }
@@ -229,6 +231,12 @@ fun HomeScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var licences by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
+    var help by remember { mutableStateOf(false) }
+    // the app closed on its own since the person last looked: offer to report it, once
+    var closedOnItsOwn by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        closedOnItsOwn = withContext(Dispatchers.IO) { io.github.artcraftandroid.capcraft.engine.Diagnostics.pendingProblem(context) }
+    }
     /** 0 Edit, 1 Projects, 2 Me. */
     var tab by remember { mutableIntStateOf(0) }
     var searching by remember { mutableStateOf(false) }
@@ -435,7 +443,7 @@ fun HomeScreen(
                         onShowTrash = { showingTrash = it; managing = null },
                         onTrashMenu = { trashMenu = it },
                     )
-                    else -> MeTab(onLicences = { licences = true }, onAbout = { about = true }, onCleared = { message = it })
+                    else -> MeTab(onLicences = { licences = true }, onAbout = { about = true }, onHelp = { help = true }, onCleared = { message = it })
                 }
             }
             val picked = managing
@@ -614,6 +622,21 @@ fun HomeScreen(
             }
         }
         if (about) AboutScreen(onBack = { about = false })
+        if (help) HelpScreen(onBack = { help = false })
+        closedOnItsOwn?.let { what ->
+            HomeConfirm(
+                text = "La última vez CapCraft se cerró solo ($what). ¿Quieres enviar un reporte para que se pueda arreglar?",
+                confirm = "Enviar reporte",
+                onDismiss = {
+                    io.github.artcraftandroid.capcraft.engine.Diagnostics.markSeen(context)
+                    closedOnItsOwn = null
+                },
+            ) {
+                io.github.artcraftandroid.capcraft.engine.Diagnostics.markSeen(context)
+                closedOnItsOwn = null
+                scope.launch { io.github.artcraftandroid.capcraft.engine.Diagnostics.share(context, null, "Cierre inesperado: $what") }
+            }
+        }
         if (licences) LicencesScreen(onBack = { licences = false })
         Toast(message) { message = null }
     }
@@ -1145,7 +1168,7 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
 
 /** The app's settings: one tall row a setting, its value or a chevron at the right. */
 @Composable
-private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (String) -> Unit) {
+private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onHelp: () -> Unit, onCleared: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val version = remember { appVersion(context) }
@@ -1158,6 +1181,7 @@ private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (Strin
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             SettingRow("Clear cache", cache?.let(::size) ?: "") { clearing = true }
+            SettingRow("Help and diagnostics", null, onHelp)
             SettingRow("Licences", null, onLicences)
             SettingRow("About CapCraft", null, onAbout)
             SettingRow("Version", version, null)
@@ -1292,6 +1316,42 @@ private fun clearCaches(context: android.content.Context): Long {
         java.io.File(p, "cache").listFiles().orEmpty().filterNot(::kept).forEach { freed += sizeOf(it); it.deleteRecursively() }
     }
     return freed
+}
+
+/**
+ * Help and diagnostics: the facts a diagnosis starts from (version, phone, memory, space, the last
+ * time the app closed on its own), and a report to send on when something is wrong. Nothing leaves
+ * the phone unless the person shares it.
+ */
+@Composable
+private fun HelpScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var facts by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var note by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { facts = withContext(Dispatchers.IO) { io.github.artcraftandroid.capcraft.engine.Diagnostics.facts(context) } }
+    Page("Help and diagnostics", onBack) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            facts.forEach { (label, value) -> SettingRow(label, value, null) }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "El reporte lleva estos datos y el registro reciente de la app. No incluye tus videos ni tus proyectos.",
+                style = ink(13f, color = Home.Muted),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+            )
+            SettingRow("Send a report", null) {
+                scope.launch { io.github.artcraftandroid.capcraft.engine.Diagnostics.share(context, null) }
+            }
+            SettingRow("Copy report", null) {
+                scope.launch {
+                    val text = withContext(Dispatchers.IO) { io.github.artcraftandroid.capcraft.engine.Diagnostics.report(context) }
+                    io.github.artcraftandroid.capcraft.engine.Diagnostics.copy(context, text)
+                    note = "Reporte copiado"
+                }
+            }
+            note?.let { Text(it, style = ink(13f, color = Palette.Accent), modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
+        }
+    }
 }
 
 /** The licences the app ships with, one after another. */

@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -585,6 +586,7 @@ private val TRENDING_EFFECTS = listOf("capcraft.disco-lights", "capcraft.confett
 fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
     val pickers = rememberPickers()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     var query by remember { mutableStateOf("") }
     val selected = vm.selectedClip
     val row = vm.selectedRow
@@ -592,6 +594,8 @@ fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
         if (selected != null && row != null) addAll(clipTools(vm, selected, row, pickers))
         addAll(rootTools(vm))
         for (group in listOf("audio", "text", "effects", "overlay", "captions", "filters", "background")) addAll(groupTools(vm, group, pickers))
+        // something wrong: the report, with a picture of the editor as it is (taken once this sheet is closed)
+        add(Tool("report", "Report a problem", LucideIcons.Flag) { reportProblem(context, scope) })
     }.filter { !it.divider && it.enabled }.distinctBy { it.label }
     val effects = io.github.artcraftandroid.capcraft.ui.editor.panels.rememberPackages("effect")
         .filter { it.category !in setOf("Cutout", "Color", "Basic", "Text") }
@@ -746,5 +750,21 @@ private fun EffectRow(
             }
         }
         repeat(4 - line.size) { Spacer(Modifier.weight(1f)) }
+    }
+}
+
+/**
+ * Report a problem: after a moment, so the search sheet that offered it has closed, a picture of the
+ * editor as the person sees it, then the report and the picture to the phone's share sheet.
+ */
+private fun reportProblem(context: android.content.Context, scope: kotlinx.coroutines.CoroutineScope) {
+    var host = context
+    while (host is android.content.ContextWrapper && host !is android.app.Activity) host = host.baseContext
+    val activity = host as? android.app.Activity
+    // the engine's job scope outlives this sheet, which is closing
+    io.github.artcraftandroid.capcraft.engine.Jobs.scope.launch {
+        kotlinx.coroutines.delay(450)
+        val picture = activity?.let { io.github.artcraftandroid.capcraft.engine.Diagnostics.capture(it) }
+        io.github.artcraftandroid.capcraft.engine.Diagnostics.share(context.applicationContext, picture)
     }
 }
