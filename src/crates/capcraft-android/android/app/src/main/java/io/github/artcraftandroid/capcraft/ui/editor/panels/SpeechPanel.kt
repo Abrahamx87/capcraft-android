@@ -42,6 +42,7 @@ import io.github.artcraftandroid.capcraft.core.captionModels
 import io.github.artcraftandroid.capcraft.core.downloadSpeechModel
 import io.github.artcraftandroid.capcraft.core.voiceModels
 import io.github.artcraftandroid.capcraft.core.voices
+import io.github.artcraftandroid.capcraft.engine.Jobs
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.Palette
@@ -50,12 +51,6 @@ import io.github.artcraftandroid.capcraft.ui.editor.EditorViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** What the panel is doing. */
-private sealed interface Job {
-    data object Idle : Job
-    data class Running(val label: String, val fraction: Float) : Job
-}
 
 /**
  * Auto captions ([captions]) or reading the title [clipId] aloud. The model is downloaded once, on
@@ -69,7 +64,8 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
     var voiceList by remember { mutableStateOf<List<Voice>>(emptyList()) }
     var model by remember { mutableIntStateOf(0) }
     var voice by remember { mutableStateOf<Int?>(null) }
-    var job by remember { mutableStateOf<Job>(Job.Idle) }
+    // the job lives apart from this panel (Jobs): it goes on with the panel closed or the app put away
+    val job = jobOf("speech")
     var refresh by remember { mutableIntStateOf(0) }
     // captions made before, which new ones replace unless this is unticked
     val existing = remember(vm.timeline?.revision) { runCatching { vm.session?.captionCount()?.toInt() }.getOrNull() ?: 0 }
@@ -102,43 +98,31 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
             voiceList = v
         }
     }
-    DisposableEffect(Unit) { onDispose { if (job is Job.Running) runCatching { cancelSpeech() } } }
-
-    val listener = remember {
-        object : SpeechListener {
-            override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) {
-                    val label = when (stage) {
-                        "download" -> "Downloading"
-                        "unpack" -> "Unpacking"
-                        "read" -> "Reading the sound"
-                        "load" -> "Loading"
-                        else -> if (captions) "Recognizing" else "Generating"
-                    }
-                    job = Job.Running(label, fraction)
+    /** The listener for the job [run]: what the engine is doing, and what to do when it is over. */
+    fun listenerFor(run: Jobs.Running, done: String): SpeechListener {
+        val opened = vm.panel
+        return jobListener(
+            vm, run,
+            { stage ->
+                when (stage) {
+                    "download" -> "Downloading"
+                    "unpack" -> "Unpacking"
+                    "read" -> "Reading the sound"
+                    "load" -> "Loading"
+                    else -> if (captions) "Recognizing" else "Generating"
                 }
-            }
-
-            override fun onDone(result: TimelineView?) {
-                scope.launch(Dispatchers.Main) {
-                    job = Job.Idle
-                    if (result != null) {
-                        vm.applyView(result)
-                        vm.panel = null
-                        vm.message = if (captions) "Captions added" else "Speech added"
-                    } else {
-                        refresh++
-                    }
+            },
+            done = done,
+            onResult = { result ->
+                if (result != null) {
+                    vm.applyView(result)
+                    closeIfStill(vm, opened)
+                    vm.message = if (captions) "Captions added" else "Speech added"
+                } else {
+                    refresh++
                 }
-            }
-
-            override fun onFailed(message: String) {
-                scope.launch(Dispatchers.Main) {
-                    job = Job.Idle
-                    vm.message = message
-                }
-            }
-        }
+            },
+        )
     }
 
     val chosen = models.getOrNull(model)
@@ -189,20 +173,10 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
                 CheckChip("Clear current captions", replace) { replace = !replace }
             }
             Spacer(Modifier.height(16.dp))
-            when (val j = job) {
-                is Job.Running -> {
-                    Text(j.label, style = Type.Small)
-                    Spacer(Modifier.height(6.dp))
-                    LinearProgressIndicator(
-                        progress = { j.fraction },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = Palette.Accent,
-                        trackColor = Palette.Disabled,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text("Cancel", style = Type.BodyStrong, modifier = Modifier.clickable { runCatching { cancelSpeech() }; job = Job.Idle })
-                }
-                Job.Idle -> {
+            val j = job
+            when {
+                j != null -> JobLine(j)
+                else -> {
                     val m = chosen
                     val ready = m?.downloaded == true
                     val label = when {
@@ -216,28 +190,32 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
                             .background(if (m == null || (!captions && ready && voice == null)) Palette.Card else Palette.Accent)
                             .clickable(enabled = m != null) {
                                 val target = m ?: return@clickable
+                                if (Jobs.active != null) return@clickable
+                                val stop = { runCatching { cancelSpeech() }; Unit }
                                 if (!target.downloaded) {
-                                    job = Job.Running("Downloading", 0f)
-                                    runCatching { downloadSpeechModel(target.id, target.family, listener) }
-                                        .onFailure { job = Job.Idle; vm.message = it.userMessage }
+                                    val run = Jobs.begin("speech", "Descargando el modelo de voz", "Downloading", stop)
+                                    runCatching { downloadSpeechModel(target.id, target.family, listenerFor(run, "Modelo descargado")) }
+                                        .onFailure { Jobs.end(run, failure = it.userMessage); vm.message = it.userMessage }
                                     return@clickable
                                 }
                                 val s = vm.session ?: return@clickable
                                 if (captions) {
-                                    job = Job.Running("Reading the sound", 0f)
+                                    val run = Jobs.begin("speech", "Generando subtítulos", "Reading the sound", stop)
+                                    val listener = listenerFor(run, "Subtítulos listos")
                                     scope.launch(Threads.commands) {
                                         runCatching { s.autoCaptions(target.id, replace && existing > 0, listener) }
-                                            .onFailure { e -> launch(Dispatchers.Main) { job = Job.Idle; vm.message = e.userMessage } }
+                                            .onFailure { e -> launch(Dispatchers.Main) { Jobs.end(run, failure = e.userMessage); vm.message = e.userMessage } }
                                     }
                                 } else {
                                     val v = voice ?: return@clickable
                                     if (typed && words.isBlank()) return@clickable
-                                    job = Job.Running("Generating", 0f)
+                                    val run = Jobs.begin("speech", "Generando la voz", "Generating", stop)
+                                    val listener = listenerFor(run, "Voz lista")
                                     val at = vm.playhead
                                     scope.launch(Threads.commands) {
                                         runCatching {
                                             if (clipId == null) s.speakText(words, at, target.id, v, listener) else s.textToSpeech(clipId, target.id, v, listener)
-                                        }.onFailure { e -> launch(Dispatchers.Main) { job = Job.Idle; vm.message = e.userMessage } }
+                                        }.onFailure { e -> launch(Dispatchers.Main) { Jobs.end(run, failure = e.userMessage); vm.message = e.userMessage } }
                                     }
                                 }
                             },

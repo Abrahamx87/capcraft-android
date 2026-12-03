@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -68,6 +69,9 @@ import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
 import io.github.artcraftandroid.capcraft.ui.common.Toast
 import io.github.artcraftandroid.capcraft.ui.editor.panels.PanelHost
+import io.github.artcraftandroid.capcraft.engine.Jobs
+import io.github.artcraftandroid.capcraft.ui.editor.panels.JobBanner
+import io.github.artcraftandroid.capcraft.ui.editor.panels.ProxyBadge
 import io.github.artcraftandroid.capcraft.ui.export.ExportScreen
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -186,6 +190,32 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
         if (vm.exportSheet) ExportSheet(vm, onExport = ::export)
         if (vm.editingCover) CoverEditor(vm, onClose = { vm.editingCover = false })
         vm.busy?.let { Busy(it) }
+        // the first long job asks to be allowed to leave notices (progress, and "ready" when the app is away)
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val askNotices = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+        ) {}
+        val jobGoing = Jobs.active != null
+        androidx.compose.runtime.LaunchedEffect(jobGoing) {
+            if (jobGoing && android.os.Build.VERSION.SDK_INT >= 33 &&
+                androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                runCatching { askNotices.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+            }
+        }
+        // over the editor, under the top bar: a long job going on (captions, an effect, an export) with
+        // nothing else on screen to show it, and the lighter copies being made for smooth playback
+        Column(
+            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = EditorMetrics.TopBarHeight + 4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val background = Jobs.active
+            if (background != null && vm.panel == null && !exporting && !vm.exportSheet) {
+                JobBanner(background, onOpen = if (background.kind == "export") ({ exporting = true }) else null)
+            }
+            if (!exporting && !vm.fullscreen && vm.panel == null) ProxyBadge(vm.path, Modifier.padding(start = 12.dp))
+        }
         if (exporting) {
             ExportScreen(vm, onClose = { exporting = false }, onHome = { exporting = false; leave() })
         }

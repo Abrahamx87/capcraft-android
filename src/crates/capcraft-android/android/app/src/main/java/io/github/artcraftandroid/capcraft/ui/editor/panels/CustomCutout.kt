@@ -39,6 +39,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.artcraftandroid.capcraft.core.ClipBox
 import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.TimelineView
+import io.github.artcraftandroid.capcraft.engine.Jobs
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.Glyph
@@ -113,41 +114,35 @@ private fun readStrokes(vm: EditorViewModel, clipId: String) {
 fun CustomCutoutPanel(vm: EditorViewModel) {
     val clip = vm.selectedClip ?: run { vm.panel = null; return }
     val scope = rememberCoroutineScope()
-    var progress by remember { mutableStateOf<Pair<String, Float>?>(null) }
-    val listener = remember {
-        object : SpeechListener {
-            override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) { progress = (if (stage == "download") "Downloading the model" else "Finding the subject") to fraction }
-            }
-
-            override fun onDone(result: TimelineView?) {
-                scope.launch(Dispatchers.Main) {
-                    progress = null
-                    result?.let { vm.applyView(it) }
-                }
-            }
-
-            override fun onFailed(message: String) {
-                scope.launch(Dispatchers.Main) {
-                    progress = null
-                    vm.message = message
-                    vm.panel = null
-                }
-            }
-        }
-    }
+    // the job lives apart from this panel (Jobs): it goes on with the panel closed or the app put away
+    val job = jobOf("cutout")
     // the model's cutout first, when the clip has none to put right
     LaunchedEffect(clip.id) {
         if (cutoutOn(vm, clip)) return@LaunchedEffect
         val s = vm.session ?: return@LaunchedEffect
-        progress = "Finding the subject" to 0f
+        if (Jobs.active != null) {
+            vm.message = "Another task is still running."
+            vm.panel = null
+            return@LaunchedEffect
+        }
+        val opened = vm.panel
+        val run = Jobs.begin("cutout", "Quitando el fondo", "Finding the subject") { runCatching { s.cancelBackground() } }
+        val listener = jobListener(
+            vm, run, { stage -> if (stage == "download") "Downloading the model" else "Finding the subject" },
+            done = "Recorte listo",
+            onEnd = { failed -> if (failed) closeIfStill(vm, opened) },
+        )
         withContext(Threads.commands) {
             runCatching { s.removeBackground(clip.id, true, listener) }
-                .onFailure { e -> withContext(Dispatchers.Main) { progress = null; vm.message = e.userMessage } }
+                .onFailure { e -> withContext(Dispatchers.Main) { Jobs.end(run, failure = e.userMessage); vm.message = e.userMessage } }
         }
     }
-    PanelFrame("Custom removal", vm, height = 200.dp) {
-        val p = progress ?: CutoutBrush.reading
+    PanelFrame("Custom removal", vm, height = if (job != null) 240.dp else 200.dp) {
+        if (job != null) {
+            JobLine(job, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp))
+            return@PanelFrame
+        }
+        val p = CutoutBrush.reading
         if (p != null) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
                 Text("${p.first}  ${(p.second * 100).roundToInt()}%", style = Type.Small.copy(color = Palette.Text))

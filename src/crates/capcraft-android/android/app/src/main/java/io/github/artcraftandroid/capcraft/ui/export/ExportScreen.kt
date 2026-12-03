@@ -57,7 +57,7 @@ import io.github.artcraftandroid.capcraft.core.exportPath
 import io.github.artcraftandroid.capcraft.core.exportSize
 import io.github.artcraftandroid.capcraft.core.startExport
 import io.github.artcraftandroid.capcraft.core.startGifExport
-import io.github.artcraftandroid.capcraft.engine.ExportService
+import io.github.artcraftandroid.capcraft.engine.Jobs
 import io.github.artcraftandroid.capcraft.engine.Safety
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.intoBitmap
@@ -68,6 +68,7 @@ import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
 import io.github.artcraftandroid.capcraft.ui.editor.EditorViewModel
 import io.github.artcraftandroid.capcraft.ui.editor.exportKbps
+import io.github.artcraftandroid.capcraft.ui.editor.panels.jobOf
 import io.github.artcraftandroid.capcraft.ui.editor.exportResolutionOf
 import java.io.File
 import java.text.SimpleDateFormat
@@ -79,10 +80,65 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private sealed interface Stage {
+internal sealed interface Stage {
     data class Running(val fraction: Float) : Stage
     data class Done(val uri: Uri?) : Stage
     data class Failed(val message: String) : Stage
+    data object Cancelled : Stage
+}
+
+/**
+ * The export in hand, kept apart from its screen so it goes on when the screen is left or the app
+ * put away: its progress lives in [Jobs] (notification with the time left and Cancel), and how it
+ * ended is left in [result] for the screen, if it is still there, to show.
+ */
+internal object ExportRun {
+    /** How the last export ended; null while one runs or before any. */
+    var result by mutableStateOf<Stage?>(null)
+
+    /** The first frame, shown over the progress. */
+    var cover by mutableStateOf<Bitmap?>(null)
+
+    /** Whether the export screen is showing, so an end with it away is said in the editor instead. */
+    @Volatile var screenOpen = false
+
+    /**
+     * Starts an export: [begin] hands the engine the listener and starts it (on the engine's thread).
+     * Returns what went wrong starting it, or null.
+     */
+    suspend fun start(context: Context, vm: EditorViewModel, gif: Boolean, begin: (ExportListener) -> Unit): Throwable? {
+        val app = context.applicationContext
+        result = null
+        val run = Jobs.begin("export", if (gif) "Exportando el GIF" else "Exportando el video", "Exporting") { runCatching { cancelExport() } }
+        val listener = object : ExportListener {
+            override fun onProgress(fraction: Float) {
+                Jobs.scope.launch { Jobs.report(run, fraction, "Exporting") }
+            }
+
+            override fun onDone(path: String) {
+                Jobs.scope.launch {
+                    val uri = withContext(Dispatchers.IO) { if (gif) publishGif(app, File(path)) else publish(app, File(path)) }
+                    result = Stage.Done(uri)
+                    if (!screenOpen) vm.message = if (gif) "Saved to Pictures" else "Saved to your device"
+                    Jobs.end(run, done = if (gif) "GIF guardado" else "Video exportado", openUri = uri, mime = if (gif) "image/gif" else "video/mp4", always = !screenOpen)
+                }
+            }
+
+            override fun onFailed(message: String, cancelled: Boolean) {
+                Jobs.scope.launch {
+                    result = if (cancelled) Stage.Cancelled else Stage.Failed(message)
+                    if (!cancelled && !screenOpen) vm.message = "Export failed"
+                    Jobs.end(run, failure = if (cancelled) null else message, always = !screenOpen)
+                }
+            }
+        }
+        // started even if the screen is left this instant: a job begun must have its engine begun too
+        val problem = withContext(kotlinx.coroutines.NonCancellable) {
+            withContext(Threads.commands) { runCatching { begin(listener) }.exceptionOrNull() }
+        }
+        if (problem != null) Jobs.end(run, failure = problem.userMessage)
+        return problem
+    }
 }
 
 /**
@@ -95,7 +151,11 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
     val scope = rememberCoroutineScope()
     var stage by remember { mutableStateOf<Stage>(Stage.Running(0f)) }
     var cover by remember { mutableStateOf<Bitmap?>(null) }
-    var progress by remember { mutableFloatStateOf(0f) }
+    // the export itself lives apart from this screen (ExportRun, Jobs): leaving the screen does not stop it
+    val running = jobOf("export")
+    val progress = running?.shown ?: 0f
+    // an earlier export's ending must not show as this one's, unless this screen is only back to one still going
+    remember { if (jobOf("export") == null) ExportRun.result = null }
     // a new try after a failure starts the export again
     var attempt by remember { mutableIntStateOf(0) }
     // the notification an export in the background shows its progress in; asked for once
@@ -103,11 +163,27 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) {}
 
-    BackHandler {
-        if (stage is Stage.Running) {
-            runCatching { cancelExport() }
+    // leaving while a video exports leaves it going; a GIF draws from the open project, so it stops
+    fun leave() {
+        if (stage is Stage.Running && running != null) {
+            if (vm.exportGif) runCatching { Jobs.cancelActive() } else vm.message = "It keeps exporting in the background."
         }
         onClose()
+    }
+    BackHandler { leave() }
+
+    DisposableEffect(Unit) {
+        ExportRun.screenOpen = true
+        onDispose { ExportRun.screenOpen = false }
+    }
+    // how the export ended, whenever it does
+    val result = ExportRun.result
+    LaunchedEffect(result) {
+        when (result) {
+            is Stage.Done, is Stage.Failed -> stage = result
+            Stage.Cancelled -> onClose()
+            else -> {}
+        }
     }
 
     LaunchedEffect(attempt) {
@@ -119,6 +195,11 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
         }
         val s = vm.session ?: return@LaunchedEffect
         val t = vm.timeline ?: return@LaunchedEffect
+        // coming back to an export still going: show it, do not start another
+        if (!vm.exportPhoto && jobOf("export") != null) {
+            cover = ExportRun.cover
+            return@LaunchedEffect
+        }
         if (vm.exportPhoto) {
             // a photo: the frame under the playhead at the chosen size, saved straight to Pictures
             val size = exportSize(t.width, t.height, exportResolutionOf(vm).toUInt())
@@ -138,6 +219,7 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                 s.frame(0, w.toUInt(), h.coerceAtLeast(2).toUInt(), Motion.STILL).intoBitmap(null)
             }.getOrNull()
         }
+        ExportRun.cover = cover
         val short = min(t.width.toInt(), t.height.toInt())
         val res = exportResolutionOf(vm)
         val size = exportSize(t.width, t.height, res.toUInt())
@@ -160,49 +242,22 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                 return@LaunchedEffect
             }
         }
+        // one long job at a time: another still going would be lost under this one
+        if (Jobs.active != null) {
+            stage = Stage.Failed("Another task is still running. Wait for it to finish (or cancel it) and export again.")
+            return@LaunchedEffect
+        }
         val name = "CapCraft_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + if (gif) ".gif" else ".mp4"
         val out = withContext(Threads.commands) { exportPath(name) }
-        val appContext = context.applicationContext
-        val listener = object : ExportListener {
-            override fun onProgress(fraction: Float) {
-                ExportService.progress(appContext, fraction)
-                scope.launch(Dispatchers.Main) { progress = fraction }
-            }
-
-            override fun onDone(path: String) {
-                scope.launch {
-                    val uri = withContext(Dispatchers.IO) { if (gif) publishGif(appContext, File(path)) else publish(appContext, File(path)) }
-                    ExportService.finish(appContext, if (gif) "Saved to Pictures" else "Saved to your device")
-                    stage = Stage.Done(uri)
-                }
-            }
-
-            override fun onFailed(message: String, cancelled: Boolean) {
-                ExportService.finish(appContext, if (cancelled) null else "Export failed")
-                scope.launch(Dispatchers.Main) {
-                    if (cancelled) onClose() else stage = Stage.Failed(message)
-                }
+        // the app may go to the background now: the job's service keeps it going
+        val problem = ExportRun.start(context, vm, gif) { listener ->
+            if (gif) {
+                startGifExport(s, GifSettings(out, vm.gifSize.toUInt(), vm.gifFps.toUInt()), listener)
+            } else {
+                startExport(s, ExportSettings(res.toUInt(), vm.exportFps.toUInt(), kbps.toUInt(), false, out), listener)
             }
         }
-        // the app may go to the background now: the service keeps it going
-        ExportService.start(appContext)
-        val started = withContext(Threads.commands) {
-            runCatching {
-                if (gif) {
-                    startGifExport(s, GifSettings(out, vm.gifSize.toUInt(), vm.gifFps.toUInt()), listener)
-                } else {
-                    startExport(
-                        s,
-                        ExportSettings(res.toUInt(), vm.exportFps.toUInt(), kbps.toUInt(), false, out),
-                        listener,
-                    )
-                }
-            }
-        }
-        started.onFailure {
-            ExportService.finish(appContext, null)
-            stage = Stage.Failed(it.userMessage)
-        }
+        if (problem != null) stage = Stage.Failed(problem.userMessage)
     }
 
     // a hot phone slows itself down and can stall an export: say so while it runs
@@ -237,10 +292,7 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
             .clickable(enabled = false) {},
     ) {
         Row(Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clickable {
-                if (stage is Stage.Running) runCatching { cancelExport() }
-                onClose()
-            }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(44.dp).clickable { leave() }, contentAlignment = Alignment.Center) {
                 Glyph(if (stage is Stage.Done) LucideIcons.ChevronLeft else LucideIcons.X, Palette.Text, size = 26.dp)
             }
             Spacer(Modifier.weight(1f))
@@ -300,6 +352,23 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                         )
                         Box(Modifier.padding(start = 8.dp).weight(1f).height(1.dp).background(Color(0x33FFFFFF)))
                     }
+                    Spacer(Modifier.height(10.dp))
+                    running?.etaSeconds?.let {
+                        Text("Faltan ${Jobs.etaText(it)}", style = Type.Small.copy(color = Palette.TextSecondary))
+                    } ?: Text("Calculando el tiempo…", style = Type.Small.copy(color = Palette.TextSecondary))
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        if (!vm.exportGif) {
+                            Box(
+                                Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x26FFFFFF)).clickable { leave() }
+                                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                            ) { Text("Keep editing", style = Type.BodyStrong) }
+                        }
+                        Box(
+                            Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0x26FFFFFF)).clickable { Jobs.cancelActive() }
+                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                        ) { Text("Cancel", style = Type.BodyStrong) }
+                    }
                     if (hot) {
                         Spacer(Modifier.height(14.dp))
                         Text(
@@ -321,6 +390,8 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                         ShareTarget(LucideIcons.ExternalLink, "Open") { st.uri?.let { open(context, it, vm.exportGif, vm.exportPhoto) } }
                     }
                 }
+                // stopped: the screen is already on its way out
+                Stage.Cancelled -> {}
                 is Stage.Failed -> {
                     Text("Export failed", style = Type.Title)
                     Spacer(Modifier.height(8.dp))
@@ -328,7 +399,6 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                     Spacer(Modifier.height(20.dp))
                     Box(
                         Modifier.clip(RoundedCornerShape(8.dp)).background(Palette.Accent).clickable {
-                            progress = 0f
                             stage = Stage.Running(0f)
                             attempt++
                         }.padding(horizontal = 24.dp, vertical = 10.dp),

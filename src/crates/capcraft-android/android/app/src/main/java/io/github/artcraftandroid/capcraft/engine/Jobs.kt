@@ -153,19 +153,23 @@ object Jobs {
     /**
      * Ends the job. With [done] the notification says that; with [failure] it says it failed;
      * with neither (it was stopped) it just goes away. A notification is left only when the app is
-     * not in front: with the app open the screen already says it.
+     * not in front: with the app open the screen already says it. With [openUri] (a file made, of type
+     * [mime]) the notification opens that file when touched and has a Share button. With [always] it
+     * is left even with the app in front (when the screen that would say it is not showing).
      */
-    fun end(job: Running, done: String? = null, failure: String? = null) {
+    fun end(job: Running, done: String? = null, failure: String? = null, openUri: android.net.Uri? = null, mime: String? = null, always: Boolean = false) {
         if (active !== job) return
         active = null
         ticker?.cancel()
         ticker = null
-        val away = !appInFront
+        val away = always || !appInFront
         runCatching {
             JobService.finish(
                 app,
                 if (away) done else null,
                 if (away) failure else null,
+                openUri,
+                mime,
             )
         }
     }

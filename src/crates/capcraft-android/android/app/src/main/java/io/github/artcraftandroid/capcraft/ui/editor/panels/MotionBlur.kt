@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.TimelineView
 import io.github.artcraftandroid.capcraft.core.cancelMotionBlur
+import io.github.artcraftandroid.capcraft.engine.Jobs
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.Glyph
@@ -68,49 +69,35 @@ fun MotionBlurPanel(vm: EditorViewModel) {
     var blend by remember(clip.id) { mutableFloatStateOf(saved?.optDouble("blend", 0.0)?.toFloat() ?: 0f) }
     var direction by remember(clip.id) { mutableIntStateOf(saved?.optInt("direction", 0) ?: 0) }
     var times by remember(clip.id) { mutableIntStateOf((saved?.optInt("times", 1) ?: 1) - 1) }
-    var progress by remember { mutableStateOf<Float?>(null) }
-    DisposableEffect(Unit) { onDispose { if (progress != null) runCatching { cancelMotionBlur() } } }
-    val listener = remember {
-        object : SpeechListener {
-            override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) { progress = fraction }
-            }
-
-            override fun onDone(result: TimelineView?) {
-                scope.launch(Dispatchers.Main) {
-                    progress = null
-                    result?.let { vm.applyView(it) }
-                    vm.panel = null
-                }
-            }
-
-            override fun onFailed(message: String) {
-                scope.launch(Dispatchers.Main) {
-                    progress = null
-                    vm.message = message
-                }
-            }
-        }
-    }
+    // the job lives apart from this panel (Jobs): it goes on with the panel closed or the app put away
+    val job = jobOf("blur")
     fun run(b: Float, m: Float) {
         val s = vm.session ?: return
-        if (progress != null) return
+        if (Jobs.active != null) return
+        val opened = vm.panel
+        val job = Jobs.begin("blur", "Desenfoque de movimiento", "Blurring") { runCatching { cancelMotionBlur() } }
+        val listener = jobListener(
+            vm, job, { "Blurring" }, done = "Desenfoque listo",
+            onResult = { result ->
+                result?.let { vm.applyView(it) }
+                closeIfStill(vm, opened)
+            },
+        )
         vm.stop()
-        progress = 0f
         scope.launch(Threads.commands) {
             runCatching { s.motionBlur(clip.id, b.roundToInt().toUInt(), m.roundToInt().toUInt(), direction.toUInt(), (times + 1).toUInt(), listener) }
-                .onFailure { e -> launch(Dispatchers.Main) { progress = null; vm.message = e.userMessage } }
+                .onFailure { e -> launch(Dispatchers.Main) { Jobs.end(job, failure = e.userMessage); vm.message = e.userMessage } }
         }
     }
     val changed = saved != null || blur > 0f || blend > 0f
     PanelFrame(
         "Motion blur",
         vm,
-        height = 330.dp,
+        height = if (job != null) 400.dp else 330.dp,
         titleOnTop = true,
         left = {
             Row(
-                Modifier.clickable(enabled = changed && progress == null) {
+                Modifier.clickable(enabled = changed && Jobs.active == null) {
                     blur = 0f
                     blend = 0f
                     direction = 0
@@ -132,17 +119,8 @@ fun MotionBlurPanel(vm: EditorViewModel) {
             BlurSlider("Blend", blend) { blend = it }
             Choice("Direction", DIRECTIONS, direction) { direction = it }
             Choice("Times", TIMES, times) { times = it }
-            val p = progress
-            if (p != null) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Desenfocando… ${(p * 100).roundToInt()}%", style = Type.Small.copy(color = Palette.Text), modifier = Modifier.weight(1f))
-                    Text(
-                        "Cancel",
-                        style = Type.Small.copy(color = Palette.Text),
-                        modifier = Modifier.clickable { runCatching { cancelMotionBlur() } }.padding(8.dp),
-                    )
-                }
-            }
+            val p = job
+            if (p != null) JobLine(p, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
         }
     }
 }

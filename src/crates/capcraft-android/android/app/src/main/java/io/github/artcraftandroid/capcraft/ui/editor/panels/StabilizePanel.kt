@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.TimelineView
 import io.github.artcraftandroid.capcraft.core.cancelStabilize
+import io.github.artcraftandroid.capcraft.engine.Jobs
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.Palette
@@ -53,49 +54,30 @@ private val LEVELS = listOf("None", "Minimal cropping", "Recommended", "Most sta
 fun StabilizePanel(vm: EditorViewModel) {
     val clip = vm.selectedClip ?: run { vm.panel = null; return }
     val scope = rememberCoroutineScope()
-    var progress by remember { mutableStateOf<Float?>(null) }
+    // the job lives apart from this panel (Jobs): it goes on with the panel closed or the app put away
+    val job = jobOf("stabilize")
     val level = remember(clip.json, clip.path) {
         runCatching {
             vm.session?.extra(STABILIZED)?.takeIf { it.isNotBlank() }?.let { JSONObject(it).optJSONObject(clip.path)?.optInt("level", 0) }
         }.getOrNull() ?: 0
     }
 
-    val listener = remember {
-        object : SpeechListener {
-            override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) { progress = fraction }
-            }
-
-            override fun onDone(result: TimelineView?) {
-                scope.launch(Dispatchers.Main) {
-                    progress = null
-                    result?.let { vm.applyView(it) }
-                }
-            }
-
-            override fun onFailed(message: String) {
-                scope.launch(Dispatchers.Main) {
-                    progress = null
-                    vm.message = message
-                }
-            }
-        }
-    }
-
     fun choose(next: Int) {
         val s = vm.session ?: return
-        if (progress != null || next == level) return
-        if (next > 0) progress = 0f
+        if (Jobs.active != null || next == level) return
+        // going back to None is instant; only steadying is a job
+        val run = if (next > 0) Jobs.begin("stabilize", "Estabilizando el video", "Stabilizing") { runCatching { cancelStabilize() } } else null
+        val listener = jobListener(vm, run, { "Stabilizing" }, done = "Video estabilizado")
         vm.stop()
         scope.launch(Threads.commands) {
             runCatching { s.stabilize(clip.id, next.toUInt(), listener) }
-                .onFailure { e -> launch(Dispatchers.Main) { progress = null; vm.message = e.userMessage } }
+                .onFailure { e -> launch(Dispatchers.Main) { if (run != null) Jobs.end(run, failure = e.userMessage); vm.message = e.userMessage } }
         }
     }
 
-    PanelFrame("Stabilize", vm, height = if (progress != null) 200.dp else 162.dp) {
+    PanelFrame("Stabilize", vm, height = if (job != null) 236.dp else 162.dp) {
         Spacer(Modifier.height(22.dp))
-        StopSlider(level, LEVELS.size, enabled = progress == null, onChoose = ::choose)
+        StopSlider(level, LEVELS.size, enabled = Jobs.active == null, onChoose = ::choose)
         Spacer(Modifier.height(10.dp))
         Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(20.dp)) {
             LEVELS.forEachIndexed { i, label ->
@@ -111,18 +93,9 @@ fun StabilizePanel(vm: EditorViewModel) {
                 )
             }
         }
-        val p = progress
+        val p = job
         Spacer(Modifier.height(14.dp))
-        if (p != null) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Estabilizando… ${(p * 100).roundToInt()}%", style = Type.Small.copy(color = Palette.Text), modifier = Modifier.weight(1f))
-                Text(
-                    "Cancel",
-                    style = Type.Small.copy(color = Palette.Text),
-                    modifier = Modifier.clickable { runCatching { cancelStabilize() } }.padding(8.dp),
-                )
-            }
-        }
+        if (p != null) JobLine(p, Modifier.fillMaxWidth().padding(horizontal = 20.dp))
     }
 }
 

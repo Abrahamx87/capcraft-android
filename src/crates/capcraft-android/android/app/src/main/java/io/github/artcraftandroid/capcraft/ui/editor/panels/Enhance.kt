@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.TimelineView
 import io.github.artcraftandroid.capcraft.core.cancelEnhance
+import io.github.artcraftandroid.capcraft.engine.Jobs
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.Palette
@@ -46,41 +47,24 @@ fun EnhancePanel(vm: EditorViewModel) {
     val clip = vm.selectedClip ?: run { vm.panel = null; return }
     val scope = rememberCoroutineScope()
     val on = remember(clip.json) { vm.clipJson(clip.id)?.optJSONObject("enhanced")?.optBoolean("on") == true }
-    var job by remember { mutableStateOf<Pair<String, Float>?>(null) }
-    val listener = remember {
-        object : SpeechListener {
-            override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) { job = (if (stage == "download") "Downloading" else "Enhancing") to fraction }
-            }
-
-            override fun onDone(result: TimelineView?) {
-                scope.launch(Dispatchers.Main) {
-                    job = null
-                    if (result != null) vm.applyView(result)
-                }
-            }
-
-            override fun onFailed(message: String) {
-                scope.launch(Dispatchers.Main) {
-                    job = null
-                    vm.message = message
-                }
-            }
-        }
-    }
+    // the job lives apart from this panel (Jobs): it goes on with the panel closed or the app put away
+    val job = jobOf("enhance")
     fun set(want: Boolean) {
         val s = vm.session ?: return
-        if (want) job = "Starting" to 0f
+        if (Jobs.active != null) return
+        // switching it off is instant; only making the clearer copy is a job
+        val run = if (want) Jobs.begin("enhance", "Mejorando el video", "Starting") { runCatching { cancelEnhance() } } else null
+        val listener = jobListener(vm, run, { stage -> if (stage == "download") "Downloading" else "Enhancing" }, done = "Mejora lista")
         scope.launch(Threads.commands) {
             runCatching { s.enhance(clip.id, want, listener) }
-                .onFailure { e -> launch(Dispatchers.Main) { job = null; vm.message = e.userMessage } }
+                .onFailure { e -> launch(Dispatchers.Main) { if (run != null) Jobs.end(run, failure = e.userMessage); vm.message = e.userMessage } }
         }
     }
     PanelFrame("Super resolution", vm, height = 210.dp, titleOnTop = true) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(
                 Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF2E2E2E))
-                    .clickable(enabled = job == null) { set(!on) }.padding(horizontal = 14.dp),
+                    .clickable(enabled = Jobs.active == null) { set(!on) }.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Super resolution", style = Type.Body.copy(fontSize = 16.sp, color = Palette.Text), modifier = Modifier.weight(1f))
@@ -92,17 +76,7 @@ fun EnhancePanel(vm: EditorViewModel) {
             Spacer(Modifier.height(12.dp))
             val running = job
             if (running != null) {
-                Text("${running.first} ${(running.second * 100).toInt()}%", style = Type.Small.copy(color = Palette.Text))
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF3A3A3A))) {
-                    Box(Modifier.fillMaxWidth(running.second.coerceIn(0f, 1f)).height(4.dp).background(Palette.Accent))
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Stop",
-                    style = Type.BodyStrong.copy(color = Palette.DockText),
-                    modifier = Modifier.clickable { runCatching { cancelEnhance() }; job = null }.padding(vertical = 4.dp),
-                )
+                JobLine(running)
             } else {
                 Text(
                     "A clearer, sharper picture, made on this phone. A photo takes a moment; a video goes frame by frame and takes a while.",

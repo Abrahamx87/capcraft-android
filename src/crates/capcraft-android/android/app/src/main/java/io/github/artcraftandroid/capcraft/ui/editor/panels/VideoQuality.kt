@@ -46,6 +46,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import io.github.artcraftandroid.capcraft.engine.Jobs
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -178,63 +179,20 @@ internal fun ColumnScope.QualityContent(vm: EditorViewModel) {
     val enhanced = remember(clip?.json) { clip?.let { vm.clipJson(it.id)?.optJSONObject("enhanced")?.optBoolean("on") } == true }
     var which by remember(clip?.id) { mutableStateOf(on.ifEmpty { if (cleanLink != null) "noise" else "enhance" }) }
     var working by remember { mutableStateOf(false) }
-    // a flicker-free copy being made, how far along
-    var evening by remember { mutableStateOf<Float?>(null) }
-    // a smoothed slow-motion copy being made, how far along
-    var smoothing by remember { mutableStateOf<Float?>(null) }
+    // a flicker-free copy or a smoothed slow-motion copy being made: jobs apart from this panel (Jobs),
+    // which go on with the panel closed or the app put away
+    val evening: Float? = jobOf("deflicker")?.shown
+    val smoothing: Float? = jobOf("smooth")?.shown
     val smoothed = remember(clip?.json, revision) {
         clip != null && runCatching {
             vm.session?.extra("capcraftSmoothed")?.takeIf { it.isNotBlank() }?.let(::JSONObject)?.has(clip.path)
         }.getOrNull() == true
-    }
-    val smoothListener = remember {
-        object : io.github.artcraftandroid.capcraft.core.SpeechListener {
-            override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(kotlinx.coroutines.Dispatchers.Main) { smoothing = fraction }
-            }
-
-            override fun onDone(result: io.github.artcraftandroid.capcraft.core.TimelineView?) {
-                scope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                    smoothing = null
-                    result?.let { vm.applyView(it) }
-                }
-            }
-
-            override fun onFailed(message: String) {
-                scope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                    smoothing = null
-                    vm.message = message
-                }
-            }
-        }
     }
     val deflickered = remember(clip?.json, revision) {
         clip != null && runCatching {
             vm.session?.extra("capcraftDeflickered")?.takeIf { it.isNotBlank() }?.let(::JSONObject)?.has(clip.path)
         }.getOrNull() == true
     }
-    val evenListener = remember {
-        object : io.github.artcraftandroid.capcraft.core.SpeechListener {
-            override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(kotlinx.coroutines.Dispatchers.Main) { evening = fraction }
-            }
-
-            override fun onDone(result: io.github.artcraftandroid.capcraft.core.TimelineView?) {
-                scope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                    evening = null
-                    result?.let { vm.applyView(it) }
-                }
-            }
-
-            override fun onFailed(message: String) {
-                scope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                    evening = null
-                    vm.message = message
-                }
-            }
-        }
-    }
-
     /** The clip's chain with the adjustments [remove] taken out and [add] put in, and the cleaning set to [clean] (null leaves it). */
     fun chainWith(remove: JSONObject?, add: JSONObject?, clean: Double?, dropClean: Boolean): JSONArray {
         val c = clip ?: return JSONArray()
@@ -347,16 +305,18 @@ internal fun ColumnScope.QualityContent(vm: EditorViewModel) {
                 when {
                     c == null || s == null -> {}
                     c.kind != "video" -> vm.message = "Optical flow is for videos"
-                    smoothing != null -> {}
+                    Jobs.active != null -> {}
                     smoothed && which != "flow" -> {}
                     !smoothed && c.speed > 0.95 -> vm.message = "Slow the clip down first"
                     else -> {
                         val on = !smoothed
-                        if (on) smoothing = 0f
+                        // going back to the original is instant; making the smoothed copy is a job
+                        val run = if (on) Jobs.begin("smooth", "Suavizando el movimiento", "Smoothing the motion") { runCatching { io.github.artcraftandroid.capcraft.core.cancelSmoothSlowMotion() } } else null
+                        val listener = jobListener(vm, run, { "Smoothing the motion" }, done = "Movimiento suavizado")
                         vm.stop()
                         scope.launch(io.github.artcraftandroid.capcraft.engine.Threads.commands) {
-                            runCatching { s.smoothSlowMotion(c.id, on, smoothListener) }
-                                .onFailure { e -> launch(kotlinx.coroutines.Dispatchers.Main) { smoothing = null; vm.message = e.message ?: "Could not smooth the motion" } }
+                            runCatching { s.smoothSlowMotion(c.id, on, listener) }
+                                .onFailure { e -> launch(kotlinx.coroutines.Dispatchers.Main) { if (run != null) Jobs.end(run, failure = e.message); vm.message = e.message ?: "Could not smooth the motion" } }
                         }
                     }
                 }
@@ -369,16 +329,17 @@ internal fun ColumnScope.QualityContent(vm: EditorViewModel) {
                 when {
                     c == null || s == null -> {}
                     c.kind != "video" -> vm.message = "Remove flickers is for videos"
-                    evening != null -> {}
+                    Jobs.active != null -> {}
                     // a second tap on the chosen tool puts the original back
                     deflickered && which != "flicker" -> {}
                     else -> {
                         val on = !deflickered
-                        if (on) evening = 0f
+                        val run = if (on) Jobs.begin("deflicker", "Quitando el parpadeo", "Removing flicker") { runCatching { io.github.artcraftandroid.capcraft.core.cancelDeflicker() } } else null
+                        val listener = jobListener(vm, run, { "Removing flicker" }, done = "Parpadeo quitado")
                         vm.stop()
                         scope.launch(io.github.artcraftandroid.capcraft.engine.Threads.commands) {
-                            runCatching { s.removeFlicker(c.id, on, evenListener) }
-                                .onFailure { e -> launch(kotlinx.coroutines.Dispatchers.Main) { evening = null; vm.message = e.message ?: "Could not remove flickers" } }
+                            runCatching { s.removeFlicker(c.id, on, listener) }
+                                .onFailure { e -> launch(kotlinx.coroutines.Dispatchers.Main) { if (run != null) Jobs.end(run, failure = e.message); vm.message = e.message ?: "Could not remove flickers" } }
                         }
                     }
                 }
@@ -451,21 +412,9 @@ internal fun ColumnScope.QualityContent(vm: EditorViewModel) {
     }
     var held by remember(which, clip?.id) { mutableStateOf<Float?>(null) }
     when {
-        smoothing != null -> Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Suavizando el movimiento… ${((smoothing ?: 0f) * 100).roundToInt()}%", style = Type.Small.copy(color = Palette.Text), modifier = Modifier.weight(1f))
-            Text(
-                "Cancel",
-                style = Type.Small.copy(color = Palette.Text),
-                modifier = Modifier.clickable { runCatching { io.github.artcraftandroid.capcraft.core.cancelSmoothSlowMotion() } }.padding(8.dp),
-            )
-        }
-        evening != null -> Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Quitando parpadeo… ${((evening ?: 0f) * 100).roundToInt()}%", style = Type.Small.copy(color = Palette.Text), modifier = Modifier.weight(1f))
-            Text(
-                "Cancel",
-                style = Type.Small.copy(color = Palette.Text),
-                modifier = Modifier.clickable { runCatching { io.github.artcraftandroid.capcraft.core.cancelDeflicker() } }.padding(8.dp),
-            )
+        smoothing != null || evening != null -> {
+            val run = jobOf("smooth") ?: jobOf("deflicker")
+            if (run != null) JobLine(run, Modifier.fillMaxWidth().padding(horizontal = 20.dp))
         }
         working -> Text("Reading the picture…", style = Type.Small.copy(color = Palette.TextSecondary), modifier = Modifier.padding(horizontal = 20.dp))
         strength != null -> ValueSlider(

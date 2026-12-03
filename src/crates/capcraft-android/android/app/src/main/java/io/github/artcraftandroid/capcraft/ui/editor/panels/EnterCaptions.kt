@@ -49,6 +49,7 @@ import io.github.artcraftandroid.capcraft.core.cancelSpeech
 import io.github.artcraftandroid.capcraft.core.downloadSpeechModel
 import io.github.artcraftandroid.capcraft.core.voiceModels
 import io.github.artcraftandroid.capcraft.core.voices
+import io.github.artcraftandroid.capcraft.engine.Jobs
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.Glyph
@@ -80,7 +81,8 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
     var model by remember { mutableStateOf<SpeechModel?>(null) }
     var voiceList by remember { mutableStateOf<List<Voice>>(emptyList()) }
     var voice by remember { mutableStateOf<Int?>(null) }
-    var busy by remember { mutableStateOf<Pair<String, Float>?>(null) }
+    // the job lives apart from this page (Jobs): it goes on with the page closed or the app put away
+    val job = jobOf("speak")
     var refresh by remember { mutableStateOf(0) }
     // a press of Next waiting on the voice's download
     var afterDownload by remember { mutableStateOf(false) }
@@ -103,10 +105,17 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
             if (voice == null) voice = voiceList.firstOrNull()?.id
         }
     }
-    DisposableEffect(Unit) { onDispose { if (busy != null) runCatching { cancelSpeech() } } }
+    /** What the engine is doing at a stage of the voice's job. */
+    fun stageLabel(stage: String) = when (stage) {
+        "download" -> "Downloading the voice"
+        "unpack" -> "Unpacking"
+        "load" -> "Loading the voice"
+        else -> "Reading aloud"
+    }
 
     fun make() {
         val s = vm.session ?: return
+        if (Jobs.active != null) return
         val at = vm.playhead
         val m = model
         val v = voice
@@ -116,10 +125,23 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
             vm.message = "Captions added"
             return
         }
-        busy = "Reading aloud" to 0f
+        val opened = vm.panel
+        val run = Jobs.begin("speak", "Leyendo los subtítulos en voz alta", "Reading aloud") { runCatching { cancelSpeech() } }
+        val listener = jobListener(
+            vm, run, ::stageLabel, done = "Subtítulos con voz listos",
+            onResult = { result ->
+                if (result != null) {
+                    vm.applyView(result)
+                    closeIfStill(vm, opened)
+                    vm.message = "Captions added"
+                } else {
+                    refresh++
+                }
+            },
+        )
         scope.launch(Threads.commands) {
-            runCatching { s.enterCaptionsSpoken(words, at, m.id, v, listener(scope, vm, { busy = it }, { refresh++; if (afterDownload) { afterDownload = false } })) }
-                .onFailure { e -> launch(Dispatchers.Main) { busy = null; vm.message = e.userMessage } }
+            runCatching { s.enterCaptionsSpoken(words, at, m.id, v, listener) }
+                .onFailure { e -> launch(Dispatchers.Main) { Jobs.end(run, failure = e.userMessage); vm.message = e.userMessage } }
         }
     }
 
@@ -137,7 +159,7 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
                     Glyph(LucideIcons.X, Palette.Text, size = 24.dp, description = "Close")
                 }
                 Spacer(Modifier.weight(1f))
-                val ready = words.isNotBlank() && busy == null
+                val ready = words.isNotBlank() && Jobs.active == null
                 Text(
                     "Next",
                     style = Type.BodyStrong.copy(fontSize = 15.sp, color = if (ready) Color.Black else Color(0x99000000)),
@@ -148,17 +170,19 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
                             if (voiceover && m != null && !m.downloaded) {
                                 // the voice is fetched once, then the captions are made
                                 afterDownload = true
-                                busy = "Downloading the voice" to 0f
-                                runCatching {
-                                    downloadSpeechModel(m.id, m.family, listener(scope, vm, { busy = it }) {
-                                        refresh++
-                                        if (afterDownload) {
-                                            afterDownload = false
-                                            busy = null
-                                            make()
-                                        }
-                                    })
-                                }.onFailure { busy = null; afterDownload = false; vm.message = it.userMessage }
+                                val run = Jobs.begin("speak", "Descargando la voz", "Downloading the voice") { runCatching { cancelSpeech() } }
+                                // no "ready" notice for the download: the captions follow on at once
+                                val fetch = jobListener(
+                                    vm, run, ::stageLabel,
+                                    onResult = { refresh++ },
+                                    onEnd = { failed ->
+                                        val go = !failed && afterDownload
+                                        afterDownload = false
+                                        if (go) make()
+                                    },
+                                )
+                                runCatching { downloadSpeechModel(m.id, m.family, fetch) }
+                                    .onFailure { Jobs.end(run, failure = it.userMessage); afterDownload = false; vm.message = it.userMessage }
                             } else {
                                 make()
                             }
@@ -232,13 +256,9 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
                         }
                     }
                 }
-                busy?.let { (label, fraction) ->
+                job?.let { run ->
                     Spacer(Modifier.height(24.dp))
-                    Text(label, style = Type.Small)
-                    Spacer(Modifier.height(6.dp))
-                    LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), color = Palette.Accent, trackColor = Palette.Disabled)
-                    Spacer(Modifier.height(10.dp))
-                    Text("Cancel", style = Type.BodyStrong, modifier = Modifier.clickable { runCatching { cancelSpeech() }; busy = null; afterDownload = false })
+                    JobLine(run)
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -248,45 +268,3 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
 
 /** A voice's name as people read it: "af_heart" is Heart. */
 private fun voiceName(raw: String): String = raw.split('_').last().replaceFirstChar { it.uppercase() }
-
-/** Reports a speech job on the page, and closes it with the captions made. */
-private fun listener(
-    scope: kotlinx.coroutines.CoroutineScope,
-    vm: EditorViewModel,
-    onBusy: (Pair<String, Float>?) -> Unit,
-    onFetched: () -> Unit,
-): SpeechListener = object : SpeechListener {
-    override fun onProgress(fraction: Float, stage: String) {
-        scope.launch(Dispatchers.Main) {
-            onBusy(
-                when (stage) {
-                    "download" -> "Downloading the voice"
-                    "unpack" -> "Unpacking"
-                    "load" -> "Loading the voice"
-                    else -> "Reading aloud"
-                } to fraction,
-            )
-        }
-    }
-
-    override fun onDone(result: TimelineView?) {
-        scope.launch(Dispatchers.Main) {
-            if (result != null) {
-                onBusy(null)
-                vm.applyView(result)
-                vm.panel = null
-                vm.message = "Captions added"
-            } else {
-                // a download finished
-                onFetched()
-            }
-        }
-    }
-
-    override fun onFailed(message: String) {
-        scope.launch(Dispatchers.Main) {
-            onBusy(null)
-            vm.message = message
-        }
-    }
-}

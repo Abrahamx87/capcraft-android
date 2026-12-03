@@ -44,6 +44,7 @@ import io.github.artcraftandroid.capcraft.core.ClipBox
 import io.github.artcraftandroid.capcraft.core.ClipView
 import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.TimelineView
+import io.github.artcraftandroid.capcraft.engine.Jobs
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.Glyph
@@ -134,62 +135,46 @@ fun cutoutOn(vm: EditorViewModel, clip: ClipView): Boolean {
 fun RemoveBgPanel(vm: EditorViewModel) {
     val clip = vm.selectedClip ?: run { vm.panel = null; return }
     val scope = rememberCoroutineScope()
-    var progress by remember { mutableStateOf<Pair<String, Float>?>("Removing the background" to 0f) }
-    val listener = remember {
-        object : SpeechListener {
-            override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) {
-                    progress = (if (stage == "download") "Downloading the model" else "Removing the background") to fraction
-                }
-            }
-
-            override fun onDone(result: TimelineView?) {
-                scope.launch(Dispatchers.Main) {
-                    progress = null
-                    result?.let { vm.applyView(it) }
-                    vm.panel = null
-                }
-            }
-
-            override fun onFailed(message: String) {
-                scope.launch(Dispatchers.Main) {
-                    progress = null
-                    vm.message = message
-                    vm.panel = null
-                }
-            }
-        }
-    }
     val wasOn = remember(clip.id) { cutoutOn(vm, clip) }
+    // the job lives apart from this panel (Jobs): it goes on with the panel closed or the app put away
+    val job = jobOf("cutout")
     LaunchedEffect(clip.id) {
         val s = vm.session ?: return@LaunchedEffect
+        if (!wasOn && Jobs.active != null) {
+            vm.message = "Another task is still running."
+            vm.panel = null
+            return@LaunchedEffect
+        }
+        // putting the background back is instant; taking it off is a job
+        val opened = vm.panel
+        val run = if (!wasOn && Jobs.active == null) {
+            Jobs.begin("cutout", "Quitando el fondo", "Removing the background") { runCatching { s.cancelBackground() } }
+        } else {
+            null
+        }
+        val listener = jobListener(
+            vm, run, { stage -> if (stage == "download") "Downloading the model" else "Removing the background" },
+            done = "Fondo quitado",
+            onResult = { result ->
+                result?.let { vm.applyView(it) }
+                closeIfStill(vm, opened)
+            },
+            onEnd = { failed -> if (failed) closeIfStill(vm, opened) },
+        )
         withContext(Threads.commands) {
             runCatching { s.removeBackground(clip.id, !wasOn, listener) }
-                .onFailure { e -> withContext(Dispatchers.Main) { vm.message = e.userMessage; vm.panel = null } }
+                .onFailure { e -> withContext(Dispatchers.Main) { if (run != null) Jobs.end(run, failure = e.userMessage); vm.message = e.userMessage; closeIfStill(vm, opened) } }
         }
         if (wasOn) vm.message = "Background restored"
     }
-    fun stop() {
-        vm.session?.let { s -> scope.launch(Threads.commands) { runCatching { s.cancelBackground() } } }
+    // closing the panel leaves the work going; it is only stopped with Cancel
+    fun leave() {
         vm.panel = null
     }
-    PanelFrame("Auto removal", vm, height = 150.dp, onDone = ::stop) {
+    PanelFrame("Auto removal", vm, height = 190.dp, onDone = ::leave) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
-            val p = progress
-            if (p != null && !wasOn) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${p.first}  ${(p.second * 100).roundToInt()}%", style = Type.Small.copy(color = Palette.Text), modifier = Modifier.weight(1f))
-                    Text(
-                        "Cancel",
-                        style = Type.Small.copy(color = Palette.Text),
-                        modifier = Modifier.clickable(onClick = ::stop).padding(8.dp),
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF3A3A3A))) {
-                    Box(Modifier.fillMaxWidth(p.second.coerceIn(0f, 1f)).height(3.dp).background(Palette.Accent))
-                }
-            }
+            val p = job
+            if (p != null && !wasOn) JobLine(p)
         }
     }
 }

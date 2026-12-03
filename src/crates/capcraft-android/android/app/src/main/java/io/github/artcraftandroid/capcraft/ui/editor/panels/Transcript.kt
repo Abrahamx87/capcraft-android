@@ -40,6 +40,7 @@ import io.github.artcraftandroid.capcraft.core.TranscriptListener
 import io.github.artcraftandroid.capcraft.core.cancelSpeech
 import io.github.artcraftandroid.capcraft.core.captionModels
 import io.github.artcraftandroid.capcraft.core.downloadSpeechModel
+import io.github.artcraftandroid.capcraft.engine.Jobs
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.clock
 import io.github.artcraftandroid.capcraft.engine.userMessage
@@ -61,7 +62,8 @@ import kotlinx.coroutines.withContext
 fun TranscriptPanel(vm: EditorViewModel) {
     val scope = rememberCoroutineScope()
     var model by remember { mutableStateOf<SpeechModel?>(null) }
-    var job by remember { mutableStateOf<Pair<String, Float>?>(null) }
+    // the job lives apart from this panel (Jobs): it goes on with the panel closed or the app put away
+    val job = jobOf("transcript")
     var refresh by remember { mutableStateOf(0) }
     // set by a finished download, so transcribing follows on its own
     var then by remember { mutableStateOf(false) }
@@ -73,8 +75,6 @@ fun TranscriptPanel(vm: EditorViewModel) {
                 .let { list -> list.firstOrNull { it.downloaded } ?: list.firstOrNull() }
         }
     }
-    DisposableEffect(Unit) { onDispose { if (job != null) runCatching { cancelSpeech() } } }
-
     fun stageName(stage: String) = when (stage) {
         "download" -> "Downloading"
         "unpack" -> "Unpacking"
@@ -83,63 +83,44 @@ fun TranscriptPanel(vm: EditorViewModel) {
         else -> "Listening"
     }
 
-    val listener = remember {
-        object : TranscriptListener {
-            override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) { job = stageName(stage) to fraction }
-            }
+    fun transcriptListener(run: Jobs.Running) = object : TranscriptListener {
+        override fun onProgress(fraction: Float, stage: String) {
+            Jobs.scope.launch { Jobs.report(run, fraction, stageName(stage)) }
+        }
 
-            override fun onDone(lines: List<TranscriptLine>) {
-                scope.launch(Dispatchers.Main) {
-                    job = null
-                    vm.transcript = lines
-                    if (lines.isEmpty()) vm.message = "No speech was found"
-                }
-            }
-
-            override fun onFailed(message: String) {
-                scope.launch(Dispatchers.Main) {
-                    job = null
-                    vm.message = message
-                }
+        override fun onDone(lines: List<TranscriptLine>) {
+            Jobs.scope.launch {
+                vm.transcript = lines
+                if (lines.isEmpty()) vm.message = "No speech was found"
+                Jobs.end(run, done = "Transcripción lista")
             }
         }
-    }
-    val download = remember {
-        object : SpeechListener {
-            override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) { job = stageName(stage) to fraction }
-            }
 
-            override fun onDone(result: TimelineView?) {
-                scope.launch(Dispatchers.Main) {
-                    job = null
-                    then = true
-                    refresh++
-                }
-            }
-
-            override fun onFailed(message: String) {
-                scope.launch(Dispatchers.Main) {
-                    job = null
-                    vm.message = message
-                }
+        override fun onFailed(message: String) {
+            Jobs.scope.launch {
+                if (!run.cancelled) vm.message = message
+                Jobs.end(run, failure = if (run.cancelled) null else message)
             }
         }
     }
 
     fun transcribe() {
         val m = model ?: return
+        if (Jobs.active != null) return
+        val stop = { runCatching { cancelSpeech() }; Unit }
         if (!m.downloaded) {
-            job = "Downloading" to 0f
-            runCatching { downloadSpeechModel(m.id, m.family, download) }.onFailure { job = null; vm.message = it.userMessage }
+            val run = Jobs.begin("transcript", "Descargando el modelo de voz", "Downloading", stop)
+            val download = jobListener(vm, run, ::stageName, onResult = { then = true; refresh++ })
+            runCatching { downloadSpeechModel(m.id, m.family, download) }
+                .onFailure { Jobs.end(run, failure = it.userMessage); vm.message = it.userMessage }
             return
         }
         val s = vm.session ?: return
-        job = "Reading the sound" to 0f
+        val run = Jobs.begin("transcript", "Transcribiendo el video", "Reading the sound", stop)
+        val listener = transcriptListener(run)
         scope.launch(Threads.commands) {
             runCatching { s.transcript(m.id, listener) }
-                .onFailure { e -> launch(Dispatchers.Main) { job = null; vm.message = e.userMessage } }
+                .onFailure { e -> launch(Dispatchers.Main) { Jobs.end(run, failure = e.userMessage); vm.message = e.userMessage } }
         }
     }
     LaunchedEffect(model) {
@@ -185,19 +166,9 @@ fun TranscriptPanel(vm: EditorViewModel) {
     }) {
         val running = job
         when {
-            running != null -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            running != null -> Column(Modifier.fillMaxSize().padding(24.dp)) {
                 Spacer(Modifier.height(30.dp))
-                Text("${running.first} ${(running.second * 100).toInt()}%", style = Type.BodyStrong)
-                Spacer(Modifier.height(12.dp))
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF3A3A3A))) {
-                    Box(Modifier.fillMaxWidth(running.second.coerceIn(0f, 1f)).height(4.dp).background(Palette.Accent))
-                }
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    "Stop",
-                    style = Type.BodyStrong.copy(color = Palette.DockText),
-                    modifier = Modifier.clickable { runCatching { cancelSpeech() }; job = null }.padding(8.dp),
-                )
+                JobLine(running, stop = "Stop")
             }
             lines == null -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(24.dp))

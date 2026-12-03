@@ -25,6 +25,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.TimelineView
+import io.github.artcraftandroid.capcraft.engine.Jobs
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.Glyph
@@ -75,54 +76,36 @@ fun BodyEffectsPanel(vm: EditorViewModel) {
         runCatching { vm.session?.extra(BODY)?.takeIf { it.isNotBlank() }?.let(::JSONObject)?.optJSONObject(clip.id)?.optString("kind") }
             .getOrNull().orEmpty()
     }
-    var progress by remember { mutableStateOf<Pair<String, Float>?>(null) }
-    val listener = remember {
-        object : SpeechListener {
-            override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) {
-                    progress = (if (stage == "download") "Downloading the model" else "Finding the person") to fraction
-                }
-            }
-
-            override fun onDone(result: TimelineView?) {
-                scope.launch(Dispatchers.Main) {
-                    progress = null
-                    result?.let { vm.applyView(it) }
-                }
-            }
-
-            override fun onFailed(message: String) {
-                scope.launch(Dispatchers.Main) {
-                    progress = null
-                    vm.message = message
-                }
-            }
-        }
-    }
+    // the job lives apart from this panel (Jobs): it goes on with the panel closed or the app put away
+    val job = jobOf("body")
     fun choose(kind: String) {
         val s = vm.session ?: return
         if (kind == current) return
-        if (kind.isNotEmpty()) progress = "Finding the person" to 0f
+        if (kind.isNotEmpty() && Jobs.active != null) {
+            vm.message = "Another task is still running."
+            return
+        }
+        // taking a look off is instant; the masks for a new one are a job
+        val run = if (kind.isNotEmpty()) {
+            Jobs.begin("body", "Efectos de cuerpo", "Finding the person") { runCatching { s.cancelBackground() } }
+        } else {
+            null
+        }
+        val listener = jobListener(
+            vm, run, { stage -> if (stage == "download") "Downloading the model" else "Finding the person" },
+            done = "Efecto de cuerpo listo",
+        )
         scope.launch(Threads.commands) {
             // the edit is in at once; the masks come after, through the listener
             runCatching { s.bodyEffect(clip.id, kind, listener); s.view() }
                 .onSuccess { view -> launch(Dispatchers.Main) { vm.applyView(view) } }
-                .onFailure { e -> launch(Dispatchers.Main) { progress = null; vm.message = e.userMessage } }
+                .onFailure { e -> launch(Dispatchers.Main) { if (run != null) Jobs.end(run, failure = e.userMessage); vm.message = e.userMessage } }
         }
     }
     val frame = vm.lastFrame
     PanelFrame("Body effects", vm, tall = true, titleOnTop = true) {
-        val p = progress
-        if (p != null) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${p.first}… ${(p.second * 100).roundToInt()}%", style = Type.Small.copy(color = Palette.Text), modifier = Modifier.weight(1f))
-                Text(
-                    "Stop",
-                    style = Type.Small.copy(color = Palette.Text),
-                    modifier = Modifier.clickable { vm.session?.cancelBackground(); progress = null }.padding(4.dp),
-                )
-            }
-        }
+        val p = job
+        if (p != null) JobLine(p, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
         ChoiceGrid(LOOKS.size, Modifier.weight(1f)) { i ->
             val look = LOOKS[i]
             GridTile(look.label, look.kind == current, onClick = { choose(look.kind) }) {

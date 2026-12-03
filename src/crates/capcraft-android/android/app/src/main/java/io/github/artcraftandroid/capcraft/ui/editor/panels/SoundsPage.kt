@@ -20,6 +20,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -285,6 +286,31 @@ fun SoundsPage(vm: EditorViewModel) {
             }
         }
         Spacer(Modifier.height(10.dp))
+        // the shortcut: a video's sound as a clip of its own, in one step, from whichever tab is showing
+        Row(
+            Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(42.dp).clip(RoundedCornerShape(21.dp))
+                .background(Palette.Accent.copy(alpha = 0.14f)).border(1.dp, Palette.Accent, RoundedCornerShape(21.dp))
+                .clickable {
+                    runCatching { player.reset() }
+                    ready = false
+                    playing = null
+                    MediaPick.open(MediaKinds.VIDEO, multiple = false) { uris ->
+                        val uri = uris.firstOrNull() ?: return@open
+                        SoundShelf.addExtracted(context, describeVideo(context, uri))
+                        shelf++
+                        take(uri)
+                        vm.message = "Audio taken from the video"
+                        vm.panel = null
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Glyph(LucideIcons.ImagePlay, Palette.Accent, size = 20.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("Import audio from a video", style = Type.BodyStrong.copy(color = Palette.Accent, fontSize = 15.sp))
+        }
+        Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth().height(44.dp)) {
             listOf(LucideIcons.Folder, LucideIcons.Bookmark).forEachIndexed { i, icon ->
                 Box(Modifier.weight(1f).fillMaxSize().clickable { tab = i }, contentAlignment = Alignment.Center) {
@@ -312,22 +338,7 @@ fun SoundsPage(vm: EditorViewModel) {
                             }
                         }
                         Spacer(Modifier.height(18.dp))
-                        if (!device) {
-                            Box(
-                                Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(20.dp)).border(1.dp, Palette.Accent, RoundedCornerShape(20.dp))
-                                    .clickable {
-                                        MediaPick.open(MediaKinds.VIDEO, multiple = false) { uris ->
-                                            val uri = uris.first()
-                                            SoundShelf.addExtracted(context, describeVideo(context, uri))
-                                            shelf++
-                                            take(uri)
-                                            vm.panel = null
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) { Text("Extract audio from video", style = Type.Body.copy(color = Palette.Accent, fontSize = 15.sp)) }
-                            Spacer(Modifier.height(8.dp))
-                        } else if (!allowed) {
+                        if (device && !allowed) {
                             Text("Allow access to the music on this phone to list it here.", style = Type.Small.copy(color = Palette.TextSecondary))
                             Spacer(Modifier.height(10.dp))
                             Text(

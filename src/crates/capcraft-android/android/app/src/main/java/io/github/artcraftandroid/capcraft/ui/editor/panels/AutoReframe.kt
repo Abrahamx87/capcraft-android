@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.TimelineView
+import io.github.artcraftandroid.capcraft.engine.Jobs
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.Palette
@@ -55,45 +56,33 @@ fun AutoReframePanel(vm: EditorViewModel) {
     val scope = rememberCoroutineScope()
     val current = SHAPES.indexOfFirst { (_, r) -> r.first * t.height.toInt() == r.second * t.width.toInt() }
     var chosen by remember { mutableIntStateOf(if (current >= 0) current else 0) }
-    var job by remember { mutableStateOf<Pair<String, Float>?>(null) }
-    val listener = remember {
-        object : SpeechListener {
-            override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) { job = (if (stage == "download") "Downloading the model" else "Finding the person") to fraction }
-            }
-
-            override fun onDone(result: TimelineView?) {
-                scope.launch(Dispatchers.Main) {
-                    job = null
-                    result?.let { vm.applyView(it) }
-                    vm.panel = null
-                    vm.message = "Reframed"
-                }
-            }
-
-            override fun onFailed(message: String) {
-                scope.launch(Dispatchers.Main) {
-                    job = null
-                    vm.message = message
-                }
-            }
-        }
-    }
+    // the job lives apart from this panel (Jobs): it goes on with the panel closed or the app put away
+    val job = jobOf("reframe")
     fun reframe() {
         val s = vm.session ?: return
-        if (job != null) return
+        if (Jobs.active != null) return
         val (w, h) = SHAPES[chosen].second
         val (fw, fh) = frameFor(w, h)
-        job = "Finding the person" to 0f
+        val opened = vm.panel
+        val run = Jobs.begin("reframe", "Reencuadrando el video", "Finding the person") { runCatching { s.cancelBackground() } }
+        val listener = jobListener(
+            vm, run, { stage -> if (stage == "download") "Downloading the model" else "Finding the person" },
+            done = "Reencuadre listo",
+            onResult = { result ->
+                result?.let { vm.applyView(it) }
+                closeIfStill(vm, opened)
+                vm.message = "Reframed"
+            },
+        )
         vm.stop()
         scope.launch(Threads.commands) {
             runCatching {
                 if (fw != t.width.toInt() || fh != t.height.toInt()) s.setCanvas(fw.toUInt(), fh.toUInt())
                 s.autoReframe(clip.id, listener)
-            }.onFailure { e -> launch(Dispatchers.Main) { job = null; vm.message = e.userMessage } }
+            }.onFailure { e -> launch(Dispatchers.Main) { Jobs.end(run, failure = e.userMessage); vm.message = e.userMessage } }
         }
     }
-    PanelFrame("Auto reframe", vm, height = 250.dp, titleOnTop = true) {
+    PanelFrame("Auto reframe", vm, height = 300.dp, titleOnTop = true) {
         Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.Bottom) {
                 SHAPES.forEachIndexed { i, (label, r) ->
@@ -112,25 +101,26 @@ fun AutoReframePanel(vm: EditorViewModel) {
             }
             Spacer(Modifier.height(16.dp))
             val running = job
+            val busy = Jobs.active != null
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier.size(width = 170.dp, height = 40.dp).clip(RoundedCornerShape(6.dp))
-                        .background(if (running == null) Palette.Accent else Color(0xFF3A3A3A))
-                        .clickable(enabled = running == null, onClick = ::reframe),
+                        .background(if (!busy) Palette.Accent else Color(0xFF3A3A3A))
+                        .clickable(enabled = !busy, onClick = ::reframe),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (running != null) {
-                        Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(running.second.coerceIn(0f, 1f)).height(40.dp).background(Palette.Accent.copy(alpha = 0.5f)))
+                        Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(running.shown.coerceIn(0f, 1f)).height(40.dp).background(Palette.Accent.copy(alpha = 0.5f)))
                     }
                     Text(
-                        if (running == null) "Reencuadrar" else "${(running.second * 100).roundToInt()}%",
+                        if (running == null) "Reencuadrar" else "${(running.shown * 100).roundToInt()}%",
                         style = Type.BodyStrong.copy(fontSize = 15.sp, color = Color.White),
                     )
                 }
             }
             if (running != null) {
                 Spacer(Modifier.height(8.dp))
-                Text(running.first, style = Type.Small.copy(color = Palette.TextSecondary), modifier = Modifier.align(Alignment.CenterHorizontally))
+                JobLine(running, Modifier.padding(horizontal = 20.dp))
             } else {
                 Spacer(Modifier.width(1.dp))
             }

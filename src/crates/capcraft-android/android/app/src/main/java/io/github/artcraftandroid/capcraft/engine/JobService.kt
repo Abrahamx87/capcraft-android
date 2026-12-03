@@ -64,6 +64,22 @@ class JobService : Service() {
             return PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
 
+        /** Opens a file made, in the phone's own player or gallery, from a notification. */
+        private fun viewing(context: Context, uri: android.net.Uri, mime: String?): PendingIntent {
+            val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime ?: "video/mp4")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            return PendingIntent.getActivity(context, 2, view, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
+
+        /** Offers a file made to whatever app the person shares with, from a notification. */
+        private fun sharing(context: Context, uri: android.net.Uri, mime: String?): PendingIntent {
+            val send = Intent(Intent.ACTION_SEND).setType(mime ?: "video/mp4")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val chooser = Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            return PendingIntent.getActivity(context, 3, chooser, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
+
         private fun running(context: Context, title: String, text: String, percent: Int): Notification {
             channels(context)
             val cancel = PendingIntent.getService(
@@ -99,11 +115,11 @@ class JobService : Service() {
         }
 
         /** Stops keeping the app alive; with [done] or [failure], leaves a notification saying how it ended. */
-        fun finish(context: Context, done: String?, failure: String?) {
+        fun finish(context: Context, done: String?, failure: String?, openUri: android.net.Uri? = null, mime: String? = null) {
             runCatching { context.stopService(Intent(context, JobService::class.java)) }
             runCatching { NotificationManagerCompat.from(context).cancel(ID) }
             val (title, text, icon) = when {
-                done != null -> Triple(done, "Toca para volver al proyecto", android.R.drawable.stat_sys_download_done)
+                done != null -> Triple(done, if (openUri != null) "Toca para verlo" else "Toca para volver al proyecto", android.R.drawable.stat_sys_download_done)
                 failure != null -> Triple("No se pudo terminar", io.github.artcraftandroid.capcraft.ui.i18n.Es.t(failure), android.R.drawable.stat_notify_error)
                 else -> return
             }
@@ -114,9 +130,9 @@ class JobService : Service() {
                     .setContentTitle(title)
                     .setContentText(text)
                     .setAutoCancel(true)
-                    .setContentIntent(opening(context))
-                    .build()
-                NotificationManagerCompat.from(context).notify(DONE_ID, note)
+                    .setContentIntent(if (openUri != null && done != null) viewing(context, openUri, mime) else opening(context))
+                if (openUri != null && done != null) note.addAction(0, "Compartir", sharing(context, openUri, mime))
+                NotificationManagerCompat.from(context).notify(DONE_ID, note.build())
             }
         }
     }
