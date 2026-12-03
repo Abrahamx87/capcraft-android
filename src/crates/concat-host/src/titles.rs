@@ -212,7 +212,16 @@ impl Titles {
     /// each, for a `width` × `height` frame. One that fails to paint is left
     /// out and said once on stderr; the rest of the edit still renders.
     pub fn clips(&self, project: &Project, width: u32, height: u32) -> Vec<TitleClip> {
-        self.clips_with(project, width, height, false)
+        self.clips_with(project, width, height, false, &|_| true)
+    }
+
+    /// [`Titles::clips`] for only the titles on screen at `time` seconds: what
+    /// a tap or a drag over the preview needs, without painting or looking up
+    /// the hundreds of captions a song's lyrics make.
+    pub fn clips_at(&self, project: &Project, width: u32, height: u32, time: f64) -> Vec<TitleClip> {
+        self.clips_with(project, width, height, false, &|clip| {
+            time >= clip.start && time < clip.start + clip.duration
+        })
     }
 
     /// [`Titles::clips`] for a monitor showing a change as it is made:
@@ -222,16 +231,26 @@ impl Titles {
     /// touches the disk, which is what makes a drag smooth: a PNG per
     /// pointer step, encoded, written and decoded again, was the lag.
     pub fn clips_live(&self, project: &Project, width: u32, height: u32) -> Vec<TitleClip> {
-        self.clips_with(project, width, height, true)
+        self.clips_with(project, width, height, true, &|_| true)
     }
 
-    fn clips_with(&self, project: &Project, width: u32, height: u32, live: bool) -> Vec<TitleClip> {
+    fn clips_with(
+        &self,
+        project: &Project,
+        width: u32,
+        height: u32,
+        live: bool,
+        wanted: &dyn Fn(&concat_project::model::Clip) -> bool,
+    ) -> Vec<TitleClip> {
         if live {
             self.live.lock().unwrap_or_else(|e| e.into_inner()).begin();
         }
         let timeline = project.active();
         let mut out = Vec::new();
         for clip in &timeline.clips {
+            if !wanted(clip) {
+                continue;
+            }
             let (text, shape);
             let painting = match clip.kind {
                 ModelClipKind::Text => {

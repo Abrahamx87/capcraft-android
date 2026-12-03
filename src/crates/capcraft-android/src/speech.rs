@@ -114,12 +114,19 @@ fn heard(
 ) -> Result<Vec<(f64, f64, TranscribeRequest)>, MobileError> {
     session.with_session(|session| {
         let project = session.project();
-        Ok(project
-            .active()
+        let timeline = project.active();
+        Ok(timeline
             .clips
             .iter()
             .filter(|clip| {
+                // A clip or a whole row switched off, or turned all the way
+                // down, makes no sound to caption.
                 clip.muted != Some(true)
+                    && clip.volume > 0.001
+                    && !timeline
+                        .tracks
+                        .iter()
+                        .any(|track| track.id == clip.track_id && track.muted)
                     && match clip.kind {
                         ClipKind::Audio => true,
                         ClipKind::Video => project
@@ -477,7 +484,13 @@ impl MobileSession {
                     }
                 }
                 match self.place_captions(&captions, replace) {
-                    Ok(view) => listener.on_done(Some(view)),
+                    Ok(view) => {
+                        // The captions are painted here, as part of the job, and
+                        // not all at once on the first preview after it.
+                        listener.on_progress(1.0, "paint".to_owned());
+                        self.warm_titles(&|_| {});
+                        listener.on_done(Some(view))
+                    }
                     Err(error) => listener.on_failed(error.to_string()),
                 }
             })

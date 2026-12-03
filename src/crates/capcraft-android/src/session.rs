@@ -1265,7 +1265,7 @@ impl MobileSession {
         let time = seconds(time_us);
         let titles: std::collections::HashMap<String, TitleBlock> = context
             .titles
-            .clips(project, settings.width, settings.height)
+            .clips_at(project, settings.width, settings.height, time)
             .into_iter()
             .map(|title| (title.clip_id, (title.block, title.offset)))
             .collect();
@@ -1922,6 +1922,43 @@ fn write_png(path: &std::path::Path, picture: &crate::Picture) -> Result<(), Mob
         .write_image_data(&picture.rgba)
         .map_err(|error| format!("could not write the still: {error}"))?;
     Ok(())
+}
+
+impl MobileSession {
+    /// Paints every title on the timeline now, on the calling thread and
+    /// without holding the project, so the preview finds them ready. Hundreds
+    /// of captions painted all at once on the first rebuild after they were
+    /// made is what froze the editor; done here it is part of the job that
+    /// made them.
+    pub(crate) fn warm_titles(&self, progress: &dyn Fn(f32)) {
+        let Ok(context) = context() else { return };
+        let (project, width, height) = {
+            let state = self.lock();
+            let settings = state.session.settings();
+            (state.session.project().clone(), settings.width, settings.height)
+        };
+        let count = project
+            .active()
+            .clips
+            .iter()
+            .filter(|clip| clip.kind == ClipKind::Text)
+            .count()
+            .max(1);
+        // One at a time through the same call the monitor makes, so the
+        // names and sizes match what it will look for.
+        let mut done = 0usize;
+        for clip in project
+            .active()
+            .clips
+            .iter()
+            .filter(|clip| clip.kind == ClipKind::Text)
+        {
+            let at = clip.start + clip.duration / 2.0;
+            let _ = context.titles.clips_at(&project, width, height, at);
+            done += 1;
+            progress(done as f32 / count as f32);
+        }
+    }
 }
 
 /// The timeline flattened for the monitor, titles painted and rejoined.

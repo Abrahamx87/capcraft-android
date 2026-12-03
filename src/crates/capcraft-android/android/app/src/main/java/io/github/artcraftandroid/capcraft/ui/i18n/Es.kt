@@ -224,6 +224,8 @@ object Es {
         m["Help and diagnostics"] = "Ayuda y diagnóstico"
         m["Send a report"] = "Enviar un reporte"
         m["Copy report"] = "Copiar reporte"
+        m["Preparing the captions"] = "Preparando los subtítulos"
+        m["Only the voice"] = "Solo la voz (separa la música)"
         m["Automatic crash reports"] = "Reportes automáticos de fallos"
         m["Send a test error"] = "Enviar un error de prueba"
         m["Report a problem"] = "Reportar un problema o error"

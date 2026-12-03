@@ -377,6 +377,10 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
     // Spanish every time the sheet opens; another language is for one run only
     var lang by remember { mutableStateOf("es") }
     var choosingLang by remember { mutableStateOf(false) }
+    // over music, the singing is parted from the music before it is heard: far fewer invented lines.
+    // It is kept from one time to the next.
+    val captionPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("captions", android.content.Context.MODE_PRIVATE)
+    var voiceOnly by remember { mutableStateOf(captionPrefs.getBoolean("voice_only", false)) }
     var look by remember { mutableIntStateOf(0) }
     // a glow, opacity, font and animation for the captions about to be made
     val extras = remember { CaptionExtras() }
@@ -415,8 +419,9 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                     "unpack" -> "Unpacking"
                     "read" -> "Reading the sound"
                     "load" -> "Loading"
+                    "paint" -> "Preparing the captions"
                     // lyrics: the voice parted from the music before it is heard
-                    "work" -> if (lyrics && fraction < 0.5f) "Separating the voice" else "Recognizing"
+                    "work" -> if ((lyrics || voiceOnly) && fraction < 0.5f) "Separating the voice" else "Recognizing"
                     else -> "Recognizing"
                 }
                 Jobs.report(run, fraction, label)
@@ -463,7 +468,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
         Jobs.scope.launch(Threads.commands) {
             runCatching {
                 setCaptionLanguage(lang)
-                if (lyrics) s.autoLyrics(m.id, replace && existing > 0, listener) else s.autoCaptions(m.id, replace && existing > 0, listener)
+                if (lyrics || voiceOnly) s.autoLyrics(m.id, replace && existing > 0, listener) else s.autoCaptions(m.id, replace && existing > 0, listener)
             }
                 .onFailure { e -> launch(Dispatchers.Main) { Jobs.end(run, failure = e.userMessage); vm.message = e.userMessage } }
         }
@@ -512,7 +517,12 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                 ) { Glyph(LucideIcons.X, Palette.Text, size = 24.dp, description = "Close") }
             }
             Card {
-                SheetRow(LucideIcons.ScanText, "Generate from", "All sound", chevron = false) {}
+                SheetRow(LucideIcons.ScanText, "Generate from", if (lyrics || voiceOnly) "Only the voice" else "All sound", chevron = false) {
+                    if (!lyrics) {
+                        voiceOnly = !voiceOnly
+                        captionPrefs.edit().putBoolean("voice_only", voiceOnly).apply()
+                    }
+                }
             }
             Spacer(Modifier.height(12.dp))
             Card {

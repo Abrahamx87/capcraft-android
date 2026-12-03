@@ -706,8 +706,21 @@ impl Transcriber {
                 // Whisper's timestamps are centiseconds.
                 let start = segment.start_timestamp() as f64 / 100.0;
                 let end = segment.end_timestamp() as f64 / 100.0;
-                let (start, end) = on_speech(start, end, &speech);
                 let text = segment.to_str_lossy().ok()?.trim().to_owned();
+                // Whisper itself doubts there is speech here: it is making
+                // the text up over music or silence.
+                if segment.no_speech_probability() > 0.6 {
+                    return None;
+                }
+                // The voice detector heard speech elsewhere but none here, and
+                // this is only a word or two: a phantom in a gap, not a lyric.
+                let heard_here = speech
+                    .iter()
+                    .any(|(from, to)| *from < end && *to > start);
+                if !speech.is_empty() && !heard_here && text.split_whitespace().count() <= 3 {
+                    return None;
+                }
+                let (start, end) = on_speech(start, end, &speech);
                 keep_segment(start, end, text)
             })
             .collect())
@@ -731,12 +744,107 @@ fn keep_segment(start: f64, end: f64, text: String) -> Option<Segment> {
     if text.is_empty() || (text.starts_with('[') && text.ends_with(']')) {
         return None;
     }
+    if is_phantom(&text) {
+        return None;
+    }
     (end > start).then_some(Segment { start, end, text })
+}
+
+/// Lines whisper makes up over music, silence and the end of a sound: the
+/// sign-offs of the videos it was trained on. Nobody sang them. Compared
+/// without accents, case or punctuation.
+const PHANTOM_LINES: &[&str] = &[
+    "suscribete al canal",
+    "suscribete",
+    "no olvides suscribirte",
+    "no te olvides de suscribirte",
+    "suscribanse al canal",
+    "gracias por ver el video",
+    "gracias por ver este video",
+    "gracias por ver",
+    "gracias por vernos",
+    "hasta la proxima",
+    "nos vemos en el proximo video",
+    "dale like",
+    "dale like y suscribete",
+    "subtitulos realizados por la comunidad de amara org",
+    "subtitulado por la comunidad de amara org",
+    "subtitulos por la comunidad de amara org",
+    "amara org",
+    "subscribe to the channel",
+    "please subscribe",
+    "like and subscribe",
+    "thanks for watching",
+    "thank you for watching",
+    "see you in the next video",
+    "obrigado por assistir",
+    "inscreva se no canal",
+    "abonnez vous",
+    "sous titres realises par la communaute d amara org",
+];
+
+/// `text` as a plain run of lowercase words: no accents, no marks.
+fn plain_words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            c if c.is_alphanumeric() => c,
+            _ => ' ',
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Whether a line is whisper's invention: a stock sign-off, or one word said
+/// over and over (a loop over a stretch it cannot make out).
+fn is_phantom(text: &str) -> bool {
+    let words = plain_words(text);
+    if words.is_empty() {
+        return true;
+    }
+    let line = words.join(" ");
+    if PHANTOM_LINES.iter().any(|phantom| line == *phantom) {
+        return true;
+    }
+    // A sign-off tacked onto real words ("... suscribete al canal").
+    if PHANTOM_LINES
+        .iter()
+        .any(|phantom| phantom.split(' ').count() >= 3 && line.ends_with(phantom))
+        && words.len() <= 8
+    {
+        return true;
+    }
+    // Four of the same word in a row is a loop, not a lyric.
+    let mut run = 1;
+    for pair in words.windows(2) {
+        run = if pair[0] == pair[1] { run + 1 } else { 1 };
+        if run >= 4 {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phantom_lines_are_found() {
+        assert!(is_phantom("¡Suscríbete al canal!"));
+        assert!(is_phantom("nunca, nunca, nunca, nunca, nunca."));
+        assert!(is_phantom("Gracias por ver el video."));
+        assert!(!is_phantom("A ella le gustan mucho"));
+        assert!(!is_phantom("nunca, nunca me dejes"));
+        assert!(!is_phantom("Y nunca"));
+    }
 
     /// Prints the captions a downloaded model makes of a file, for timing
     /// them by hand against the speech: `CONCAT_CAPTION_FILE=talk.wav
