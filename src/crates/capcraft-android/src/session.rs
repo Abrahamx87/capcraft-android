@@ -1175,14 +1175,20 @@ impl MobileSession {
             .map_err(MobileError::Failed)?;
         // A drag goes either way, and its next instant is a cheap read of
         // the scrub copy: nothing is decoded ahead of it.
+        // A picture at rest is prepared as if play were pressed next: the
+        // frames after it decoded and the file a cut leads into opened early.
+        // With only two frames ahead, pressing play started every reader cold,
+        // and the first second stuttered, worst across a transition, which
+        // needs two files at once.
         let ahead = match motion {
-            Motion::Playing => concat_media::prefetch::AHEAD,
-            Motion::Still => 2,
+            Motion::Playing | Motion::Still => concat_media::prefetch::AHEAD,
             Motion::Scrubbing => 0,
         };
         if ahead > 0 {
             let monitor = context.monitor.clone();
-            std::thread::spawn(move || monitor.prefetch(clips, &settings, spec, ahead));
+            let mut warm = spec;
+            warm.moving = true;
+            std::thread::spawn(move || monitor.prefetch(clips, &settings, warm, ahead));
         }
         Ok(Picture {
             width,
