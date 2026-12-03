@@ -1329,6 +1329,7 @@ private fun HelpScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var facts by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var note by remember { mutableStateOf<String?>(null) }
+    var auto by remember { mutableStateOf(io.github.artcraftandroid.capcraft.engine.Diagnostics.autoReports(context)) }
     LaunchedEffect(Unit) { facts = withContext(Dispatchers.IO) { io.github.artcraftandroid.capcraft.engine.Diagnostics.facts(context) } }
     Page("Help and diagnostics", onBack) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
@@ -1348,6 +1349,27 @@ private fun HelpScreen(onBack: () -> Unit) {
                     io.github.artcraftandroid.capcraft.engine.Diagnostics.copy(context, text)
                     note = "Reporte copiado"
                 }
+            }
+            Column(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Automatic crash reports", style = ink(16f), modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Switch(
+                        checked = auto,
+                        onCheckedChange = {
+                            auto = it
+                            io.github.artcraftandroid.capcraft.engine.Diagnostics.setAutoReports(context, it)
+                        },
+                    )
+                }
+                Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp).background(Home.Hairline))
+            }
+            Text(
+                "Si la app se cierra sola, se envía de forma anónima el error (sin tus videos ni proyectos) para poder arreglarlo.",
+                style = ink(13f, color = Home.Muted),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+            )
+            SettingRow("Send a test error", null) {
+                note = if (io.github.artcraftandroid.capcraft.engine.Diagnostics.sendTest(context)) "Error de prueba enviado" else "Activa los reportes automáticos primero"
             }
             note?.let { Text(it, style = ink(13f, color = Palette.Accent), modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
         }

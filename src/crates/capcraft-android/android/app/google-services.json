@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "933977033569",
+    "project_id": "editor-de-video-e3d05",
+    "storage_bucket": "editor-de-video-e3d05.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:933977033569:android:6cd976c099c28728645320",
+        "android_client_info": {
+          "package_name": "io.github.artcraftandroid.capcraft"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBRKViIiZ57Cd4pLZ7a2q3YydrqYYcmTbw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

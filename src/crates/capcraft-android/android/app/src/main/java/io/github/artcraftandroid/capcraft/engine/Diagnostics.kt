@@ -16,6 +16,7 @@ import android.os.PowerManager
 import android.os.StatFs
 import android.view.PixelCopy
 import androidx.core.content.FileProvider
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -45,6 +46,43 @@ object Diagnostics {
 
     private fun crashes(context: Context) = File(context.filesDir, "crashes")
 
+    private const val REPORTS_FILE = "reports"
+    private const val AUTO = "auto_reports"
+
+    /** Crash reports go to the app's Firebase project on their own unless the person turns this off. */
+    fun autoReports(context: Context): Boolean =
+        context.getSharedPreferences(REPORTS_FILE, Context.MODE_PRIVATE).getBoolean(AUTO, true)
+
+    fun setAutoReports(context: Context, on: Boolean) {
+        context.getSharedPreferences(REPORTS_FILE, Context.MODE_PRIVATE).edit().putBoolean(AUTO, on).apply()
+        apply(context)
+    }
+
+    /** Collection starts switched off in the manifest; this turns it on only when the person allows it. */
+    fun apply(context: Context) {
+        runCatching {
+            val crashlytics = FirebaseCrashlytics.getInstance()
+            crashlytics.setCrashlyticsCollectionEnabled(autoReports(context))
+            if (autoReports(context)) crashlytics.setCustomKey("build", versionLabel(context))
+        }
+    }
+
+    private fun versionLabel(context: Context): String = runCatching {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        "${info.versionName} (${androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)})"
+    }.getOrDefault("?")
+
+    /** A harmless error sent on purpose, to see in the console that reports arrive. */
+    fun sendTest(context: Context): Boolean {
+        if (!autoReports(context)) return false
+        return runCatching {
+            val crashlytics = FirebaseCrashlytics.getInstance()
+            crashlytics.log("Error de prueba enviado desde Ayuda y diagnóstico")
+            crashlytics.recordException(IllegalStateException("Error de prueba (no es un fallo real)"))
+            crashlytics.sendUnsentReports()
+        }.isSuccess
+    }
+
     private fun stamp(ms: Long) = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(ms))
 
     /** Called once, as the app starts: from now on an error that would close the app is written down first. */
@@ -60,6 +98,13 @@ object Diagnostics {
         val dir = crashes(context).apply { mkdirs() }
         val now = System.currentTimeMillis()
         val job = Jobs.active?.let { "${it.kind} ${(it.shown * 100).toInt()} %" } ?: "ninguna"
+        // the same context goes with the report that Crashlytics sends
+        runCatching {
+            FirebaseCrashlytics.getInstance().apply {
+                setCustomKey("tarea_larga", job)
+                setCustomKey("app_al_frente", Jobs.appInFront)
+            }
+        }
         File(dir, "crash-$now.txt").writeText(
             buildString {
                 appendLine("Hora: ${stamp(now)}")

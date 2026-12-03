@@ -6,3 +6,7 @@
 # The JNI entry point the native library names: Java_io_github_artcraftandroid_capcraft_NativeContext_init
 -keep class io.github.artcraftandroid.capcraft.NativeContext { native <methods>; }
 -dontwarn java.awt.**
+
+# Crashlytics: keep file names and line numbers so the reports read as code, and let the build upload the mapping.
+-keepattributes SourceFile,LineNumberTable
+-keep public class * extends java.lang.Exception
