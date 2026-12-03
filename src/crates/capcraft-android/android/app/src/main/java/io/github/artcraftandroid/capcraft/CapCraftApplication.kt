@@ -37,6 +37,11 @@ class CapCraftApplication : Application() {
     @Volatile
     private var engineLoaded = false
 
+    override fun onCreate() {
+        super.onCreate()
+        io.github.artcraftandroid.capcraft.engine.Jobs.init(this)
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && engineLoaded) {

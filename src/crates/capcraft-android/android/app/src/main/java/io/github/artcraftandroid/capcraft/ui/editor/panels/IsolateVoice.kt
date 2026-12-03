@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.capcraft.core.SpeechListener
 import io.github.artcraftandroid.capcraft.core.TimelineView
 import io.github.artcraftandroid.capcraft.core.cancelIsolateVoice
+import io.github.artcraftandroid.capcraft.engine.Jobs
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.Palette
@@ -52,43 +53,44 @@ fun IsolateVoicePanel(vm: EditorViewModel) {
     val on = remember(clip.json, vm.timeline?.revision) {
         runCatching { vm.session?.extra(ISOLATED)?.takeIf { it.isNotBlank() }?.let(::JSONObject)?.has(clip.path) }.getOrNull() == true
     }
-    var job by remember { mutableStateOf<Pair<String, Float>?>(null) }
-    DisposableEffect(Unit) { onDispose { if (job != null) runCatching { cancelIsolateVoice() } } }
-    val listener = remember {
-        object : SpeechListener {
+    // the job lives apart from this panel (Jobs): it goes on with the panel closed or the app put away
+    val job = Jobs.active?.takeIf { it.kind == "isolate" }
+    val otherJob = Jobs.active != null && job == null
+    fun set(want: Boolean) {
+        val s = vm.session ?: return
+        if (Jobs.active != null) return
+        vm.stop()
+        // switching it off is instant (nothing to wait for), so only switching on is a job
+        val run = if (want) Jobs.begin("isolate", "Aislando la voz", "Isolating the voice") { runCatching { cancelIsolateVoice() } } else null
+        val listener = object : SpeechListener {
             override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) { job = (if (stage == "download") "Downloading the voice model" else "Isolating the voice") to fraction }
+                if (run != null) Jobs.scope.launch { Jobs.report(run, fraction, if (stage == "download") "Downloading the voice model" else "Isolating the voice") }
             }
 
             override fun onDone(result: TimelineView?) {
-                scope.launch(Dispatchers.Main) {
-                    job = null
+                Jobs.scope.launch {
                     if (result != null) vm.applyView(result)
+                    if (run != null) Jobs.end(run, done = "Voz aislada")
                 }
             }
 
             override fun onFailed(message: String) {
-                scope.launch(Dispatchers.Main) {
-                    job = null
-                    vm.message = message
+                Jobs.scope.launch {
+                    if (run?.cancelled != true) vm.message = message
+                    if (run != null) Jobs.end(run, failure = if (run.cancelled) null else message)
                 }
             }
         }
-    }
-    fun set(want: Boolean) {
-        val s = vm.session ?: return
-        if (want) job = "Isolating the voice" to 0f
-        vm.stop()
         scope.launch(Threads.commands) {
             runCatching { s.isolateVoice(clip.id, want, listener) }
-                .onFailure { e -> launch(Dispatchers.Main) { job = null; vm.message = e.userMessage } }
+                .onFailure { e -> launch(Dispatchers.Main) { if (run != null) Jobs.end(run, failure = e.userMessage); vm.message = e.userMessage } }
         }
     }
     PanelFrame("Isolate voice", vm, height = 210.dp, titleOnTop = true) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(
                 Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF2E2E2E))
-                    .clickable(enabled = job == null && clip.audible) { set(!on) }.padding(horizontal = 14.dp),
+                    .clickable(enabled = job == null && !otherJob && clip.audible) { set(!on) }.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Isolate voice", style = Type.Body.copy(fontSize = 16.sp, color = Palette.Text), modifier = Modifier.weight(1f))
@@ -101,17 +103,22 @@ fun IsolateVoicePanel(vm: EditorViewModel) {
             val running = job
             if (running != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${running.first} ${(running.second * 100).toInt()}%", style = Type.Small.copy(color = Palette.Text), modifier = Modifier.weight(1f))
+                    Text("${running.label} ${(running.shown * 100).toInt()}%", style = Type.Small.copy(color = Palette.Text), modifier = Modifier.weight(1f))
                     Text(
                         "Stop",
                         style = Type.Small.copy(color = Palette.Text),
-                        modifier = Modifier.clickable { runCatching { cancelIsolateVoice() }; job = null }.padding(8.dp),
+                        modifier = Modifier.clickable { Jobs.cancelActive() }.padding(8.dp),
                     )
                 }
                 Spacer(Modifier.height(6.dp))
                 Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF3A3A3A))) {
-                    Box(Modifier.fillMaxWidth(running.second.coerceIn(0f, 1f)).height(3.dp).background(Palette.Accent))
+                    Box(Modifier.fillMaxWidth(running.shown.coerceIn(0f, 1f)).height(3.dp).background(Palette.Accent))
                 }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    (running.etaSeconds?.let { "Faltan ${Jobs.etaText(it)} · " } ?: "Calculando el tiempo · ") + "sigue en segundo plano",
+                    style = Type.Tiny.copy(color = Palette.TextSecondary),
+                )
             } else {
                 Text(
                     if (clip.audible) "Keeps the voice and takes out music and noise behind it." else "This clip has no sound.",

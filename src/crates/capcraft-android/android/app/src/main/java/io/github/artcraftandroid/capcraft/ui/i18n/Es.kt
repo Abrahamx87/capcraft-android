@@ -209,6 +209,7 @@ object Es {
         m["Caption templates"] = "Plantillas de subtítulos"
         m["Captions"] = "Subtítulos"
         m["Captions added"] = "Subtítulos agregados"
+        m["The project is not open."] = "El proyecto no está abierto."
         m["Captions saved"] = "Subtítulos guardados"
         m["Cartoon"] = "Caricatura"
         m["Case"] = "Mayúsculas"

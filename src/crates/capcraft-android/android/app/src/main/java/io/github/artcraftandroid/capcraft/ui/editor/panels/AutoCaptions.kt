@@ -51,6 +51,7 @@ import io.github.artcraftandroid.capcraft.core.cancelSpeech
 import io.github.artcraftandroid.capcraft.core.deleteCaptionModel
 import io.github.artcraftandroid.capcraft.core.setCaptionLanguage
 import io.github.artcraftandroid.capcraft.core.downloadSpeechModel
+import io.github.artcraftandroid.capcraft.engine.Jobs
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.userMessage
 import io.github.artcraftandroid.capcraft.ui.Glyph
@@ -379,10 +380,14 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
     var look by remember { mutableIntStateOf(0) }
     // a glow, opacity, font and animation for the captions about to be made
     val extras = remember { CaptionExtras() }
-    var job by remember { mutableStateOf<Pair<String, Float>?>(null) }
+    // the job in hand lives apart from this sheet (Jobs): it goes on when the sheet is closed
+    val job = Jobs.active?.takeIf { it.kind == "captions" }
+    val otherJob = Jobs.active != null && job == null
     var refresh by remember { mutableIntStateOf(0) }
-    // set by a finished download, so generating follows on its own
-    var then by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) {}
     val existing = remember(vm.timeline?.revision) { runCatching { vm.session?.captionCount()?.toInt() }.getOrNull() ?: 0 }
     var replace by remember { mutableStateOf(true) }
 
@@ -391,7 +396,8 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
             runCatching { captionModels().filter { it.id in CAPTION_MODEL_ORDER }.sortedBy { CAPTION_MODEL_ORDER.indexOf(it.id) } }.getOrDefault(emptyList())
         }
     }
-    DisposableEffect(Unit) { onDispose { runCatching { setCaptionLanguage("es") }; if (job != null) runCatching { cancelSpeech() } } }
+    // closing the sheet does not stop the job: the language goes back to Spanish when it ends
+    DisposableEffect(Unit) { onDispose { if (Jobs.active?.kind != "captions") runCatching { setCaptionLanguage("es") } } }
 
     /** The chosen look put on every caption the timeline lists. */
     fun dress() {
@@ -400,76 +406,97 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
         }
     }
 
-    val listener = remember {
-        object : SpeechListener {
-            override fun onProgress(fraction: Float, stage: String) {
-                scope.launch(Dispatchers.Main) {
-                    val label = when (stage) {
-                        "download" -> "Downloading"
-                        "unpack" -> "Unpacking"
-                        "read" -> "Reading the sound"
-                        "load" -> "Loading"
-                        // lyrics: the voice parted from the music before it is heard
-                        "work" -> "Separating the voice"
-                        else -> "Recognizing"
-                    }
-                    job = label to fraction
+    /** What the engine says during one run, handled whatever screen is showing by then. */
+    fun listenerFor(run: Jobs.Running, panelAtStart: Any?, onDownloaded: (() -> Unit)?) = object : SpeechListener {
+        override fun onProgress(fraction: Float, stage: String) {
+            Jobs.scope.launch {
+                val label = when (stage) {
+                    "download" -> "Downloading"
+                    "unpack" -> "Unpacking"
+                    "read" -> "Reading the sound"
+                    "load" -> "Loading"
+                    // lyrics: the voice parted from the music before it is heard
+                    "work" -> if (lyrics && fraction < 0.5f) "Separating the voice" else "Recognizing"
+                    else -> "Recognizing"
                 }
+                Jobs.report(run, fraction, label)
             }
+        }
 
-            override fun onDone(result: TimelineView?) {
-                scope.launch(Dispatchers.Main) {
-                    job = null
-                    if (result != null) {
-                        vm.applyView(result)
-                        dress()
-                        vm.panel = null
-                        vm.message = "Captions added"
-                    } else {
-                        then = true
-                        refresh++
-                    }
+        override fun onDone(result: TimelineView?) {
+            Jobs.scope.launch {
+                if (result != null) {
+                    runCatching { setCaptionLanguage("es") }
+                    vm.applyView(result)
+                    dress()
+                    // only this sheet is closed: another panel opened meanwhile stays
+                    if (vm.panel == panelAtStart) vm.panel = null
+                    vm.message = "Captions added"
+                    Jobs.end(run, done = if (lyrics) "Letra automática lista" else "Subtítulos listos")
+                } else if (onDownloaded != null) {
+                    refresh++
+                    onDownloaded()
+                } else {
+                    refresh++
+                    Jobs.end(run)
                 }
             }
+        }
 
-            override fun onFailed(message: String) {
-                scope.launch(Dispatchers.Main) {
-                    job = null
-                    vm.message = message
-                }
+        override fun onFailed(message: String) {
+            Jobs.scope.launch {
+                runCatching { setCaptionLanguage("es") }
+                if (!run.cancelled) vm.message = message
+                Jobs.end(run, failure = if (run.cancelled) null else message)
             }
+        }
+    }
+
+    /** Hears the sound and writes the captions, for a model that is on the phone. */
+    fun transcribe(run: Jobs.Running, m: SpeechModel, listener: SpeechListener) {
+        val s = vm.session
+        if (s == null) {
+            Jobs.end(run, failure = "The project is not open.")
+            return
+        }
+        Jobs.report(run, 0f, "Reading the sound")
+        Jobs.scope.launch(Threads.commands) {
+            runCatching {
+                setCaptionLanguage(lang)
+                if (lyrics) s.autoLyrics(m.id, replace && existing > 0, listener) else s.autoCaptions(m.id, replace && existing > 0, listener)
+            }
+                .onFailure { e -> launch(Dispatchers.Main) { Jobs.end(run, failure = e.userMessage); vm.message = e.userMessage } }
         }
     }
 
     fun generate() {
         val m = models.getOrNull(model) ?: return
+        if (Jobs.active != null) return
+        // the notification of its progress needs the person's yes, asked once
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) runCatching { askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+        val run = Jobs.begin(
+            "captions",
+            if (lyrics) "Letra automática" else "Subtítulos automáticos",
+            if (m.downloaded) "Reading the sound" else "Downloading",
+        ) { runCatching { cancelSpeech() } }
+        val panelAtStart = vm.panel
         if (!m.downloaded) {
-            job = "Downloading" to 0f
-            runCatching { downloadSpeechModel(m.id, m.family, listener) }.onFailure { job = null; vm.message = it.userMessage }
+            // the download, and then the captions follow on their own, even with the sheet closed
+            val listener = listenerFor(run, panelAtStart) { transcribe(run, m, listenerFor(run, panelAtStart, null)) }
+            runCatching { downloadSpeechModel(m.id, m.family, listener) }.onFailure { Jobs.end(run, failure = it.userMessage); vm.message = it.userMessage }
             return
         }
-        val s = vm.session ?: return
-        job = "Reading the sound" to 0f
-        scope.launch(Threads.commands) {
-            runCatching {
-                setCaptionLanguage(lang)
-                if (lyrics) s.autoLyrics(m.id, replace && existing > 0, listener) else s.autoCaptions(m.id, replace && existing > 0, listener)
-            }
-                .onFailure { e -> launch(Dispatchers.Main) { job = null; vm.message = e.userMessage } }
-        }
-    }
-    LaunchedEffect(models) {
-        if (then && models.getOrNull(model)?.downloaded == true) {
-            then = false
-            generate()
-        }
+        transcribe(run, m, listenerFor(run, panelAtStart, null))
     }
 
     Box(Modifier.fillMaxSize()) {
         // the dimmed picture behind; a tap there closes the sheet
         Box(
             Modifier.fillMaxSize().background(Color(0x99000000))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { if (job == null) vm.panel = null },
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { vm.panel = null },
         )
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -480,10 +507,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
             Box(Modifier.fillMaxWidth().height(54.dp), contentAlignment = Alignment.Center) {
                 Text(if (lyrics) "Auto lyrics" else "Auto captions", style = Type.BodyStrong.copy(fontSize = 17.sp, color = Palette.Text))
                 Box(
-                    Modifier.align(Alignment.CenterEnd).size(40.dp).clickable {
-                        if (job != null) runCatching { cancelSpeech() }
-                        vm.panel = null
-                    },
+                    Modifier.align(Alignment.CenterEnd).size(40.dp).clickable { vm.panel = null },
                     contentAlignment = Alignment.CenterEnd,
                 ) { Glyph(LucideIcons.X, Palette.Text, size = 24.dp, description = "Close") }
             }
@@ -581,17 +605,17 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
             val running = job
             Box(
                 Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(8.dp)).background(if (running == null) Palette.Accent else Color(0xFF3A3A3A))
-                    .clickable(enabled = running == null && models.isNotEmpty()) { generate() },
+                    .clickable(enabled = running == null && !otherJob && models.isNotEmpty()) { generate() },
                 contentAlignment = Alignment.Center,
             ) {
                 if (running != null) {
                     // the share done fills the button from the left
-                    Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(running.second.coerceIn(0f, 1f)).height(46.dp).background(Palette.Accent.copy(alpha = 0.55f)))
+                    Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(running.shown.coerceIn(0f, 1f)).height(46.dp).background(Palette.Accent.copy(alpha = 0.55f)))
                 }
                 val m = models.getOrNull(model)
                 Text(
                     when {
-                        running != null -> "${running.first} ${(running.second * 100).toInt()}%"
+                        running != null -> "${running.label} ${(running.shown * 100).toInt()}%"
                         m != null && !m.downloaded -> "Descargar y generar (${mb(m.sizeBytes)})"
                         else -> "Generate"
                     },
@@ -599,11 +623,26 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                 )
             }
             Spacer(Modifier.height(8.dp))
-            Text(
-                if (running != null) "Tap the cross to stop" else "Made on this phone; nothing is uploaded.",
-                style = Type.Tiny.copy(color = Palette.TextSecondary),
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            )
+            if (running != null) {
+                // how long is left, and that closing the sheet does not stop it
+                Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        (running.etaSeconds?.let { "Faltan ${Jobs.etaText(it)} · " } ?: "Calculando el tiempo · ") + "sigue en segundo plano",
+                        style = Type.Tiny.copy(color = Palette.TextSecondary),
+                    )
+                    Text(
+                        "Cancelar",
+                        style = Type.Tiny.copy(color = Palette.Accent),
+                        modifier = Modifier.clickable { Jobs.cancelActive() }.padding(start = 10.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+                    )
+                }
+            } else {
+                Text(
+                    if (otherJob) "Otra tarea está en curso: espera a que termine" else "Made on this phone; nothing is uploaded.",
+                    style = Type.Tiny.copy(color = Palette.TextSecondary),
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+            }
         }
     }
 }

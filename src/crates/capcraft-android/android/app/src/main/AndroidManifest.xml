@@ -72,6 +72,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- captions, a model's download and voice isolation going on with the app put away -->
+        <service
+            android:name=".engine.JobService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <service
             android:name=".engine.ExportService"
             android:exported="false"
