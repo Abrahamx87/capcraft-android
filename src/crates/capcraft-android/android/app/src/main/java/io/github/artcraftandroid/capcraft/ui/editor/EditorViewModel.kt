@@ -560,6 +560,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         viewModelScope.launch {
             withContext(Threads.commands) { runCatching { play(from) } }
             playhead = from
+            clockLive = false
             playing = true
         }
     }
@@ -569,10 +570,35 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         viewModelScope.launch(Threads.commands) { runCatching { pause() } }
     }
 
+    // The player's clock reaches us with a few tens of milliseconds of noise - it is read between the
+    // device's buffers - so a timeline drawn straight from it stepped back and forth by a pixel or two
+    // every few frames, and the audio, the pictures and the text all flickered together. It is followed
+    // instead by a clock of our own that runs at the speed of time and is nudged toward the player's, so
+    // the noise averages out; a gap too wide to be noise (a stall, a seek) is taken as it is.
+    private var clockUs = 0L
+    private var clockAtNs = 0L
+    private var clockLive = false
+
+    private fun smoothed(reading: Long): Long {
+        val now = System.nanoTime()
+        if (!clockLive) {
+            clockLive = true
+            clockUs = reading
+            clockAtNs = now
+            return reading
+        }
+        val running = clockUs + (now - clockAtNs) / 1_000
+        val off = reading - running
+        val t = if (off > 80_000 || off < -80_000) reading else running + off / 16
+        clockUs = t
+        clockAtNs = now
+        return t
+    }
+
     /** Follows the player's clock while playing; stops at the end. Called once a frame. */
     fun tick() {
         if (!playing) return
-        val t = positionUs()
+        val t = smoothed(positionUs())
         val end = timeline?.durationUs ?: 0L
         if (t >= end && end > 0) {
             playhead = end

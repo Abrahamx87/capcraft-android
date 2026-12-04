@@ -1115,10 +1115,13 @@ private fun DrawScope.drawWave(vm: EditorViewModel, clip: ClipView, r: Rect, lay
     val wave = Thumbs.wave(clip.path, vm.path, from, to, quant) ?: return
     val w = r.width / wave.size
     val mid = r.top + r.height / 2
+    // Bars on whole pixels, of a whole width: at a fraction of a pixel each is smeared across two, and as
+    // the timeline scrolls the smear changes from frame to frame, which shimmers.
+    val barW = max(1f, (w * 0.6f).roundToInt().toFloat())
     for (i in wave.indices) {
         val x = r.left + i * w
         if (x < -w || x > layout.width) continue
         val h = (wave[i] * (r.height - 6 * dp) * (clip.volume.toFloat().coerceIn(0f, 2f) / 2f + 0.5f)).coerceAtLeast(1 * dp)
-        drawRect(Palette.AudioWave, Offset(x, mid - h / 2), Size(max(1f, w * 0.6f), h))
+        drawRect(Palette.AudioWave, Offset(x.roundToInt().toFloat(), mid - h / 2), Size(barW, h))
     }
 }
