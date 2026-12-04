@@ -10,7 +10,8 @@
 use std::sync::{Arc, OnceLock};
 
 use concat_project::Command;
-use concat_project::model::{ClipKind, TextStyle};
+use concat_project::commands::ClipPatch;
+use concat_project::model::{AppliedFilter, ClipKind, TextStyle};
 use concat_speech::transcribe::TranscribeRequest;
 use concat_speech::tts::SpeakRequest;
 use concat_speech::{DownloadProgress, JobStage, Speech, Transcriber};
@@ -848,6 +849,27 @@ impl MobileSession {
                     continue;
                 };
                 let length = (caption.to - caption.from).max(0.1);
+                // The words come in as they are sung: the "Word by Word"
+                // effect, whose reading order the title's reveal map then
+                // fills with the time of each word. Its span is the caption
+                // with the 15 % the effect keeps back so the last word is
+                // seen, so that a word comes in at its own time and not a
+                // little before it.
+                commands.push(Command::UpdateClip {
+                    clip_id: clip.id.clone(),
+                    patch: ClipPatch {
+                        video_effects: Some(vec![AppliedFilter {
+                            id: WORD_REVEAL.to_owned(),
+                            params: std::collections::BTreeMap::from([
+                                ("span".to_owned(), (length * 1.15).clamp(0.1, 30.0)),
+                                ("karaoke".to_owned(), 0.0),
+                            ]),
+                            enabled: true,
+                            keys: std::collections::BTreeMap::new(),
+                        }]),
+                        ..ClipPatch::default()
+                    },
+                });
                 words.insert(
                     clip.id.clone(),
                     serde_json::json!(
@@ -888,6 +910,9 @@ impl MobileSession {
 
 /// Where the timeline keeps the ids of the titles that are its captions.
 pub const CAPTIONS: &str = "capcraftCaptions";
+
+/// The effect that brings a title's words in one after another.
+const WORD_REVEAL: &str = "capcraft.word-reveal";
 
 /// Where the timeline keeps when each word of a caption is sung: an object
 /// from a caption's id to its words, each `[start, end, "word"]` in seconds

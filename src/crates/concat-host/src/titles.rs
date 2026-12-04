@@ -73,6 +73,20 @@ struct Art {
     /// The title's per-word reveal order, baked once here rather than on
     /// every clip build - see `concat_core::RevealMap`.
     reveal: Arc<RevealMap>,
+    /// Each word's box in canvas pixels, in reading order: what a map of
+    /// when the words are sung is baked from (see [`CAPTION_WORDS`]).
+    rects: Arc<Vec<(i32, i32, u32, u32)>>,
+}
+
+/// Where the timeline keeps when each word of a caption made from lyrics is
+/// sung: an object from the caption's id to its words, each `[start, end,
+/// "word"]` in seconds from the caption's own start. The same key as
+/// `capcraft-android`'s `CAPTION_WORDS`, which writes it.
+const CAPTION_WORDS: &str = "capcraftCaptionWords";
+
+/// The painter's boxes for `words`, as the tuples a reveal map is made of.
+fn rects_of(words: &[WordRect]) -> Arc<Vec<(i32, i32, u32, u32)>> {
+    Arc::new(words.iter().map(|w| (w.x, w.y, w.width, w.height)).collect())
 }
 
 /// The title painter and its cache.
@@ -285,6 +299,37 @@ impl Titles {
                     continue;
                 }
             };
+            // A caption made from lyrics knows when each of its words is
+            // sung: its reveal map brings them in then, not at even steps.
+            let timed = match painting {
+                Painting::Title(_) if clip.duration > 0.0 => {
+                    let starts: Vec<f64> = timeline
+                        .extra
+                        .get(CAPTION_WORDS)
+                        .and_then(|all| all.get(&clip.id))
+                        .and_then(|words| words.as_array())
+                        .map(|words| {
+                            words
+                                .iter()
+                                .filter_map(|word| word.as_array()?.first()?.as_f64())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    (!starts.is_empty() && starts.len() == art.rects.len()).then(|| {
+                        let orders: Vec<f32> = starts
+                            .iter()
+                            .map(|start| (start / clip.duration) as f32)
+                            .collect();
+                        Arc::new(RevealMap::from_timed_rects(
+                            art.canvas.0,
+                            art.canvas.1,
+                            &art.rects,
+                            &orders,
+                        ))
+                    })
+                }
+                _ => None,
+            };
             out.push(TitleClip {
                 clip_id: clip.id.clone(),
                 clip: ExportClip {
@@ -342,7 +387,9 @@ impl Titles {
                     has_audio: Some(false),
                     // A shape has no words to reveal one at a time.
                     reveal_map: match painting {
-                        Painting::Title(_) => Some(Arc::clone(&art.reveal)),
+                        Painting::Title(_) => {
+                            Some(timed.unwrap_or_else(|| Arc::clone(&art.reveal)))
+                        }
                         Painting::Shape(_) => None,
                     },
                     ..ExportClip::blank(ClipKind::Image, clip.start, clip.duration, index)
@@ -387,6 +434,7 @@ impl Titles {
             offset: (rendered.block_dx, rendered.block_dy),
             canvas: (rendered.width, rendered.height),
             reveal: reveal_of(&rendered.words, rendered.width, rendered.height),
+            rects: rects_of(&rendered.words),
         };
         let frame = Arc::new(
             Frame::from_rgba(rendered.width, rendered.height, rendered.rgba)
@@ -450,6 +498,7 @@ impl Titles {
             offset: (rendered.block_dx, rendered.block_dy),
             canvas: (rendered.width, rendered.height),
             reveal: reveal_of(&rendered.words, rendered.width, rendered.height),
+            rects: rects_of(&rendered.words),
         };
         let words: Vec<String> = rendered
             .words
@@ -600,6 +649,7 @@ fn read_block(side: &Path, width: u32, height: u32) -> Option<Art> {
         offset: (offset("x"), offset("y")),
         canvas,
         reveal: Arc::new(RevealMap::from_rects(canvas.0, canvas.1, &rects)),
+        rects: Arc::new(rects),
     })
 }
 
@@ -1105,6 +1155,7 @@ mod tests {
             offset: (0, 0),
             canvas: (4, 4),
             reveal: Arc::new(RevealMap::from_rects(1, 1, &[])),
+            rects: Arc::new(Vec::new()),
         };
         let frame = || Arc::new(Frame::transparent(4, 4));
         let size = frame().pixels().len();

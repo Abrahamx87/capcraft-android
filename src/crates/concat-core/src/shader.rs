@@ -271,6 +271,46 @@ impl RevealMap {
         }
     }
 
+    /// A map whose words are reached at the orders given, not one after
+    /// another at even steps: `orders[i]` is where the word in `rects[i]`
+    /// comes in, 0..1 along the effect's span - for lyrics, the moment the
+    /// word is sung as a fraction of the caption. Baked at half the canvas's
+    /// size, since a caption is one of hundreds and the sampler filters it
+    /// anyway; the id is hashed from what went in, not from the pixels.
+    pub fn from_timed_rects(
+        width: u32,
+        height: u32,
+        rects: &[(i32, i32, u32, u32)],
+        orders: &[f32],
+    ) -> RevealMap {
+        let (w, h) = ((width / 2).max(1), (height / 2).max(1));
+        let mut gray = vec![0u8; w as usize * h as usize];
+        let mut seen = Vec::with_capacity(8 + rects.len() * 20);
+        seen.extend_from_slice(&w.to_le_bytes());
+        seen.extend_from_slice(&h.to_le_bytes());
+        for (&(x, y, rw, rh), &order) in rects.iter().zip(orders) {
+            let value = (order.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let x0 = (x.div_euclid(2)).clamp(0, w as i32) as u32;
+            let y0 = (y.div_euclid(2)).clamp(0, h as i32) as u32;
+            let x1 = ((x + rw as i32 + 1).div_euclid(2)).clamp(0, w as i32) as u32;
+            let y1 = ((y + rh as i32 + 1).div_euclid(2)).clamp(0, h as i32) as u32;
+            for row in y0..y1 {
+                let start = row as usize * w as usize + x0 as usize;
+                gray[start..start + (x1 - x0) as usize].fill(value);
+            }
+            for part in [x, y, rw as i32, rh as i32] {
+                seen.extend_from_slice(&part.to_le_bytes());
+            }
+            seen.push(value);
+        }
+        RevealMap {
+            id: fnv64(&seen) ^ 0x7469_6d65_6421,
+            width: w,
+            height: h,
+            gray: gray.into(),
+        }
+    }
+
     /// The map that reveals everything from the first frame: what a pass
     /// without one binds, and a two-by-two texture, so the identity is
     /// almost free to keep resident.
@@ -293,6 +333,21 @@ fn fnv64(bytes: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_timed_map_brings_each_word_in_at_its_own_order() {
+        // Two words side by side on a 100 by 40 canvas, the second at 0.5.
+        let map = RevealMap::from_timed_rects(100, 40, &[(0, 0, 40, 40), (50, 0, 40, 40)], &[0.0, 0.5]);
+        assert_eq!((map.width, map.height), (50, 20));
+        // The first word's pixels hold 0, the second's hold half of 255.
+        assert_eq!(map.gray[5], 0);
+        assert_eq!(map.gray[30], 128);
+        // Between and past the words, nothing is held back.
+        assert_eq!(map.gray[22], 0);
+        // The same words at other times are another map.
+        let other = RevealMap::from_timed_rects(100, 40, &[(0, 0, 40, 40), (50, 0, 40, 40)], &[0.0, 0.8]);
+        assert_ne!(map.id, other.id);
+    }
 
     #[test]
     fn the_identity_table_returns_what_it_is_given() {
