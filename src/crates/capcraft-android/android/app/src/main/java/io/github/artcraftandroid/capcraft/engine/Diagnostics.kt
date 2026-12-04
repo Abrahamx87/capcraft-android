@@ -245,6 +245,14 @@ object Diagnostics {
         text.takeLast(60_000)
     }.getOrDefault("(no se pudo leer el registro)")
 
+    /** The engine's own log file: what its GPU and decoders complained about, which logcat does not always hold. */
+    private fun engineWarnings(context: Context): String = runCatching {
+        val newest = java.io.File(context.filesDir, "engine/logs").listFiles { f -> f.name.endsWith(".log") }
+            ?.maxByOrNull { it.lastModified() } ?: return@runCatching ""
+        val mark = Regex("WARN|ERROR|refused|lost|failed|transition|proxy|playback copies", RegexOption.IGNORE_CASE)
+        newest.readLines().filter { mark.containsMatchIn(it) }.takeLast(60).joinToString("\n") { it.take(300) }
+    }.getOrDefault("")
+
     private val perf = java.util.ArrayDeque<String>()
 
     /** One line about how the preview is doing, kept for the report whatever the log holds by then. */
@@ -301,6 +309,13 @@ object Diagnostics {
         if (speed.isNotEmpty()) {
             appendLine("--- Rendimiento de la vista previa (lo más reciente al final) ---")
             speed.forEach { appendLine(it) }
+            appendLine()
+        }
+
+        val engine = engineWarnings(context)
+        if (engine.isNotBlank()) {
+            appendLine("--- Avisos y errores del motor (GPU, transiciones, copias ligeras) ---")
+            appendLine(engine)
             appendLine()
         }
 

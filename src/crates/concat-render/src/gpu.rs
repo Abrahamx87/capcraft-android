@@ -3114,6 +3114,87 @@ impl WgpuCompositor {
         Some(out)
     }
 
+    /// A packaged transition drawn whole on the device and read back once:
+    /// `from` and `to` drawn into stages of their own, combined through
+    /// `pass`, and the result copied out. [`Compositor::combine`] takes
+    /// the two pictures as frames, which costs a readback for each and an
+    /// upload for each, a stall on the device every time: three round
+    /// trips a frame, a long way past the time a frame has on a phone.
+    /// This does it in one. `None` when the device is dead or the shader
+    /// will not build; the caller falls back to `combine`.
+    pub fn render_transition_frame(
+        &mut self,
+        from: &FramePlan,
+        to: &FramePlan,
+        pass: &TransitionPass,
+    ) -> Option<Frame> {
+        if self.dead {
+            return None;
+        }
+        let (width, height, time) = (from.width, from.height, from.seconds());
+        let [from_texture, to_texture] = self.stages(width, height);
+        for (plan, texture) in [(from, &from_texture), (to, &to_texture)] {
+            let (draws, vertices) = self.prepare(plan);
+            self.write_vertices(&vertices);
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let encoder = self.encode(&view, texture, &draws, clear_of(plan.canvas));
+            self.queue.submit([encoder.finish()]);
+        }
+        let from_view = from_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let to_view = to_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let (canvas, _, canvas_view) = self.canvas(width, height);
+        self.target(width, height);
+        let target_texture = self.current_target().texture.clone();
+        let view = target_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self.encode_transition(
+            width,
+            height,
+            time,
+            &from_view,
+            &to_view,
+            pass,
+            &canvas_view,
+        )?;
+        self.resolve(&mut encoder, (width, height), canvas, &view);
+        {
+            let target = self.current_target();
+            encoder.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &target.texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &target.staging,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(target.padded_row as u32),
+                        rows_per_image: Some(height),
+                    },
+                },
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        self.queue.submit([encoder.finish()]);
+        self.retire();
+        let frame = self.read_back();
+        if frame.is_none() {
+            self.dead = true;
+        }
+        frame
+    }
+
+    /// Builds the pipeline for `pass` now, so the first frame of a
+    /// transition does not wait for the driver to compile it.
+    pub fn warm_transition(&mut self, pass: &TransitionPass) {
+        self.transition_shader(pass);
+    }
+
     /// The two transition stages at this size, made on first use.
     fn stages(&mut self, width: u32, height: u32) -> [wgpu::Texture; 2] {
         if let Some((w, h, stages)) = &self.stages

@@ -2416,7 +2416,57 @@ impl PreviewSources {
     /// The frame as raw RGBA, drawn on the shared headless compositor: the
     /// monitor's picture where the window has no device of its own.
     pub fn pixels(&self) -> Result<Vec<u8>, String> {
-        headless(|gpu| self.composite(gpu).into_pixels())
+        headless(|gpu| {
+            // A transition live is drawn on the device and read back once,
+            // where `composite` reads each picture back and uploads it
+            // again: three stalls a frame, which a phone cannot do in time.
+            let frame = self
+                .transition_frame(gpu)
+                .unwrap_or_else(|| self.composite(gpu));
+            frame.into_pixels()
+        })
+    }
+
+    /// The frame with a packaged transition live, drawn on the device with
+    /// one readback - or two when a layer sits above the incoming lane,
+    /// which draws over the combined picture afterwards. `None` when
+    /// something else is in the way (a live treatment) or the shader will
+    /// not build, and the caller then takes [`PreviewSources::composite`].
+    fn transition_frame(&self, gpu: &mut concat_render::WgpuCompositor) -> Option<Frame> {
+        let time = self.plan.time;
+        if self
+            .treatments
+            .iter()
+            .any(|treatment| treatment.covers(time))
+        {
+            return None;
+        }
+        let span = self.transitions.iter().find(|span| span.covers(time))?;
+        let pass =
+            Catalogue::builtin().transition_pass(&span.id, &span.params, span.progress(time))?;
+        let (from, to) = transition_stages(&self.plan, span);
+        let combined = gpu.render_transition_frame(&from, &to, &pass)?;
+        let above: Vec<PlannedLayer> = self
+            .plan
+            .layers
+            .iter()
+            .filter(|layer| layer.track > span.to_track)
+            .cloned()
+            .collect();
+        if above.is_empty() {
+            return Some(combined);
+        }
+        let mut layers = vec![ground_layer(combined)];
+        layers.extend(above);
+        Some(gpu.render(&FramePlan {
+            time,
+            width: self.plan.width,
+            height: self.plan.height,
+            canvas: self.plan.canvas,
+            layers,
+            treatments: Vec::new(),
+            output: self.plan.output,
+        }))
     }
 
     /// The frame drawn whole on the GPU and kept there, when what stops
@@ -2451,6 +2501,30 @@ impl PreviewSources {
             Catalogue::builtin().transition_pass(&span.id, &span.params, span.progress(time))?;
         let (from, to) = transition_stages(&self.plan, span);
         gpu.render_transition_texture(&from, &to, &pass)
+    }
+}
+
+/// Builds the pipelines of the packaged transitions `clips` use, on the
+/// compositor the previews share, once for each kind. A pipeline is built
+/// the first time a transition is drawn, and the driver takes its time over
+/// it: left until then, the frame the transition starts on waits for it, and
+/// playback stops for as long as it takes. Called when the clip list is
+/// made, off the thread that draws.
+pub fn warm_transitions(clips: &[ExportClip]) {
+    static WARMED: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+        std::sync::OnceLock::new();
+    let warmed = WARMED.get_or_init(Default::default);
+    for spec in clips.iter().filter_map(|clip| clip.transition.as_ref()) {
+        let fresh = warmed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(spec.kind.clone());
+        if !fresh {
+            continue;
+        }
+        if let Some(pass) = Catalogue::builtin().transition_pass(&spec.kind, &spec.params, 0.5) {
+            let _ = headless(|gpu| gpu.warm_transition(&pass));
+        }
     }
 }
 

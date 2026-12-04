@@ -1149,6 +1149,12 @@ impl MobileSession {
                     .unwrap_or_default()
             } else {
                 let clips = Arc::new(monitor_clips(&state.session, &settings));
+                if clips.iter().any(|clip| clip.transition.is_some()) {
+                    // The transitions' pipelines built now, here, and not on
+                    // the frame each one starts on.
+                    let used = Arc::clone(&clips);
+                    std::thread::spawn(move || concat_export::warm_transitions(&used));
+                }
                 state.flat = Some((
                     revision,
                     settings.width,
