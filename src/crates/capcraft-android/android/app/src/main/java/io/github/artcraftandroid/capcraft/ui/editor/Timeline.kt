@@ -66,6 +66,9 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+/** The most a label may be asked to measure, in px: Compose cannot make a Constraint wider than 262143. */
+private const val MAX_LABEL_PX = 8000f
+
 /** The timeline's fixed sizes (in dp): one second is 50dp at zoom 1. */
 object Track {
     /** The band the time labels sit in, at the top. */
@@ -1020,7 +1023,9 @@ private fun DrawScope.drawChip(
     measurer: androidx.compose.ui.text.TextMeasurer,
     dp: Float,
 ): Float {
-    val room = (r.right - x - 14 * dp).roundToInt()
+    // never wider than the screen: a clip zoomed in far runs off it, and a
+    // width past 262143 px cannot be a Constraint (it closed the app)
+    val room = (r.right - x - 14 * dp).coerceAtMost(MAX_LABEL_PX).roundToInt()
     if (room <= 10 * dp) return r.right
     val m = measurer.measure(
         text,
@@ -1050,7 +1055,7 @@ private fun DrawScope.drawLabel(
             with(icon) { draw(Size(s, s), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White)) }
         }
     }
-    val room = (r.right - left - s - 10 * dp).roundToInt()
+    val room = (r.right - left - s - 10 * dp).coerceAtMost(MAX_LABEL_PX).roundToInt()
     if (room <= 8) return
     val m = measurer.measure(
         text,
@@ -1089,7 +1094,10 @@ private fun DrawScope.drawFrames(clip: ClipView, r: Rect, layout: Layout) {
     val strip = Thumbs.strip(clip.path, from, to, count, (tile * 0.8f).roundToInt().coerceAtLeast(16)) ?: return
     val frameW = strip.width.toFloat() / count
     val img = strip.asImageBitmap()
-    for (i in 0 until needed) {
+    // only the tiles on the screen: zoomed in, a clip has thousands
+    val firstTile = (-r.left / tile).toInt().coerceIn(0, needed)
+    val lastTile = ((layout.width - r.left) / tile).toInt().coerceIn(0, needed - 1)
+    for (i in firstTile..lastTile) {
         val x = r.left + i * tile
         if (x + tile < 0 || x > layout.width) continue
         val src = min(count - 1, (i.toLong() * count / needed).toInt())
