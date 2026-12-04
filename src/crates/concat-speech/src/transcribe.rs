@@ -364,6 +364,23 @@ pub struct Segment {
     pub end: f64,
     /// What was said.
     pub text: String,
+    /// The words of `text` with the time each is sung, when the request
+    /// asked for them (`TranscribeRequest::word_timestamps`); empty when it
+    /// did not. In reading order, one after another, inside `start..end`.
+    pub words: Vec<Word>,
+}
+
+/// One word of a [`Segment`] and when it is said, in seconds relative to the
+/// transcribed window's start, like the segment's own times.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Word {
+    /// Seconds from the window's start.
+    pub start: f64,
+    /// Seconds from the window's start.
+    pub end: f64,
+    /// The word, with the punctuation that sticks to it ("noche,").
+    pub text: String,
 }
 
 /// What to transcribe.
@@ -387,6 +404,11 @@ pub struct TranscribeRequest {
     /// singing, where naming the language is far more accurate.
     #[serde(default)]
     pub language: Option<String>,
+    /// Also time every word, not only every phrase: what a lyric video needs
+    /// to show each word as it is sung. A little slower, so only asked for
+    /// where the words are used.
+    #[serde(default)]
+    pub word_timestamps: bool,
 }
 
 struct LoadedModel {
@@ -653,6 +675,11 @@ impl Transcriber {
         params.set_print_realtime(false);
         params.set_print_timestamps(false);
         params.set_suppress_blank(true);
+        // Time every token too, so a phrase can be cut into words that each
+        // know when they are sung (see `words_of`).
+        if request.word_timestamps {
+            params.set_token_timestamps(true);
+        }
         // The raw hooks, not `set_abort_callback_safe`. whisper-rs 0.16's
         // safe one hands whisper a pointer to a boxed trait object with a
         // trampoline typed for the closure itself, so whisper reads the
@@ -714,14 +741,26 @@ impl Transcriber {
                 }
                 // The voice detector heard speech elsewhere but none here, and
                 // this is only a word or two: a phantom in a gap, not a lyric.
-                let heard_here = speech
-                    .iter()
-                    .any(|(from, to)| *from < end && *to > start);
+                let heard_here = speech.iter().any(|(from, to)| *from < end && *to > start);
                 if !speech.is_empty() && !heard_here && text.split_whitespace().count() <= 3 {
                     return None;
                 }
                 let (start, end) = on_speech(start, end, &speech);
-                keep_segment(start, end, text)
+                let words = if request.word_timestamps {
+                    let end_of_text = context.token_eot();
+                    let tokens: Vec<(String, i64, i64)> = (0..segment.n_tokens())
+                        .filter_map(|index| segment.get_token(index))
+                        .filter(|token| token.token_id() < end_of_text)
+                        .filter_map(|token| {
+                            let data = token.token_data();
+                            Some((token.to_str_lossy().ok()?.into_owned(), data.t0, data.t1))
+                        })
+                        .collect();
+                    words_of(&tokens, start, end)
+                } else {
+                    Vec::new()
+                };
+                keep_segment(start, end, text, words)
             })
             .collect())
     }
@@ -740,14 +779,96 @@ impl Transcriber {
 /// Whisper marks silence and music with bracketed stage directions
 /// ("[BLANK_AUDIO]", "(upbeat music)"). Those are not captions, and neither
 /// is an empty or degenerate span.
-fn keep_segment(start: f64, end: f64, text: String) -> Option<Segment> {
+fn keep_segment(start: f64, end: f64, text: String, words: Vec<Word>) -> Option<Segment> {
     if text.is_empty() || (text.starts_with('[') && text.ends_with(']')) {
         return None;
     }
     if is_phantom(&text) {
         return None;
     }
-    (end > start).then_some(Segment { start, end, text })
+    (end > start).then_some(Segment {
+        start,
+        end,
+        text,
+        words,
+    })
+}
+
+/// The shortest a word is shown for, in seconds: a word timed shorter than
+/// this is a timing that failed, not a word sung that fast.
+const SHORTEST_WORD: f64 = 0.04;
+
+/// A segment's tokens - text and whisper's start and end in centiseconds -
+/// put together into the words they spell, each with its time.
+///
+/// Whisper cuts words into pieces (" cor", "azón"); a piece that starts with a
+/// space begins a word, the rest are glued on. A word runs from its first
+/// piece's start to its last piece's end. Whisper's token times are rough, so
+/// they are made to behave: inside `start..end`, in order, never overlapping,
+/// and when whisper gave no usable times at all (negative or backwards ones)
+/// the segment's time is shared out by the letters in each word, which is how
+/// captions were timed before.
+fn words_of(tokens: &[(String, i64, i64)], start: f64, end: f64) -> Vec<Word> {
+    // The words as text first, each with the span its pieces cover.
+    let mut spelled: Vec<(String, Option<f64>, Option<f64>)> = Vec::new();
+    for (piece, from, to) in tokens {
+        if piece.trim().is_empty() {
+            continue;
+        }
+        // A piece whisper gave no time, or a backwards one, has none here.
+        let timed = *from >= 0 && *to >= *from;
+        let from = timed.then_some(*from as f64 / 100.0);
+        let to = timed.then_some(*to as f64 / 100.0);
+        if piece.starts_with(char::is_whitespace) || spelled.is_empty() {
+            spelled.push((piece.trim().to_owned(), from, to));
+        } else if let Some(last) = spelled.last_mut() {
+            last.0.push_str(piece.trim());
+            // The first piece's start stays; the last piece's end wins.
+            if to.is_some() {
+                last.2 = to;
+            }
+            if last.1.is_none() {
+                last.1 = from;
+            }
+        }
+    }
+    if spelled.is_empty() || end <= start {
+        return Vec::new();
+    }
+    let usable = spelled
+        .iter()
+        .all(|(_, from, to)| matches!((from, to), (Some(from), Some(to)) if to >= from));
+    let mut words: Vec<Word> = Vec::with_capacity(spelled.len());
+    if usable {
+        let mut floor = start;
+        for (text, from, to) in spelled {
+            let (from, to) = (from.unwrap_or(floor), to.unwrap_or(floor));
+            let from = from.clamp(floor, end);
+            let to = to.clamp(from, end);
+            words.push(Word {
+                start: from,
+                end: to.max((from + SHORTEST_WORD).min(end)),
+                text,
+            });
+            floor = words.last().map_or(floor, |word| word.end);
+        }
+    } else {
+        let letters: usize = spelled
+            .iter()
+            .map(|(text, _, _)| text.chars().count().max(1))
+            .sum();
+        let mut at = start;
+        for (text, _, _) in spelled {
+            let share = (end - start) * text.chars().count().max(1) as f64 / letters as f64;
+            words.push(Word {
+                start: at,
+                end: at + share,
+                text,
+            });
+            at += share;
+        }
+    }
+    words
 }
 
 /// Lines whisper makes up over music, silence and the end of a sound: the
@@ -868,6 +989,7 @@ mod tests {
                     window,
                     model_id,
                     language: std::env::var("CONCAT_CAPTION_LANG").ok(),
+                    word_timestamps: false,
                 },
                 |_| {},
             )
@@ -901,12 +1023,75 @@ mod tests {
     #[test]
     fn stage_directions_and_degenerate_spans_are_not_captions() {
         assert_eq!(
-            keep_segment(0.0, 2.5, " Hello there.".trim().to_owned()).map(|s| s.text),
+            keep_segment(0.0, 2.5, " Hello there.".trim().to_owned(), Vec::new()).map(|s| s.text),
             Some("Hello there.".to_owned())
         );
-        assert!(keep_segment(2.5, 2.5, "degenerate".to_owned()).is_none());
-        assert!(keep_segment(3.0, 4.0, "[BLANK_AUDIO]".to_owned()).is_none());
-        assert!(keep_segment(3.0, 4.0, String::new()).is_none());
+        assert!(keep_segment(2.5, 2.5, "degenerate".to_owned(), Vec::new()).is_none());
+        assert!(keep_segment(3.0, 4.0, "[BLANK_AUDIO]".to_owned(), Vec::new()).is_none());
+        assert!(keep_segment(3.0, 4.0, String::new(), Vec::new()).is_none());
+    }
+
+    /// Whisper's pieces as (text, start, end) in centiseconds.
+    fn pieces(list: &[(&str, i64, i64)]) -> Vec<(String, i64, i64)> {
+        list.iter()
+            .map(|(text, from, to)| ((*text).to_owned(), *from, *to))
+            .collect()
+    }
+
+    #[test]
+    fn pieces_of_a_word_are_glued_and_timed_from_first_to_last() {
+        let words = words_of(
+            &pieces(&[(" Mi", 100, 130), (" cor", 130, 160), ("azón", 160, 220)]),
+            1.0,
+            2.5,
+        );
+        assert_eq!(
+            words,
+            vec![
+                Word {
+                    start: 1.0,
+                    end: 1.3,
+                    text: "Mi".to_owned()
+                },
+                Word {
+                    start: 1.3,
+                    end: 2.2,
+                    text: "corazón".to_owned()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn punctuation_sticks_to_its_word_and_words_stay_in_order() {
+        let words = words_of(
+            &pieces(&[(" Noche", 50, 90), (",", 90, 92), (" luna", 85, 120)]),
+            0.5,
+            1.2,
+        );
+        assert_eq!(words[0].text, "Noche,");
+        assert_eq!(words[1].text, "luna");
+        // The second word began before the first ended: it is moved up.
+        assert!(words[1].start >= words[0].end);
+        assert!(
+            words
+                .iter()
+                .all(|word| word.start >= 0.5 && word.end <= 1.2)
+        );
+    }
+
+    #[test]
+    fn untimed_tokens_share_the_segment_by_letters() {
+        let words = words_of(&pieces(&[(" aa", -1, -1), (" bbbb", -1, -1)]), 0.0, 3.0);
+        assert_eq!(words.len(), 2);
+        assert!((words[0].end - 1.0).abs() < 1e-9);
+        assert!((words[1].start - 1.0).abs() < 1e-9 && (words[1].end - 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn no_tokens_or_an_empty_span_make_no_words() {
+        assert!(words_of(&[], 0.0, 1.0).is_empty());
+        assert!(words_of(&pieces(&[(" hola", 0, 50)]), 1.0, 1.0).is_empty());
     }
 
     #[test]
@@ -962,6 +1147,7 @@ mod real_audio {
             window: 30.0,
             model_id: "tiny.en".to_owned(),
             language: None,
+            word_timestamps: false,
         };
         let segments = transcriber
             .transcribe(&dirs, &request, |stage| eprintln!("{stage:?}"))
