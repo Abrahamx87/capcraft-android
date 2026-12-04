@@ -942,6 +942,17 @@ fn is_phantom(text: &str) -> bool {
     {
         return true;
     }
+    // The channel's own sign-off in any wording ("suscribete y activa la
+    // campanita", "no olvides suscribirte y darle like"): a short line that
+    // talks of subscribing or of the bell. No song is about either.
+    if words.len() <= 10
+        && words.iter().any(|word| {
+            word.starts_with("suscrib")
+                || matches!(word.as_str(), "campanita" | "subscribe" | "subscribed" | "amara")
+        })
+    {
+        return true;
+    }
     // Four of the same word in a row is a loop, not a lyric.
     let mut run = 1;
     for pair in words.windows(2) {
@@ -962,6 +973,9 @@ mod tests {
         assert!(is_phantom("¡Suscríbete al canal!"));
         assert!(is_phantom("nunca, nunca, nunca, nunca, nunca."));
         assert!(is_phantom("Gracias por ver el video."));
+        assert!(is_phantom("¡Suscríbete y activa la campanita!"));
+        assert!(is_phantom("No olvides suscribirte y darle like"));
+        assert!(!is_phantom("Ella me dijo que no me iba a extrañar"));
         assert!(!is_phantom("A ella le gustan mucho"));
         assert!(!is_phantom("nunca, nunca me dejes"));
         assert!(!is_phantom("Y nunca"));
