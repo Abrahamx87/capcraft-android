@@ -421,8 +421,6 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                     "read" -> "Reading the sound"
                     "load" -> "Loading"
                     "paint" -> "Preparing the captions"
-                    // lyrics: the voice parted from the music before it is heard
-                    "work" -> if ((lyrics || voiceOnly) && fraction < 0.5f) "Separating the voice" else "Recognizing"
                     else -> "Recognizing"
                 }
                 Jobs.report(run, fraction, label)
@@ -532,7 +530,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                         ) {
                             Text(name, style = Type.Body.copy(color = if (voice == voiceOnly) Palette.Accent else Palette.Text))
                             Text(
-                                if (voice) "Parts the voice from the music first: slower, closer to the lyrics" else "Hears everything as it sounds: faster",
+                                if (voice) "Made for songs: each word knows when it is sung" else "Hears everything as it sounds: faster",
                                 style = Type.Body.copy(fontSize = 12.sp, color = Palette.TextSecondary),
                             )
                         }

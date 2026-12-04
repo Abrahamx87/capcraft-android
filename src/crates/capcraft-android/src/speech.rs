@@ -294,6 +294,41 @@ pub fn cancel_speech() {
     speech().cancel();
 }
 
+/// A line that only names the sound - "Música", "[Music]", "♪", "(aplausos)" -
+/// which whisper writes over a stretch it takes for music: not a caption.
+fn is_sound_tag(text: &str) -> bool {
+    let bare: String = text
+        .chars()
+        .filter(|c| c.is_alphabetic() || c.is_whitespace())
+        .collect::<String>()
+        .trim()
+        .to_lowercase();
+    bare.is_empty()
+        || matches!(
+            bare.as_str(),
+            "música"
+                | "musica"
+                | "music"
+                | "música de fondo"
+                | "música instrumental"
+                | "musica instrumental"
+                | "instrumental"
+                | "aplausos"
+                | "applause"
+                | "silencio"
+                | "silence"
+                | "risas"
+                | "laughter"
+                // what whisper adds at the end of a sound it has run out of
+                // things to hear in, from the videos it learned from
+                | "gracias por ver el video"
+                | "gracias por ver el vídeo"
+                | "gracias por ver"
+                | "thanks for watching"
+                | "thank you for watching"
+        )
+}
+
 fn stage_of(stage: JobStage) -> (f32, String) {
     match stage {
         JobStage::Reading => (0.0, "read".to_owned()),
@@ -427,9 +462,8 @@ impl MobileSession {
         self.caption(model_id, replace, false, listener)
     }
 
-    /// Lyrics: [`MobileSession::auto_captions`] of what is sung, each
-    /// sound's file first cleaned to its voice (as Isolate voice does, and
-    /// kept for it) so the music under the singing does not drown it.
+    /// Lyrics: [`MobileSession::auto_captions`] of what is sung, with the
+    /// time of each word kept so that the words come in as they are sung.
     pub fn auto_lyrics(
         self: Arc<Self>,
         model_id: String,
@@ -441,8 +475,8 @@ impl MobileSession {
 }
 
 impl MobileSession {
-    /// The captions of every audible clip, the voice cleaned out of each
-    /// file first when `lyrics` asks; see [`MobileSession::auto_captions`].
+    /// The captions of every audible clip, with the time of each word kept
+    /// when `lyrics` asks; see [`MobileSession::auto_captions`].
     fn caption(
         self: Arc<Self>,
         model_id: String,
@@ -451,38 +485,21 @@ impl MobileSession {
         listener: Arc<dyn SpeechListener>,
     ) -> Result<(), MobileError> {
         let dirs = context()?.dirs.clone();
-        let mut windows = heard(&self, &model_id, lyrics)?;
+        let windows = heard(&self, &model_id, lyrics)?;
         if windows.is_empty() {
             return Err(MobileError::Failed(
                 "There is no sound on the timeline to caption.".to_owned(),
             ));
         }
-        let project = self.with_session(|session| Ok(session.path().to_owned()))?;
         std::thread::Builder::new()
             .name("capcraft-captions".to_owned())
             .spawn(move || {
-                if lyrics {
-                    let count = windows.len() as f32;
-                    for (index, (_, _, request)) in windows.iter_mut().enumerate() {
-                        let base = index as f32;
-                        let clean = crate::voice::cleaned(
-                            std::path::Path::new(&project),
-                            &request.path,
-                            &|fraction, stage| {
-                                listener
-                                    .on_progress((base + fraction) / count * 0.5, stage.to_owned());
-                                true
-                            },
-                        );
-                        match clean {
-                            Ok(path) => request.path = path.to_string_lossy().into_owned(),
-                            Err(message) => {
-                                listener.on_failed(message);
-                                return;
-                            }
-                        }
-                    }
-                }
+                // Lyrics are heard in the sound as it is. The voice used to be
+                // cleaned out of the file first, with the speech denoiser that
+                // Isolate voice uses, but that model is made for speech over
+                // noise: over a song it took the singing out with the music
+                // (a song's level fell to a twelfth) and whisper heard a
+                // stretch of "Música" where the lyrics were.
                 let count = windows.len() as f32;
                 let mut captions: Vec<TimedCaption> = Vec::new();
                 for (index, (start, speed, request)) in windows.iter().enumerate() {
@@ -491,20 +508,13 @@ impl MobileSession {
                     let result = transcriber().transcribe(&dirs, request, move |stage| {
                         let (done, name) = stage_of(stage);
                         let fraction = (base + done) / count;
-                        listener_for_progress.on_progress(
-                            if lyrics {
-                                0.5 + fraction * 0.5
-                            } else {
-                                fraction
-                            },
-                            name,
-                        );
+                        listener_for_progress.on_progress(fraction, name);
                     });
                     match result {
                         Ok(segments) => {
                             for segment in segments {
                                 let text = segment.text.trim().to_owned();
-                                if text.is_empty() {
+                                if text.is_empty() || is_sound_tag(&text) {
                                     continue;
                                 }
                                 let from = start + segment.start / speed.max(1e-6);
@@ -1129,5 +1139,20 @@ mod word_tests {
     #[test]
     fn no_words_make_no_captions() {
         assert!(timed_chunks(0.0, 1.0, &[]).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod sound_tag_tests {
+    use super::is_sound_tag;
+
+    #[test]
+    fn names_of_sound_are_not_lyrics() {
+        for tag in ["Música", "[Música]", "(aplausos)", "♪", "♪ ♪", "[Music]", " Musica. "] {
+            assert!(is_sound_tag(tag), "{tag}");
+        }
+        for line in ["Música para mis oídos", "Te extraño", "I miss you"] {
+            assert!(!is_sound_tag(line), "{line}");
+        }
     }
 }

@@ -209,6 +209,7 @@ pub(crate) fn isolate(
 
 /// The copy of `media` with only its voice, under `project`'s cache: made
 /// (the network fetched first if need be) when it is not there yet.
+#[allow(dead_code)]
 pub(crate) fn cleaned(
     project: &Path,
     media: &str,
