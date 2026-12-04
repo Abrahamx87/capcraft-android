@@ -111,6 +111,7 @@ pub fn delete_caption_model(id: String) -> Result<(), MobileError> {
 fn heard(
     session: &MobileSession,
     model_id: &str,
+    word_timestamps: bool,
 ) -> Result<Vec<(f64, f64, TranscribeRequest)>, MobileError> {
     session.with_session(|session| {
         let project = session.project();
@@ -150,6 +151,7 @@ fn heard(
                         // Named, not detected: detection over music or a
                         // short first window is what made the text drift.
                         language: Some(caption_language()),
+                        word_timestamps,
                     },
                 ))
             })
@@ -333,6 +335,68 @@ fn chunks(from: f64, to: f64, text: &str) -> Vec<(f64, f64, String)> {
         .collect()
 }
 
+/// A caption to place: when it is up, what it says, and - for lyrics - when
+/// each of its words is sung.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TimedCaption {
+    /// Seconds on the timeline where the caption comes up.
+    pub from: f64,
+    /// Seconds on the timeline where it goes.
+    pub to: f64,
+    /// The words, as shown.
+    pub text: String,
+    /// Each word with when it starts and ends, in seconds from `from`; empty
+    /// for a caption nobody timed word by word.
+    pub words: Vec<(f64, f64, String)>,
+}
+
+/// A sung phrase cut into captions of a few words each, at the words:
+/// each caption comes up when its first word is sung and stays until the
+/// next one comes up (the last, until `to`). `words` are timeline seconds,
+/// in order, inside `from..to`.
+fn timed_chunks(from: f64, to: f64, words: &[(f64, f64, String)]) -> Vec<TimedCaption> {
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let size = WORDS_PER_CAPTION.min(
+        words
+            .len()
+            .div_ceil(words.len().div_ceil(WORDS_PER_CAPTION)),
+    );
+    let groups: Vec<&[(f64, f64, String)]> = words.chunks(size).collect();
+    groups
+        .iter()
+        .enumerate()
+        .map(|(index, group)| {
+            let up = group[0].0.max(from);
+            let last_end = group.last().map_or(up, |word| word.1);
+            let down = match groups.get(index + 1) {
+                Some(next) => next[0].0.max(up),
+                None => to.max(last_end),
+            };
+            TimedCaption {
+                from: up,
+                to: down,
+                text: group
+                    .iter()
+                    .map(|word| word.2.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                words: group
+                    .iter()
+                    .map(|word| {
+                        (
+                            (word.0 - up).max(0.0),
+                            (word.1 - up).max(0.0),
+                            word.2.clone(),
+                        )
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
 /// The look of a caption: white words with a dark outline, low on the frame.
 fn caption_style(text: &str) -> TextStyle {
     TextStyle {
@@ -386,7 +450,7 @@ impl MobileSession {
         listener: Arc<dyn SpeechListener>,
     ) -> Result<(), MobileError> {
         let dirs = context()?.dirs.clone();
-        let mut windows = heard(&self, &model_id)?;
+        let mut windows = heard(&self, &model_id, lyrics)?;
         if windows.is_empty() {
             return Err(MobileError::Failed(
                 "There is no sound on the timeline to caption.".to_owned(),
@@ -419,7 +483,7 @@ impl MobileSession {
                     }
                 }
                 let count = windows.len() as f32;
-                let mut captions: Vec<(f64, f64, String)> = Vec::new();
+                let mut captions: Vec<TimedCaption> = Vec::new();
                 for (index, (start, speed, request)) in windows.iter().enumerate() {
                     let listener_for_progress = Arc::clone(&listener);
                     let base = index as f32;
@@ -445,7 +509,33 @@ impl MobileSession {
                                 let from = start + segment.start / speed.max(1e-6);
                                 let to = start + segment.end / speed.max(1e-6);
                                 if to - from > 0.05 {
-                                    captions.extend(chunks(from, to, &text));
+                                    // Lyrics know when each word is sung: the
+                                    // phrase is cut where the words are, and
+                                    // each word keeps its time. Without word
+                                    // times it is cut by letters, as ever.
+                                    let sung: Vec<(f64, f64, String)> = segment
+                                        .words
+                                        .iter()
+                                        .map(|word| {
+                                            (
+                                                start + word.start / speed.max(1e-6),
+                                                start + word.end / speed.max(1e-6),
+                                                word.text.clone(),
+                                            )
+                                        })
+                                        .collect();
+                                    if sung.is_empty() {
+                                        captions.extend(chunks(from, to, &text).into_iter().map(
+                                            |(from, to, text)| TimedCaption {
+                                                from,
+                                                to,
+                                                text,
+                                                words: Vec::new(),
+                                            },
+                                        ));
+                                    } else {
+                                        captions.extend(timed_chunks(from, to, &sung));
+                                    }
                                 }
                             }
                         }
@@ -459,15 +549,15 @@ impl MobileSession {
                     listener.on_failed("No speech was found.".to_owned());
                     return;
                 }
-                captions.sort_by(|a, b| a.0.total_cmp(&b.0));
+                captions.sort_by(|a, b| a.from.total_cmp(&b.from));
                 // Whisper sometimes loops, saying one line again and again over
                 // a stretch it cannot make out. A line said a third time in a
                 // row is that loop, not the song, and is dropped.
                 {
-                    let mut kept: Vec<(f64, f64, String)> = Vec::with_capacity(captions.len());
+                    let mut kept: Vec<TimedCaption> = Vec::with_capacity(captions.len());
                     for caption in captions {
-                        let same = |other: &(f64, f64, String)| {
-                            other.2.trim().eq_ignore_ascii_case(caption.2.trim())
+                        let same = |other: &TimedCaption| {
+                            other.text.trim().eq_ignore_ascii_case(caption.text.trim())
                         };
                         let n = kept.len();
                         if n >= 2 && same(&kept[n - 1]) && same(&kept[n - 2]) {
@@ -479,11 +569,11 @@ impl MobileSession {
                 }
                 // Phrases that overlap are trimmed to follow each other.
                 for i in 1..captions.len() {
-                    if captions[i].0 < captions[i - 1].1 {
-                        captions[i - 1].1 = captions[i].0;
+                    if captions[i].from < captions[i - 1].to {
+                        captions[i - 1].to = captions[i].from;
                     }
                 }
-                match self.place_captions(&captions, replace) {
+                match self.place_timed_captions(&captions, replace) {
                     Ok(view) => {
                         // The captions are painted here, as part of the job, and
                         // not all at once on the first preview after it.
@@ -510,7 +600,7 @@ impl MobileSession {
         listener: Arc<dyn TranscriptListener>,
     ) -> Result<(), MobileError> {
         let dirs = context()?.dirs.clone();
-        let windows = heard(&self, &model_id)?;
+        let windows = heard(&self, &model_id, false)?;
         if windows.is_empty() {
             return Err(MobileError::Failed(
                 "There is no sound on the timeline to transcribe.".to_owned(),
@@ -668,8 +758,28 @@ impl MobileSession {
         captions: &[(f64, f64, String)],
         replace: bool,
     ) -> Result<crate::session::TimelineView, MobileError> {
-        let first = captions.first().map_or(0.0, |c| c.0);
-        let last = captions.last().map_or(0.0, |c| c.1);
+        let timed: Vec<TimedCaption> = captions
+            .iter()
+            .map(|(from, to, text)| TimedCaption {
+                from: *from,
+                to: *to,
+                text: text.clone(),
+                words: Vec::new(),
+            })
+            .collect();
+        self.place_timed_captions(&timed, replace)
+    }
+
+    /// [`MobileSession::place_captions`] for captions that carry the time of
+    /// each word: the words are kept on the timeline, under
+    /// [`CAPTION_WORDS`], by the id of the caption they belong to.
+    pub(crate) fn place_timed_captions(
+        &self,
+        captions: &[TimedCaption],
+        replace: bool,
+    ) -> Result<crate::session::TimelineView, MobileError> {
+        let first = captions.first().map_or(0.0, |c| c.from);
+        let last = captions.last().map_or(0.0, |c| c.to);
         let (known, before) = self.with_session(|session| {
             let timeline = session.project().active();
             Ok((
@@ -690,18 +800,14 @@ impl MobileSession {
                     ripple: false,
                 });
             }
-            commands.extend(
-                captions
-                    .iter()
-                    .map(|(from, to, text)| Command::AddTextClip {
-                        track_id: Some(track_id.clone()),
-                        above: false,
-                        start: *from,
-                        style: Some(caption_style(text)),
-                        duration: Some((to - from).max(0.1)),
-                        offset_y: Some(0.32),
-                    }),
-            );
+            commands.extend(captions.iter().map(|caption| Command::AddTextClip {
+                track_id: Some(track_id.clone()),
+                above: false,
+                start: caption.from,
+                style: Some(caption_style(&caption.text)),
+                duration: Some((caption.to - caption.from).max(0.1)),
+                offset_y: Some(0.32),
+            }));
             commands
         };
         let then = |after: &concat_project::model::Timeline| -> Vec<Command> {
@@ -713,10 +819,59 @@ impl MobileSession {
                     .filter(|clip| clip.kind == ClipKind::Text && !before.contains(&clip.id))
                     .map(|clip| clip.id.clone()),
             );
-            vec![Command::SetTimelineExtra {
+            let mut commands = vec![Command::SetTimelineExtra {
                 key: CAPTIONS.to_owned(),
                 value: Some(serde_json::json!(list)),
-            }]
+            }];
+            // The words' times, for the captions that have them. Words kept
+            // from before stay (unless the captions were replaced) and those
+            // of a caption that is gone are let go.
+            let mut words = match after.extra.get(CAPTION_WORDS) {
+                Some(serde_json::Value::Object(map)) if !replace => map.clone(),
+                _ => serde_json::Map::new(),
+            };
+            for clip in after
+                .clips
+                .iter()
+                .filter(|clip| clip.kind == ClipKind::Text && !before.contains(&clip.id))
+            {
+                let Some(caption) = captions
+                    .iter()
+                    .filter(|caption| !caption.words.is_empty())
+                    .min_by(|a, b| {
+                        (a.from - clip.start)
+                            .abs()
+                            .total_cmp(&(b.from - clip.start).abs())
+                    })
+                    .filter(|caption| (caption.from - clip.start).abs() < 0.05)
+                else {
+                    continue;
+                };
+                let length = (caption.to - caption.from).max(0.1);
+                words.insert(
+                    clip.id.clone(),
+                    serde_json::json!(
+                        caption
+                            .words
+                            .iter()
+                            .map(|(from, to, text)| serde_json::json!([
+                                from.min(length),
+                                to.min(length),
+                                text
+                            ]))
+                            .collect::<Vec<_>>()
+                    ),
+                );
+            }
+            words.retain(|id, _| after.clips.iter().any(|clip| clip.id == *id));
+            if words.is_empty() && !after.extra.contains_key(CAPTION_WORDS) {
+                return commands;
+            }
+            commands.push(Command::SetTimelineExtra {
+                key: CAPTION_WORDS.to_owned(),
+                value: (!words.is_empty()).then(|| serde_json::Value::Object(words)),
+            });
+            commands
         };
         self.place_many(RowKind::Text, first, last - first, make, then)
     }
@@ -733,6 +888,11 @@ impl MobileSession {
 
 /// Where the timeline keeps the ids of the titles that are its captions.
 pub const CAPTIONS: &str = "capcraftCaptions";
+
+/// Where the timeline keeps when each word of a caption is sung: an object
+/// from a caption's id to its words, each `[start, end, "word"]` in seconds
+/// from the caption's own start. Only captions made from lyrics have them.
+pub const CAPTION_WORDS: &str = "capcraftCaptionWords";
 
 /// The captions still on `timeline`, by id.
 pub(crate) fn caption_ids(timeline: &concat_project::model::Timeline) -> Vec<String> {
@@ -895,5 +1055,54 @@ impl MobileSession {
             },
             |_| Vec::new(),
         )
+    }
+}
+
+#[cfg(test)]
+mod word_tests {
+    use super::*;
+
+    fn sung(list: &[(f64, f64, &str)]) -> Vec<(f64, f64, String)> {
+        list.iter()
+            .map(|(from, to, text)| (*from, *to, (*text).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn a_short_phrase_is_one_caption_with_its_words_timed_from_its_start() {
+        let words = sung(&[
+            (10.0, 10.4, "Te"),
+            (10.5, 11.0, "ando"),
+            (11.2, 11.9, "siguiendo"),
+        ]);
+        let captions = timed_chunks(9.8, 12.5, &words);
+        assert_eq!(captions.len(), 1);
+        assert_eq!(captions[0].text, "Te ando siguiendo");
+        // It comes up when the first word is sung, not when the phrase began.
+        assert!((captions[0].from - 10.0).abs() < 1e-9);
+        assert!((captions[0].to - 12.5).abs() < 1e-9);
+        assert!((captions[0].words[1].0 - 0.5).abs() < 1e-9);
+        assert_eq!(captions[0].words[2].2, "siguiendo");
+    }
+
+    #[test]
+    fn a_long_phrase_is_cut_at_the_words_and_each_part_stays_until_the_next() {
+        let words: Vec<(f64, f64, String)> = (0..8)
+            .map(|i| (i as f64, i as f64 + 0.5, format!("w{i}")))
+            .collect();
+        let captions = timed_chunks(0.0, 9.0, &words);
+        assert_eq!(captions.len(), 2);
+        assert_eq!(captions[0].text, "w0 w1 w2 w3");
+        assert_eq!(captions[1].text, "w4 w5 w6 w7");
+        // The first part stays up until the second is sung.
+        assert!((captions[0].to - 4.0).abs() < 1e-9);
+        assert!((captions[1].from - 4.0).abs() < 1e-9);
+        assert!((captions[1].words[0].0).abs() < 1e-9);
+        assert!((captions[1].to - 9.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn no_words_make_no_captions() {
+        assert!(timed_chunks(0.0, 1.0, &[]).is_empty());
     }
 }

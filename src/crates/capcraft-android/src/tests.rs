@@ -545,6 +545,59 @@ fn a_shaky_clip_comes_out_steadier() {
 }
 
 #[test]
+fn sung_captions_keep_when_each_word_is_sung_and_let_go_with_the_caption() {
+    use crate::speech::{CAPTION_WORDS, TimedCaption};
+    start();
+    let made = create_project("Lyrics".to_owned(), 1080, 1920, 30).expect("made");
+    let session = MobileSession::open(made.path.clone()).expect("opens");
+    let lyric = TimedCaption {
+        from: 1.0,
+        to: 3.0,
+        text: "Te ando siguiendo".to_owned(),
+        words: vec![
+            (0.0, 0.4, "Te".to_owned()),
+            (0.5, 1.0, "ando".to_owned()),
+            (1.2, 2.5, "siguiendo".to_owned()),
+        ],
+    };
+    session
+        .place_timed_captions(&[lyric.clone()], false)
+        .expect("placed");
+    let kept = |session: &MobileSession| {
+        session
+            .with_session(|inner| {
+                Ok(inner
+                    .project()
+                    .active()
+                    .extra
+                    .get(CAPTION_WORDS)
+                    .and_then(|value| value.as_object().cloned())
+                    .unwrap_or_default())
+            })
+            .expect("read")
+    };
+    let words = kept(&session);
+    assert_eq!(words.len(), 1, "{words:?}");
+    let entry = words.values().next().unwrap().as_array().unwrap();
+    assert_eq!(entry.len(), 3);
+    assert_eq!(entry[1][2], "ando");
+    // The next lyrics replace them: nothing of the old caption is kept.
+    let other = TimedCaption {
+        from: 5.0,
+        to: 6.0,
+        text: "Hola".to_owned(),
+        words: vec![(0.0, 0.8, "Hola".to_owned())],
+    };
+    session
+        .place_timed_captions(&[other], true)
+        .expect("replaced");
+    let words = kept(&session);
+    assert_eq!(words.len(), 1, "{words:?}");
+    assert_eq!(words.values().next().unwrap()[0][2], "Hola");
+    delete_project(made.path).expect("deleted");
+}
+
+#[test]
 fn new_captions_can_replace_the_old_in_one_step() {
     start();
     let made = create_project("Recaption".to_owned(), 1080, 1920, 30).expect("made");
