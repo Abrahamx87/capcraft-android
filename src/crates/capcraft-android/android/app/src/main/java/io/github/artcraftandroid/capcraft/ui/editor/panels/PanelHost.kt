@@ -1041,6 +1041,7 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
     }
     // the frames either side of the cut, once they are made
     @Suppress("UNUSED_VARIABLE") val thumbs = Thumbs.version.intValue
+    @Suppress("UNUSED_VARIABLE") val tiles = TransitionTiles.version.intValue
     val fromBitmap = before?.let { cutFrame(it, end = true) }
     val toBitmap = after?.let { cutFrame(it, end = false) }
     val from = remember(fromBitmap) { fromBitmap?.asImageBitmap() }
@@ -1090,7 +1091,9 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
                         },
                         onLongClick = { vm.message = if (Favorites.toggle(context, "transition", p.id)) "Added to favorites" else "Removed from favorites" },
                     ) {
-                        TransitionGlyph(p.id, playing = true, from = from, to = to, modifier = Modifier.fillMaxSize())
+                        val real = if (fromBitmap != null && toBitmap != null) TransitionTiles.frames(p.id, fromBitmap, toBitmap) else null
+                        val waiting = real == null && fromBitmap != null && toBitmap != null && !TransitionTiles.failed(p.id, fromBitmap, toBitmap)
+                        TransitionGlyph(p.id, playing = true, from = from, to = to, modifier = Modifier.fillMaxSize(), real = real, waiting = waiting)
                         if (p.id in kept) {
                             Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
                                 Glyph(LucideIcons.Bookmark, Color.White, size = 11.dp)

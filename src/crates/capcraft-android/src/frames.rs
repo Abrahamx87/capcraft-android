@@ -7,6 +7,7 @@
 //! filter, effect, transition and voice pickers list.
 
 use concat_effects::{Catalogue, Kind};
+use concat_render::Compositor;
 
 use crate::{MobileError, Picture, seconds};
 
@@ -209,4 +210,59 @@ pub fn font_faces() -> Result<Vec<FontFace>, MobileError> {
     }
     *found = Some(faces.clone());
     Ok(faces)
+}
+
+/// A transition drawn by its own shader, on the device's GPU, as `steps`
+/// pictures from the outgoing one (progress 0) to the incoming one (1).
+/// The picker's tiles play these, so a tile shows what the cut really does
+/// to the project's own frames rather than a stand-in drawn by hand. The
+/// two pictures must be the same size.
+#[uniffi::export]
+pub fn transition_preview(
+    id: String,
+    from: Picture,
+    to: Picture,
+    steps: u32,
+) -> Result<Vec<Picture>, MobileError> {
+    use std::collections::BTreeMap;
+    use std::sync::{Mutex, OnceLock};
+
+    use concat_core::frame::Frame;
+    use concat_render::WgpuCompositor;
+
+    // One device for every tile, made the first time one is asked for.
+    static GPU: OnceLock<Mutex<Option<WgpuCompositor>>> = OnceLock::new();
+
+    let (width, height) = (from.width, from.height);
+    if (to.width, to.height) != (width, height) {
+        return Err(MobileError::Failed("the two pictures differ in size".into()));
+    }
+    let steps = steps.clamp(2, 48);
+    let from = Frame::from_rgba(width, height, from.rgba)
+        .ok_or_else(|| MobileError::Failed("the outgoing picture is the wrong length".into()))?;
+    let to = Frame::from_rgba(width, height, to.rgba)
+        .ok_or_else(|| MobileError::Failed("the incoming picture is the wrong length".into()))?;
+    let catalogue = Catalogue::builtin();
+    let mut guard = GPU
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .map_err(|_| MobileError::Failed("the preview device is lost".into()))?;
+    if guard.as_ref().is_none_or(|gpu| gpu.lost()) {
+        *guard = WgpuCompositor::new();
+    }
+    let gpu = guard
+        .as_mut()
+        .ok_or_else(|| MobileError::Failed("no GPU to draw the transition on".into()))?;
+    let mut out = Vec::with_capacity(steps as usize);
+    for step in 0..steps {
+        let progress = f64::from(step) / f64::from(steps - 1);
+        let pass = catalogue
+            .transition_pass(&id, &BTreeMap::new(), progress)
+            .ok_or_else(|| MobileError::Failed(format!("no transition {id}")))?;
+        let frame = gpu
+            .combine(width, height, 0.0, &from, &to, &pass)
+            .ok_or_else(|| MobileError::Failed("the shader would not draw".into()))?;
+        out.push(Picture::of(frame));
+    }
+    Ok(out)
 }

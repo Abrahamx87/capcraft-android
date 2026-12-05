@@ -66,6 +66,8 @@ fun TransitionGlyph(
     from: ImageBitmap? = null,
     to: ImageBitmap? = null,
     modifier: Modifier? = null,
+    real: List<ImageBitmap>? = null,
+    waiting: Boolean = false,
 ) {
     val t = if (playing) {
         rememberInfiniteTransition(label = "transition")
@@ -91,7 +93,15 @@ fun TransitionGlyph(
     val motion = motionOf(id)
     val sides = Sides(from, to)
     Canvas(modifier ?: Modifier.size(size)) {
-        clipRect { draw(motion, t, sides) }
+        clipRect {
+            when {
+                // the engine's own pictures of the cut, played from one side to the other
+                real != null -> side(real[(t * (real.size - 1)).roundToInt().coerceIn(0, real.size - 1)], FROM)
+                // they are on their way: hold the outgoing picture rather than a sketch of something else
+                waiting -> side(sides.from, FROM)
+                else -> draw(motion, t, sides)
+            }
+        }
     }
 }
 
