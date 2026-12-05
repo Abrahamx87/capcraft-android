@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.light-rays"
+name = "Light Rays"
+kind = "transition"
+category = "Light"
+order = -980
+description = "Shafts of light burst from the highlights of the outgoing image and stream outward from a slowly drifting center; at their peak the incoming image takes over and its own rays shrink back into its highlights"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

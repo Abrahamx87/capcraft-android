@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.whittle"
+name = "Whittle"
+kind = "transition"
+category = "Spin"
+order = -956
+description = "Straight cuts are scored across the outgoing image one after another, and each time the piece beyond the cut lifts and slides away along it, whittling the image down to a small polygon that slides off last and uncovers the incoming image"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "radial"

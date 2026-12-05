@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cross-process"
+name = "Cross Process"
+kind = "transition"
+category = "Light"
+order = -948
+description = "The picture takes on a cross-processed look with punchy reds and yellows and lifted blue shadows while its three dye layers develop the incoming picture out of step, red from the highlights down, blue from the shadows up and green from the midtones, before the curves relax"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

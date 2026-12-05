@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.heat-haze"
+name = "Heat Haze"
+kind = "transition"
+category = "Dissolve"
+order = -936
+description = "Shimmering heat waves rise through the frame, strongest at the bottom, making the outgoing image wobble like the air over hot asphalt; the incoming image shows through the haze and settles as it calms"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "dissolve"

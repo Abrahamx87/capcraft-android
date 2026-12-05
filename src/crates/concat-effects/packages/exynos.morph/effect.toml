@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.morph"
+name = "Morph"
+kind = "transition"
+category = "Dissolve"
+order = -927
+description = "A crossfade in which each image is displaced by the other's colors, like a morph"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "dissolve"

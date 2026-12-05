@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.glitch-memories"
+name = "Glitch Memories"
+kind = "transition"
+category = "Glitch"
+order = -990
+description = "A crossfade with glitchy, color-shifted blocks"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "pixelize"

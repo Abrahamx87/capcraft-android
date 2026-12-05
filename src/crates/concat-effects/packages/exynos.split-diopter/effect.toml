@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.split-diopter"
+name = "Split Diopter"
+kind = "transition"
+category = "Dissolve"
+order = -934
+description = "A cinema split-diopter lens seam slides across the frame with one side razor sharp and the other in dreamy optical defocus, swapping focus onto the incoming image as the refracting glass edge sweeps past"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "dissolve"

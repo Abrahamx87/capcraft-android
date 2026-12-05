@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.swirl"
+name = "Swirl Pro"
+kind = "transition"
+category = "Spin"
+order = -977
+description = "The image twists into a round swirl around the center that peaks mid-way, where the outgoing image dissolves into the incoming one, then untwists"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "radial"

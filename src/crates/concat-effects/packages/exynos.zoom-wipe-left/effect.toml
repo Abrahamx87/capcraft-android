@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.zoom-wipe-left"
+name = "Zoom Wipe Left"
+kind = "transition"
+category = "Zoom"
+order = -965
+description = "Zooms into the outgoing image, then the incoming one wipes in from right to left"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "zoomin"

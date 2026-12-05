@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.tangent-motion-blur"
+name = "Tangent Motion Blur"
+kind = "transition"
+category = "Slide"
+order = -987
+description = "The outgoing image is flung away along a curve with motion blur"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "slideleft"

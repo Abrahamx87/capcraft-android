@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.whip-tilt"
+name = "Whip Tilt"
+kind = "transition"
+category = "Slide"
+order = -997
+description = "The camera tilts fast from the outgoing image to the incoming one, set edge to edge at an angle above it, streaking both in perspective with a vertical motion blur"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "slideleft"

@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.simple-zoom"
+name = "Simple Zoom"
+kind = "transition"
+category = "Zoom"
+order = -985
+description = "Zooms into the outgoing image, then fades to the incoming one"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "zoomin"

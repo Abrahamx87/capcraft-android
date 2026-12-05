@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.window-blinds"
+name = "Window Blinds"
+kind = "transition"
+category = "Slide"
+order = -967
+description = "A crossfade through horizontal window blinds"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "slideleft"

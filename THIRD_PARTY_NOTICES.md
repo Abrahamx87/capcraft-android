@@ -262,3 +262,14 @@ https://unsplash.com/photos/2v921tlqdXE), used under the Unsplash License. The s
 and is embedded in the app; each card is the effect's own shader run over
 it on the GPU when the app first needs the card (`concat-host`'s
 `cards.rs`).
+
+## GL Transitions
+
+The `exynos.*` transitions under `src/crates/concat-effects/packages/` are
+ported from GLSL to WGSL from the open collection of GL Transitions
+(https://gl-transitions.com, https://github.com/gl-transitions/gl-transitions).
+Every shader in that collection is released under the MIT licence (a few under
+a BSD licence) by its author, whose name and licence are kept in the header
+comment of each ported `effect.wgsl`. The MIT licence permits use, copying,
+modification and distribution provided the copyright and permission notices
+are kept, which the headers do.

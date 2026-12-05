@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.bloom-dissolve"
+name = "Bloom Dissolve"
+kind = "transition"
+category = "Light"
+order = -979
+description = "The highlights of the outgoing image blow out into a soft, wide glow that floods the frame; under it the incoming image takes over, then the glow subsides back into its highlights while the image stays sharp"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"
