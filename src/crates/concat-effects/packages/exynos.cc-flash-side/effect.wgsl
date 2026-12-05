@@ -102,72 +102,75 @@ fn gl_transition(uv: vec2<f32>) -> vec4<f32> {
     u_6 = (_e34 + ((vec2<f32>(0.12f, 0f) * _e38) * _e47));
     loop {
         let _e57 = i;
-        if !((_e57 < 14i)) {
+        if !((_e57 < 10i)) {
             break;
         }
         {
             let _e64 = i;
-            k = (f32(_e64) / 13f);
-            let _e69 = u_6;
-            q_2 = _e69;
-            let _e71 = q_2;
-            let _e82 = e_2;
-            let _e84 = k;
-            q_2 = (_e71 + ((vec2<f32>(0.1f, 0f) * _e82) * (_e84 - 0.5f)));
-            let _e89 = q_2;
+            let _e66 = uv_1;
+            let _e69 = p_2;
+            let _e72 = x_hs2_(((_e66 * 733f) + vec2(_e69)));
+            k = ((f32(_e64) + _e72) / 10f);
+            let _e77 = u_6;
+            q_2 = _e77;
+            let _e79 = q_2;
             let _e90 = e_2;
-            let _e91 = x_tapf(_e89, _e90);
-            s = _e91;
+            let _e92 = k;
+            q_2 = (_e79 + ((vec2<f32>(0.1f, 0f) * _e90) * (_e92 - 0.5f)));
+            let _e97 = q_2;
+            let _e98 = e_2;
+            let _e99 = x_tapf(_e97, _e98);
+            s = _e99;
             w = 1f;
-            let _e95 = acc;
-            let _e96 = s;
-            let _e97 = w;
-            acc = (_e95 + (_e96 * _e97));
-            let _e100 = ws;
-            let _e101 = w;
-            ws = (_e100 + _e101);
+            let _e103 = acc;
+            let _e104 = s;
+            let _e105 = w;
+            acc = (_e103 + (_e104 * _e105));
+            let _e108 = ws;
+            let _e109 = w;
+            ws = (_e108 + _e109);
         }
         continuing {
             let _e61 = i;
             i = (_e61 + 1i);
         }
     }
-    let _e103 = acc;
-    let _e104 = ws;
-    col = (_e103 / vec4(_e104));
-    let _e108 = e_2;
-    fe = pow(_e108, 3f);
-    let _e112 = col;
-    let _e114 = col;
-    let _e120 = fe;
-    let _e127 = mix(_e114.xyz, vec3<f32>(1f, 1f, 1f), vec3(clamp((_e120 * 0.8f), 0f, 1f)));
-    col.x = _e127.x;
-    col.y = _e127.y;
-    col.z = _e127.z;
+    let _e111 = acc;
+    let _e112 = ws;
+    col = (_e111 / vec4(_e112));
+    let _e116 = e_2;
+    fe = pow(_e116, 3f);
+    let _e120 = col;
+    let _e122 = col;
+    let _e128 = fe;
+    let _e135 = mix(_e122.xyz, vec3<f32>(1f, 1f, 1f), vec3(clamp((_e128 * 0.8f), 0f, 1f)));
+    col.x = _e135.x;
+    col.y = _e135.y;
+    col.z = _e135.z;
     {
-        let _e134 = uv_1;
-        let _e139 = gl_ratio;
-        d = ((_e134 - vec2<f32>(0f, 0.5f)) * vec2<f32>(_e139, 1f));
-        let _e144 = d;
-        let _e145 = d;
-        let _e151 = e_2;
-        l = (exp((-(dot(_e144, _e145)) * 3f)) * pow(_e151, 2f));
-        let _e156 = l;
-        let _e159 = uv_1;
-        let _e163 = p_2;
-        l = (_e156 * (0.8f + (0.2f * sin(((_e159.y * 9f) + (_e163 * 7f))))));
-        let _e171 = col;
-        let _e173 = col;
-        let _e179 = l;
-        let _e183 = (_e173.xyz + ((vec3<f32>(1f, 1f, 1f) * _e179) * 0.9f));
-        col.x = _e183.x;
-        col.y = _e183.y;
-        col.z = _e183.z;
+        let _e142 = uv_1;
+        let _e147 = gl_ratio;
+        d = ((_e142 - vec2<f32>(0f, 0.5f)) * vec2<f32>(_e147, 1f));
+        let _e152 = d;
+        let _e153 = d;
+        let _e159 = e_2;
+        l = (exp((-(dot(_e152, _e153)) * 3f)) * pow(_e159, 2f));
+        let _e164 = l;
+        let _e167 = uv_1;
+        let _e171 = p_2;
+        l = (_e164 * (0.8f + (0.2f * sin(((_e167.y * 9f) + (_e171 * 7f))))));
+        let _e179 = col;
+        let _e181 = col;
+        let _e187 = l;
+        let _e191 = (_e181.xyz + ((vec3<f32>(1f, 1f, 1f) * _e187) * 0.9f));
+        col.x = _e191.x;
+        col.y = _e191.y;
+        col.z = _e191.z;
     }
-    let _e190 = col;
-    let _e196 = clamp(_e190.xyz, vec3(0f), vec3(1f));
-    let _e197 = col;
-    return vec4<f32>(_e196.x, _e196.y, _e196.z, _e197.w);
+    let _e198 = col;
+    let _e204 = clamp(_e198.xyz, vec3(0f), vec3(1f));
+    let _e205 = col;
+    return vec4<f32>(_e204.x, _e204.y, _e204.z, _e205.w);
 }
 
 // The pictures and the cut, in GL Transitions' convention: y up, the cut's

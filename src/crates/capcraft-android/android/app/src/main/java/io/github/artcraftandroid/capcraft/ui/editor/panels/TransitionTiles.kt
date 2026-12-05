@@ -25,11 +25,11 @@ object TransitionTiles {
     val version = mutableIntStateOf(0)
 
     /** The side of the square pictures the shaders draw, and how many pictures a tile plays. */
-    private const val SIDE = 144
-    private const val STEPS = 16
+    private const val SIDE = 128
+    private const val STEPS = 30
 
     private val scope = CoroutineScope(SupervisorJob() + Threads.thumbnails)
-    private val cache = object : LruCache<String, List<ImageBitmap>>(40 * 1024 * 1024) {
+    private val cache = object : LruCache<String, List<ImageBitmap>>(72 * 1024 * 1024) {
         override fun sizeOf(key: String, value: List<ImageBitmap>) = value.size * SIDE * SIDE * 4
     }
     private val pending = ConcurrentHashMap.newKeySet<String>()

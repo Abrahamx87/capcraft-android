@@ -105,14 +105,14 @@ fn gl_transition(uv: vec2<f32>) -> vec4<f32> {
     {
         loop {
             let _e43 = i;
-            if !((_e43 <= 8i)) {
+            if !((_e43 <= 5i)) {
                 break;
             }
             {
                 let _e50 = i;
-                o = ((f32(_e50) / 8f) * 0.38f);
+                o = ((f32(_e50) / 5f) * 0.38f);
                 let _e58 = i;
-                wt = (1f - (f32(_e58) / 9f));
+                wt = (1f - (f32(_e58) / 6f));
                 let _e64 = uv_1;
                 let _e66 = o;
                 let _e68 = uv_1;

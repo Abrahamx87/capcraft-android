@@ -69,7 +69,8 @@ fun TransitionGlyph(
     real: List<ImageBitmap>? = null,
     waiting: Boolean = false,
 ) {
-    val t = if (playing) {
+    // read only while drawing, so a playing tile redraws each frame without being recomposed each frame
+    val clock: androidx.compose.runtime.State<Float> = if (playing) {
         rememberInfiniteTransition(label = "transition")
             .animateFloat(
                 0f,
@@ -86,13 +87,13 @@ fun TransitionGlyph(
                 ),
                 label = "t",
             )
-            .value
     } else {
-        0.4f
+        androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0.4f) }
     }
     val motion = motionOf(id)
     val sides = Sides(from, to)
     Canvas(modifier ?: Modifier.size(size)) {
+        val t = clock.value
         clipRect {
             when {
                 // the engine's own pictures of the cut, played from one side to the other

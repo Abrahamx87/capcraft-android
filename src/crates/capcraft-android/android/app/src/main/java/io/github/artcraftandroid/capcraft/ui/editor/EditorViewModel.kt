@@ -553,7 +553,31 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         if (playing) stop() else start()
     }
 
+    /** Where a preview of one cut ends, so play stops there and not at the end of the video; 0 when playing normally. */
+    private var stopAt = 0L
+
+    /**
+     * Plays the cut into the clip [cutUs] (the start of the clip the transition leads into) the way the editor
+     * shows a transition just applied: from a little before it to a little after, then it stops.
+     */
+    fun previewCut(cutUs: Long, transitionUs: Long) {
+        val end = timeline?.durationUs ?: return
+        if (end <= 0) return
+        val from = (cutUs - transitionUs - 700_000L).coerceIn(0L, end)
+        val until = minOf(end, cutUs + transitionUs + 700_000L)
+        if (until - from < 300_000L) return
+        stopAt = until
+        viewModelScope.launch {
+            // after the edit that applies the transition, which runs on the same one-at-a-time thread
+            withContext(Threads.commands) { runCatching { play(from) } }
+            playhead = from
+            clockLive = false
+            playing = true
+        }
+    }
+
     fun start() {
+        stopAt = 0L
         val end = timeline?.durationUs ?: 0L
         if (end <= 0) return
         val from = if (playhead >= end - 30_000) 0L else playhead
@@ -600,6 +624,12 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         if (!playing) return
         val t = smoothed(positionUs())
         val end = timeline?.durationUs ?: 0L
+        if (stopAt > 0L && t >= stopAt) {
+            stopAt = 0L
+            playhead = t
+            stop()
+            return
+        }
         if (t >= end && end > 0) {
             playhead = end
             stop()
@@ -618,6 +648,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
 
     /** Moves the playhead (scrubbing): playback stops, the player follows. */
     fun scrub(to: Long) {
+        stopAt = 0L
         scrubbedAt = android.os.SystemClock.uptimeMillis()
         if (playing) stop()
         val end = timeline?.durationUs ?: 0L

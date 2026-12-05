@@ -92,73 +92,76 @@ fn gl_transition(uv: vec2<f32>) -> vec4<f32> {
     u_6 = _e32;
     loop {
         let _e41 = i;
-        if !((_e41 < 14i)) {
+        if !((_e41 < 10i)) {
             break;
         }
         {
             let _e48 = i;
-            k = (f32(_e48) / 13f);
-            let _e53 = u_6;
-            q_2 = _e53;
-            let _e55 = c;
-            let _e56 = q_2;
-            let _e57 = c;
-            let _e61 = e_2;
-            let _e63 = k;
-            q_2 = (_e55 + ((_e56 - _e57) * (1f - ((0.05f * _e61) * _e63))));
-            let _e68 = q_2;
+            let _e50 = uv_1;
+            let _e53 = p_2;
+            let _e56 = x_hs2_(((_e50 * 733f) + vec2(_e53)));
+            k = ((f32(_e48) + _e56) / 10f);
+            let _e61 = u_6;
+            q_2 = _e61;
+            let _e63 = c;
+            let _e64 = q_2;
+            let _e65 = c;
             let _e69 = e_2;
-            let _e70 = x_tapf(_e68, _e69);
-            s = _e70;
+            let _e71 = k;
+            q_2 = (_e63 + ((_e64 - _e65) * (1f - ((0.05f * _e69) * _e71))));
+            let _e76 = q_2;
+            let _e77 = e_2;
+            let _e78 = x_tapf(_e76, _e77);
+            s = _e78;
             w = 1f;
-            let _e74 = acc;
-            let _e75 = s;
-            let _e76 = w;
-            acc = (_e74 + (_e75 * _e76));
-            let _e79 = ws;
-            let _e80 = w;
-            ws = (_e79 + _e80);
+            let _e82 = acc;
+            let _e83 = s;
+            let _e84 = w;
+            acc = (_e82 + (_e83 * _e84));
+            let _e87 = ws;
+            let _e88 = w;
+            ws = (_e87 + _e88);
         }
         continuing {
             let _e45 = i;
             i = (_e45 + 1i);
         }
     }
-    let _e82 = acc;
-    let _e83 = ws;
-    col = (_e82 / vec4(_e83));
+    let _e90 = acc;
+    let _e91 = ws;
+    col = (_e90 / vec4(_e91));
     {
-        let _e90 = e_2;
-        eo = (vec2<f32>(0f, 0.02f) * _e90);
-        let _e93 = c;
-        let _e94 = u_6;
-        let _e95 = c;
-        let _e101 = e_2;
-        let _e106 = eo;
-        let _e108 = x_smp(((_e93 + ((_e94 - _e95) * (1f + (0.072000004f * _e101)))) + _e106));
-        g1_ = _e108;
-        let _e110 = c;
-        let _e111 = u_6;
-        let _e112 = c;
-        let _e118 = e_2;
-        let _e123 = eo;
-        let _e125 = x_smp(((_e110 + ((_e111 - _e112) * (1f - (0.060000002f * _e118)))) - _e123));
-        g2_ = _e125;
-        let _e127 = col;
-        let _e129 = col;
-        let _e132 = g1_;
-        let _e134 = g2_;
-        let _e139 = col;
-        let _e146 = e_2;
-        let _e152 = mix(_e129.xyz, ((0.5f * (_e132.xyz + _e134.xyz)) + (0.25f * _e139.xyz)), vec3(clamp((0.84000003f * _e146), 0f, 1f)));
-        col.x = _e152.x;
-        col.y = _e152.y;
-        col.z = _e152.z;
+        let _e98 = e_2;
+        eo = (vec2<f32>(0f, 0.02f) * _e98);
+        let _e101 = c;
+        let _e102 = u_6;
+        let _e103 = c;
+        let _e109 = e_2;
+        let _e114 = eo;
+        let _e116 = x_smp(((_e101 + ((_e102 - _e103) * (1f + (0.072000004f * _e109)))) + _e114));
+        g1_ = _e116;
+        let _e118 = c;
+        let _e119 = u_6;
+        let _e120 = c;
+        let _e126 = e_2;
+        let _e131 = eo;
+        let _e133 = x_smp(((_e118 + ((_e119 - _e120) * (1f - (0.060000002f * _e126)))) - _e131));
+        g2_ = _e133;
+        let _e135 = col;
+        let _e137 = col;
+        let _e140 = g1_;
+        let _e142 = g2_;
+        let _e147 = col;
+        let _e154 = e_2;
+        let _e160 = mix(_e137.xyz, ((0.5f * (_e140.xyz + _e142.xyz)) + (0.25f * _e147.xyz)), vec3(clamp((0.84000003f * _e154), 0f, 1f)));
+        col.x = _e160.x;
+        col.y = _e160.y;
+        col.z = _e160.z;
     }
-    let _e159 = col;
-    let _e165 = clamp(_e159.xyz, vec3(0f), vec3(1f));
-    let _e166 = col;
-    return vec4<f32>(_e165.x, _e165.y, _e165.z, _e166.w);
+    let _e167 = col;
+    let _e173 = clamp(_e167.xyz, vec3(0f), vec3(1f));
+    let _e174 = col;
+    return vec4<f32>(_e173.x, _e173.y, _e173.z, _e174.w);
 }
 
 // The pictures and the cut, in GL Transitions' convention: y up, the cut's

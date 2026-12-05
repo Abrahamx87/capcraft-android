@@ -1052,6 +1052,11 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
         val batch = JSONArray()
         targets.forEach { batch.put(JSONObject().put("op", "updateClip").put("clipId", it).put("patch", JSONObject().put("transitionIn", value))) }
         vm.edit { applyBatch(batch.toString()) }
+        // the cut then plays on the picture, as CapCut does when one is chosen
+        if (id != null && !all) {
+            val into = vm.clip(clipId)
+            if (into != null) vm.previewCut(into.startUs, (d * 1_000_000L).toLong())
+        }
     }
     PanelFrame("Transitions", vm, tall = !browsing, towering = browsing, titleOnTop = true, header = {
         SearchField(query, { query = it }, "Search transitions")

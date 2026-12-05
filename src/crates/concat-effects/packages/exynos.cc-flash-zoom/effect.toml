@@ -2,7 +2,7 @@ format = 2
 
 [effect]
 id = "exynos.cc-flash-zoom"
-name = "Flash Zoom Pro"
+name = "Flash Zoom"
 kind = "transition"
 category = "Light"
 order = -1991

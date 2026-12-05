@@ -287,7 +287,7 @@ object Es {
         m["Violet Flash"] = "Destello violeta"
         m["B&W Flash"] = "Flash BYN"
         m["Double Flash"] = "Flash doble"
-        m["Flash Zoom Pro"] = "Flash con zoom Pro"
+        m["Flash Zoom"] = "Flash con zoom"
         m["Side Flash"] = "Flash lateral"
         m["Deep Flash"] = "Flash profundo"
         m["Glorious Glow"] = "Brillo glorioso"

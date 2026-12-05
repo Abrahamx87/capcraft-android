@@ -17,7 +17,9 @@ fn main() {
     let catalogue = Catalogue::builtin();
     let mut gpu = WgpuCompositor::new().expect("no adapter");
     let mut out = Vec::new();
+    let timing = std::env::var("TIMING").is_ok();
     for id in &a[7..] {
+        let started = std::time::Instant::now();
         for s in 0..steps {
             let p = f64::from(s) / f64::from(steps - 1);
             let pass = catalogue.transition_pass(id, &BTreeMap::new(), p).expect(id);
@@ -28,6 +30,9 @@ fn main() {
                     out.extend(std::iter::repeat_n(255u8, (w * h * 4) as usize));
                 }
             }
+        }
+        if timing {
+            println!("{id} {:.1} ms/frame", started.elapsed().as_secs_f64() * 1000.0 / f64::from(steps));
         }
     }
     std::fs::write(&a[5], out).unwrap();
