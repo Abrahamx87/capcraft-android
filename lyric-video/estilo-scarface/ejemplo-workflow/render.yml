@@ -1,0 +1,92 @@
+name: Render lyric video (nube, en paralelo)
+
+# Uso: pestaña Actions -> "Render lyric video" -> Run workflow.
+# Reparte el video en 20 pedazos que se renderizan a la vez, los une con la canción
+# y publica el resultado en la sección Releases del repositorio (privado).
+on:
+  workflow_dispatch:
+    inputs:
+      fps:
+        description: "Cuadros por segundo (60 o 30)"
+        default: "60"
+      segments:
+        description: "Número de pedazos en paralelo (máx. 20 en plan gratis)"
+        default: "20"
+
+permissions:
+  contents: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          fps = int("${{ github.event.inputs.fps }}"); n = int("${{ github.event.inputs.segments }}")
+          total = round(218.766667 * fps)
+          cuts = [total * k // n for k in range(n + 1)]
+          inc = [{"idx": f"{k:02d}", "a": cuts[k], "b": cuts[k + 1]} for k in range(n)]
+          print("matrix=" + json.dumps({"include": inc}))
+          PY
+
+  render:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Instalar ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+      - name: Renderizar pedazo ${{ matrix.idx }}
+        run: python render.py --fps ${{ github.event.inputs.fps }} --workers 2 --frames ${{ matrix.a }} ${{ matrix.b }} --out seg_${{ matrix.idx }}.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seg_${{ matrix.idx }}
+          path: seg_${{ matrix.idx }}.mp4
+          retention-days: 1
+          compression-level: 0
+
+  merge:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: segs
+          pattern: seg_*
+          merge-multiple: true
+      - name: Instalar ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Unir pedazos y agregar la canción
+        run: |
+          ls segs | sort | sed "s#^#file 'segs/#; s#\$#'#" > list.txt
+          FPS=${{ github.event.inputs.fps }}
+          ffmpeg -v error -y -f concat -safe 0 -i list.txt -i song.wav -map 0:v -map 1:a \
+            -c:v copy -c:a aac -b:a 320k -shortest "Estilo_Scarface_lyric_video_1080p${FPS}.mp4"
+          ls -la *.mp4
+      - name: Publicar en Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FPS=${{ github.event.inputs.fps }}
+          TAG="render-$(date +%Y%m%d-%H%M%S)"
+          gh release create "$TAG" "Estilo_Scarface_lyric_video_1080p${FPS}.mp4" \
+            --title "Estilo Scarface 1080p${FPS}" --notes "Render en la nube (${FPS} fps)."
+      - name: Borrar pedazos temporales
+        if: always()
+        uses: geekyeggo/delete-artifact@v5
+        with:
+          name: seg_*

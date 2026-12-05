@@ -21,9 +21,7 @@ def lines():
         groups[-1].append(dict(w=o['w'],s=o['s'],e=o['e']))
     out=[]
     for ws in groups:
-        # fixes
-        for w in ws:
-            if w['w']=='moet': w['w']='Moët'
+        # (aquí puedes poner correcciones específicas de tu canción)
         m=[]
         for w in ws:
             if m and m[-1]['w']=='rolls' and w['w']=='royce': m[-1]=dict(w='rolls-royce',s=m[-1]['s'],e=w['e'])
