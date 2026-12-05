@@ -847,6 +847,39 @@ impl Decoder {
             });
         }
 
+        // One line per opened clip for "Ayuda y diagnóstico": what the file
+        // says its picture is, who decodes it and how it is brought to RGB.
+        // This is what separates a camera clip with wrong colours (10-bit,
+        // HLG, an untagged wide gamut) from one that is fine, without
+        // having the phone in hand.
+        log::info!(
+            "clip diag: {} codec={codec:?} pix={format:?} {}x{} rot={rotation} \
+             primaries={:?} transfer={:?} matrix={:?} range={:?} implied={} \
+             decoder={} path={}",
+            path.file_name().map_or_else(
+                || "?".to_owned(),
+                |name| name.to_string_lossy().into_owned()
+            ),
+            coded.0,
+            coded.1,
+            color.primaries,
+            color.transfer,
+            color.matrix,
+            color.range,
+            color.implied,
+            match &accelerated {
+                Some(OnChip::Wrapped { .. }) => "mediacodec",
+                Some(_) => "hwaccel",
+                None => "software",
+            },
+            if deep_output(options, Some(&color)).is_some() {
+                "deep-gpu"
+            } else if color.is_wide() {
+                "tonemap-709"
+            } else {
+                "plain-709"
+            },
+        );
         let mut this = Self {
             path: path.to_path_buf(),
             input,
