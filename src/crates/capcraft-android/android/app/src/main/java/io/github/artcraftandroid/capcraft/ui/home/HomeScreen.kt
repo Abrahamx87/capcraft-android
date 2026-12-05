@@ -227,6 +227,10 @@ fun HomeScreen(
     var refresh by remember { mutableStateOf(0) }
     var menuFor by remember { mutableStateOf<ProjectSummary?>(null) }
     var renaming by remember { mutableStateOf<ProjectSummary?>(null) }
+    // La nube de Exynos: subir el documento de un proyecto y bajar los cambios que otro le haga
+    var cloudSetup by remember { mutableStateOf<Pair<ProjectSummary, Boolean>?>(null) } // proyecto y si al guardar sube (true) o baja (false)
+    var cloudBusy by remember { mutableStateOf<String?>(null) }
+    var cloudAsk by remember { mutableStateOf<ProjectSummary?>(null) }
     var deleting by remember { mutableStateOf<ProjectSummary?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var licences by remember { mutableStateOf(false) }
@@ -328,7 +332,7 @@ fun HomeScreen(
                     importing = null
                     refresh++
                     if (made.skipped.isEmpty() && made.missing.isEmpty()) {
-                        message = "Proyecto de CapCut listo: ${made.summary}"
+                        message = "Proyecto listo: ${made.summary}"
                         edit(made.path, emptyList(), null)
                     } else {
                         imported = made
@@ -498,10 +502,65 @@ fun HomeScreen(
                 }
             }
         }
+        fun cloudRun(p: ProjectSummary, up: Boolean, force: Boolean = false) {
+            cloudBusy = if (up) "Subiendo \"${p.name}\" a la nube…" else "Buscando cambios en la nube…"
+            scope.launch {
+                runCatching {
+                    if (up) io.github.artcraftandroid.capcraft.cloud.ExynosCloud.upload(context, p.path, p.name)
+                    else io.github.artcraftandroid.capcraft.cloud.ExynosCloud.download(context, p.path, force)
+                }.onSuccess {
+                    cloudBusy = null
+                    message = it.message
+                    if (it.changed && !up) refresh++
+                }.onFailure {
+                    cloudBusy = null
+                    message = (it as? io.github.artcraftandroid.capcraft.cloud.ExynosCloud.Refused)?.message
+                        ?: "No pude hablar con la nube: ${it.message ?: it.javaClass.simpleName}"
+                }
+            }
+        }
+        fun cloudStart(p: ProjectSummary, up: Boolean) {
+            if (io.github.artcraftandroid.capcraft.cloud.ExynosCloud.credentials(context) == null) cloudSetup = p to up
+            else if (up) cloudRun(p, true)
+            else cloudAsk = p
+        }
+        cloudSetup?.let { (p, up) ->
+            CloudSetupSheet(
+                repo = io.github.artcraftandroid.capcraft.cloud.ExynosCloud.repo(context),
+                onDismiss = { cloudSetup = null },
+            ) { repo, token ->
+                io.github.artcraftandroid.capcraft.cloud.ExynosCloud.save(context, repo, token)
+                cloudSetup = null
+                if (up) cloudRun(p, true) else cloudAsk = p
+            }
+        }
+        cloudAsk?.let { p ->
+            HomeConfirm(
+                text = "¿Bajar de la nube los cambios de \"${p.name}\"? Reemplaza el documento de este proyecto (guardo una copia de lo que tenías).",
+                confirm = "Bajar",
+                onDismiss = { cloudAsk = null },
+            ) { cloudAsk = null; cloudRun(p, false) }
+        }
+        cloudBusy?.let { step ->
+            Scrim({}, Alignment.Center) {
+                Column(
+                    Modifier.padding(horizontal = 40.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Home.Sheet).padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("Nube de Exynos", style = ink(16f, FontWeight.SemiBold))
+                    Spacer(Modifier.height(14.dp))
+                    CircularProgressIndicator(color = Palette.Accent, modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
+                    Spacer(Modifier.height(14.dp))
+                    Text(step, style = ink(14f, color = Home.Muted))
+                }
+            }
+        }
         menuFor?.let { p ->
             ProjectSheet(
                 p,
                 onDismiss = { menuFor = null },
+                onCloudUp = { menuFor = null; cloudStart(p, true) },
+                onCloudDown = { menuFor = null; cloudStart(p, false) },
                 onRename = { menuFor = null; renaming = p },
                 onDuplicate = {
                     menuFor = null
@@ -530,10 +589,10 @@ fun HomeScreen(
                     Modifier.padding(horizontal = 40.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Home.Sheet).padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("Importar proyecto de CapCut", style = ink(16f, FontWeight.SemiBold))
+                    Text("Importar proyecto", style = ink(16f, FontWeight.SemiBold))
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Copia a tu celular la carpeta del proyecto (con su video y audio), o un ZIP de esa carpeta.",
+                        "Elige un ZIP de proyecto de Exynos, o la carpeta (o el ZIP) de un proyecto de CapCut con su video y audio.",
                         style = ink(13f, color = Home.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
                     )
                     Spacer(Modifier.height(16.dp))
@@ -557,7 +616,7 @@ fun HomeScreen(
                     Modifier.padding(horizontal = 40.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Home.Sheet).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("Importando de CapCut", style = ink(16f, FontWeight.SemiBold))
+                    Text("Importando proyecto", style = ink(16f, FontWeight.SemiBold))
                     Spacer(Modifier.height(14.dp))
                     CircularProgressIndicator(color = Palette.Accent, modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
                     Spacer(Modifier.height(14.dp))
@@ -915,7 +974,7 @@ private fun ProjectsTab(
                     Text("Projects", style = ink(22f, FontWeight.Bold), modifier = Modifier.weight(1f))
                     // a CapCut project copied from a computer
                     Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable(onClick = onImport), contentAlignment = Alignment.Center) {
-                        Glyph(LucideIcons.Download, Home.Ink, size = 24.dp, description = "Importar proyecto de CapCut")
+                        Glyph(LucideIcons.Download, Home.Ink, size = 24.dp, description = "Importar proyecto")
                     }
                     Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable { onSearching(true) }, contentAlignment = Alignment.Center) {
                         Glyph(LucideIcons.Search, Home.Ink, size = 24.dp, description = "Search projects")
@@ -1471,7 +1530,7 @@ private fun TrashSheet(p: ProjectSummary, onDismiss: () -> Unit, onRestore: () -
 
 /** A project's menu: its cover and name at the top, then one row an action. */
 @Composable
-private fun ProjectSheet(p: ProjectSummary, onDismiss: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
+private fun ProjectSheet(p: ProjectSummary, onDismiss: () -> Unit, onCloudUp: () -> Unit, onCloudDown: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
     val cover = rememberCover(p)
     Scrim(onDismiss, Alignment.BottomCenter) {
         Column(
@@ -1493,6 +1552,8 @@ private fun ProjectSheet(p: ProjectSummary, onDismiss: () -> Unit, onRename: () 
             Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).height(1.dp).background(Home.Hairline))
             SheetRow(LucideIcons.Pencil, "Rename", onRename)
             SheetRow(LucideIcons.Copy, "Duplicate", onDuplicate)
+            SheetRow(LucideIcons.Upload, "Subir a la nube", onCloudUp)
+            SheetRow(LucideIcons.Download, "Bajar cambios de la nube", onCloudDown)
             SheetRow(LucideIcons.Trash2, "Delete", onDelete)
         }
     }
@@ -1552,6 +1613,58 @@ private fun RenameSheet(current: String, onDismiss: () -> Unit, onDone: (String)
                     .clickable(enabled = ok) { onDone(text.text.trim()) },
                 contentAlignment = Alignment.Center,
             ) { Text("Confirm", style = ink(15f, FontWeight.Medium, Color.White)) }
+        }
+    }
+}
+
+/** La nube de Exynos, la primera vez: el repositorio privado y el token de GitHub que puede escribir en él. */
+@Composable
+private fun CloudSetupSheet(repo: String, onDismiss: () -> Unit, onDone: (String, String) -> Unit) {
+    var repoText by remember { mutableStateOf(repo) }
+    var token by remember { mutableStateOf("") }
+    Scrim(onDismiss, Alignment.BottomCenter) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(Home.Sheet)
+                .navigationBarsPadding().imePadding().padding(horizontal = 16.dp).padding(bottom = 12.dp),
+        ) {
+            Box(Modifier.fillMaxWidth().height(50.dp), contentAlignment = Alignment.Center) {
+                Text("Nube de Exynos", style = ink(16f, FontWeight.Bold))
+                Box(Modifier.align(Alignment.CenterEnd).size(40.dp).clickable(onClick = onDismiss), contentAlignment = Alignment.CenterEnd) {
+                    Glyph(LucideIcons.X, Home.Ink, size = 22.dp, description = "Close")
+                }
+            }
+            Text(
+                "Guarda el documento del proyecto (cortes, textos, estilos) en un repositorio PRIVADO tuyo de GitHub. Los videos no se suben. Pega un token con permiso Contents: lectura y escritura sobre ese repositorio.",
+                style = ink(13f, color = Home.Muted),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("Repositorio (usuario/nombre)", style = ink(12f, color = Home.Muted))
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(6.dp)).background(Home.Field).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicTextField(value = repoText, onValueChange = { repoText = it.take(100) }, singleLine = true, textStyle = ink(15f), cursorBrush = SolidColor(Palette.Accent), modifier = Modifier.fillMaxWidth())
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("Token de GitHub", style = ink(12f, color = Home.Muted))
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(6.dp)).background(Home.Field).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicTextField(
+                    value = token,
+                    onValueChange = { token = it.trim().take(300) },
+                    singleLine = true,
+                    textStyle = ink(15f),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    cursorBrush = SolidColor(Palette.Accent),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            val ok = token.length >= 20 && repoText.contains('/')
+            Box(
+                Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(6.dp))
+                    .background(if (ok) Palette.Accent else Palette.Accent.copy(alpha = 0.4f))
+                    .clickable(enabled = ok) { onDone(repoText.trim(), token.trim()) },
+                contentAlignment = Alignment.Center,
+            ) { Text("Guardar y continuar", style = ink(15f, FontWeight.Medium, Color.White)) }
         }
     }
 }

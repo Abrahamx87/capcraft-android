@@ -16,6 +16,7 @@ import java.io.FileOutputStream
 import java.util.zip.ZipInputStream
 
 /**
+ * (También abre un ZIP de proyecto de Exynos: ver cloud/ExynosImport.kt.)
  * Brings a CapCut project from a computer into CapCraft: the person picks the project's folder
  * (the one with draft_content.json, copied to the phone), its clips are read with [CapCutDraft],
  * the files copied into a new project, and each clip placed with its cut, speed, volume and
@@ -145,7 +146,12 @@ object CapCutImport {
                 }
             } ?: throw Refused("No pude leer el ZIP.")
             if (count == 0) throw Refused("Ese ZIP está vacío.")
-            build(context, Disk(root), say)
+            // un proyecto de Exynos (concat.json en la raíz) se abre tal cual, con sus textos
+            if (io.github.artcraftandroid.capcraft.cloud.ExynosImport.isProject(root)) {
+                io.github.artcraftandroid.capcraft.cloud.ExynosImport.build(context, root, say)
+            } else {
+                build(context, Disk(root), say)
+            }
         } finally {
             runCatching { dir.deleteRecursively() }
         }
