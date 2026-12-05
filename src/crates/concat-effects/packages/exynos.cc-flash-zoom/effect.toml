@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-flash-zoom"
+name = "Flash Zoom Pro"
+kind = "transition"
+category = "Light"
+order = -1991
+description = "Fast push-in with radial blur and a white flash."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

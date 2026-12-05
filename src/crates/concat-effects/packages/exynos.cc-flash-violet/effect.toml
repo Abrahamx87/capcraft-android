@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-flash-violet"
+name = "Violet Flash"
+kind = "transition"
+category = "Light"
+order = -1994
+description = "Violet glow with anamorphic streaks."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

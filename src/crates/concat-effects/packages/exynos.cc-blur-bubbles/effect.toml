@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-blur-bubbles"
+name = "Defocused Bubbles"
+kind = "transition"
+category = "Dissolve"
+order = -1950
+description = "Big bokeh bubbles."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "dissolve"

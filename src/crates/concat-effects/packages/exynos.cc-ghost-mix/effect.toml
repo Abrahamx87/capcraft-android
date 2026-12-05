@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-ghost-mix"
+name = "Ghost Pro"
+kind = "transition"
+category = "Dissolve"
+order = -1945
+description = "Ghost-like double exposure."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "dissolve"

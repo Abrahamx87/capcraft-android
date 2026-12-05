@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-slide-up-rush"
+name = "Vertical Rush"
+kind = "transition"
+category = "Slide"
+order = -1961
+description = "Fast vertical whip."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "slideleft"

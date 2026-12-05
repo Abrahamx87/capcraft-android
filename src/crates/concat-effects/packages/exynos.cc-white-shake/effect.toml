@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-white-shake"
+name = "White Shake"
+kind = "transition"
+category = "Slide"
+order = -1957
+description = "Shake with a white flash."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "slideleft"

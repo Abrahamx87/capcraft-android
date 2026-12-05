@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-echo-flash"
+name = "Flash Echo"
+kind = "transition"
+category = "Dissolve"
+order = -1941
+description = "Echo trails that flash."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "dissolve"

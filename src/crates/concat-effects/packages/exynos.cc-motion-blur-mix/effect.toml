@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-motion-blur-mix"
+name = "Motion Blur Pro"
+kind = "transition"
+category = "Dissolve"
+order = -1946
+description = "Streaky motion blur with a push."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "dissolve"

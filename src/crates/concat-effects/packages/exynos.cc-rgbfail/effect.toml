@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-rgbfail"
+name = "RGB Fail"
+kind = "transition"
+category = "Glitch"
+order = -1929
+description = "Hard RGB channel split."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "pixelize"

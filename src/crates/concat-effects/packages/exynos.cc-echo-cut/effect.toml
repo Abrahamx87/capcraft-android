@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-echo-cut"
+name = "Echo Cut"
+kind = "transition"
+category = "Dissolve"
+order = -1942
+description = "Cut with a trailing echo."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "dissolve"

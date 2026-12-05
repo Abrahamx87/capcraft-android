@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-quick-blink"
+name = "Quick Blink"
+kind = "transition"
+category = "Glitch"
+order = -1939
+description = "Rapid black flicker."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "pixelize"

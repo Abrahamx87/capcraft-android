@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-push-in"
+name = "Push In"
+kind = "transition"
+category = "Zoom"
+order = -1966
+description = "Strong push-in, no flash."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "zoomin"

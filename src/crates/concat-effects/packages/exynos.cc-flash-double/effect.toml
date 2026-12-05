@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-flash-double"
+name = "Double Flash"
+kind = "transition"
+category = "Light"
+order = -1992
+description = "Two quick flashes around the cut."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-flash-soft"
+name = "Soft Flash"
+kind = "transition"
+category = "Light"
+order = -1998
+description = "Gentle, slow white flash over a soft blur."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

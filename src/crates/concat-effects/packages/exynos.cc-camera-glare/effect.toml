@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-camera-glare"
+name = "Camera Glare"
+kind = "transition"
+category = "Light"
+order = -1972
+description = "Camera-flash glare from a corner."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

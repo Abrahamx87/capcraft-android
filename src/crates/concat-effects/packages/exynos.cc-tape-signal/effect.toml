@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-tape-signal"
+name = "Tape Signal"
+kind = "transition"
+category = "Glitch"
+order = -1930
+description = "Worn tape with scan lines."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "pixelize"

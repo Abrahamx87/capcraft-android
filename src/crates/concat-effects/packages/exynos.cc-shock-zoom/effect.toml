@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-shock-zoom"
+name = "Shock Zoom"
+kind = "transition"
+category = "Zoom"
+order = -1971
+description = "Violent push-in with shake and colour split."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "zoomin"

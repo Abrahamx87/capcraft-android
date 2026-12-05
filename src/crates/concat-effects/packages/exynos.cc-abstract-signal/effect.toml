@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-abstract-signal"
+name = "Abstract Signal"
+kind = "transition"
+category = "Glitch"
+order = -1932
+description = "Blocky signal breakup."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "pixelize"

@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-blur-flash"
+name = "Blur Flash"
+kind = "transition"
+category = "Dissolve"
+order = -1947
+description = "Blur and flash together."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "dissolve"

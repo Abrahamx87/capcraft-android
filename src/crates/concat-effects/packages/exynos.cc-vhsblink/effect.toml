@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-vhsblink"
+name = "VHS Blink"
+kind = "transition"
+category = "Glitch"
+order = -1940
+description = "VHS tracking errors with scan lines."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "pixelize"

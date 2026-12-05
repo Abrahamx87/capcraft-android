@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-hyper-zoom"
+name = "Hyper Distortion Zoom"
+kind = "transition"
+category = "Zoom"
+order = -1970
+description = "Barrel-distorted zoom with strong radial blur."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "zoomin"

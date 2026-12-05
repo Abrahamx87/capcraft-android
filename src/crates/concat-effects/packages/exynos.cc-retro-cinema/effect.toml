@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-retro-cinema"
+name = "Retro Cinema"
+kind = "transition"
+category = "Light"
+order = -1975
+description = "Sepia film look with grain and a gate shake."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

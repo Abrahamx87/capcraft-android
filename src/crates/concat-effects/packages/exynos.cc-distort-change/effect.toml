@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-distort-change"
+name = "Distorted Cut"
+kind = "transition"
+category = "Glitch"
+order = -1933
+description = "Wobble with digital tearing."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "pixelize"

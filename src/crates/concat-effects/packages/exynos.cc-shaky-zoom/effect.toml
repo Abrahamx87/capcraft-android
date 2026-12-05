@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-shaky-zoom"
+name = "Shaky Zoom"
+kind = "transition"
+category = "Zoom"
+order = -1968
+description = "Zoom with a handheld tremor."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "zoomin"

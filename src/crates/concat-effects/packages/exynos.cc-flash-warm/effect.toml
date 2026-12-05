@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-flash-warm"
+name = "Warm Flash"
+kind = "transition"
+category = "Light"
+order = -1999
+description = "Warm orange flash with a soft light leak."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

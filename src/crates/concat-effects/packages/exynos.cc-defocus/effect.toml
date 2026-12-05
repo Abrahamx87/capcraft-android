@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-defocus"
+name = "Defocus"
+kind = "transition"
+category = "Dissolve"
+order = -1948
+description = "Deep defocus."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "dissolve"

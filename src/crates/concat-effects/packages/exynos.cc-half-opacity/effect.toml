@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-half-opacity"
+name = "Half Opacity"
+kind = "transition"
+category = "Dissolve"
+order = -1944
+description = "Translucent double exposure."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "dissolve"

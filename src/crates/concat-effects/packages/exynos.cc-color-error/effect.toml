@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-color-error"
+name = "Color Error"
+kind = "transition"
+category = "Glitch"
+order = -1935
+description = "Strong chromatic error."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "pixelize"

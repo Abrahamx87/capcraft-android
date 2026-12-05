@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-muted-glitch"
+name = "Muted Glitch"
+kind = "transition"
+category = "Glitch"
+order = -1937
+description = "Subdued digital glitch."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "pixelize"

@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-flash-deep"
+name = "Deep Flash"
+kind = "transition"
+category = "Light"
+order = -1989
+description = "Cream flash with a dark vignette."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

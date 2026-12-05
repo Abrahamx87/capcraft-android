@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-heat-wave"
+name = "Heat Wave"
+kind = "transition"
+category = "Light"
+order = -1986
+description = "Rippling heat haze with a warm tint."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-slide-right-rush"
+name = "Right Rush"
+kind = "transition"
+category = "Slide"
+order = -1960
+description = "Whip pan to the right."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "slideleft"

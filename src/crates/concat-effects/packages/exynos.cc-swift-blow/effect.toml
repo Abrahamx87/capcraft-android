@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-swift-blow"
+name = "Swift Blow"
+kind = "transition"
+category = "Slide"
+order = -1962
+description = "Quick whip pan to the left."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "slideleft"

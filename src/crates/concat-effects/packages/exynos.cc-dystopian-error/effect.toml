@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-dystopian-error"
+name = "Dystopian Error"
+kind = "transition"
+category = "Glitch"
+order = -1934
+description = "Cold green error glitch."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "pixelize"

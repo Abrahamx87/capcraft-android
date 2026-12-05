@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-serene-glow"
+name = "Serene Glow"
+kind = "transition"
+category = "Light"
+order = -1982
+description = "Slow, soft bloom."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

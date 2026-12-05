@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-focus-dissolve"
+name = "Focus Dissolve"
+kind = "transition"
+category = "Dissolve"
+order = -1949
+description = "Dissolve through a focus pull."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "dissolve"

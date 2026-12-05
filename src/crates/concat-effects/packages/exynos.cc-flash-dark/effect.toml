@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-flash-dark"
+name = "Dark Flash"
+kind = "transition"
+category = "Light"
+order = -1996
+description = "Dips through black with a desaturated blur."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

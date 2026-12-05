@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-tele-shake"
+name = "Telephoto Shake"
+kind = "transition"
+category = "Slide"
+order = -1954
+description = "Telephoto-style shake with a push."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "slideleft"

@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-vintage-glow"
+name = "Vintage Glow"
+kind = "transition"
+category = "Light"
+order = -1976
+description = "Faded warm glow with grain."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

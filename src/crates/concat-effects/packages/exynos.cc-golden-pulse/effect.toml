@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-golden-pulse"
+name = "Golden Pulse"
+kind = "transition"
+category = "Light"
+order = -1977
+description = "Golden pulse with a zoom kick."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

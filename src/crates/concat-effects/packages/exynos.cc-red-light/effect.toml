@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.cc-red-light"
+name = "Red Light"
+kind = "transition"
+category = "Light"
+order = -1979
+description = "Red-lit flash."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"
