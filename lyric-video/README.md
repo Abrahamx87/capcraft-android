@@ -1,12 +1,11 @@
 # Video lyric "Estilo Abraham CT" (versión 4)
 
 Guía para que **Kimi u otra IA** haga otro video lyric igual de espectacular que el de "I Miss You".
-Todo el código está aquí. El video terminado (v4) está en la **Release `lyric-v4`** del repo
-(los archivos de más de 100 MB no caben en el repo normal de GitHub).
+Todo el código está aquí. El video de referencia es `video/I_Miss_You_lyric_video_v4_ligero.mp4`
+(1920x1080, 30 fps, 3:05, 54 MB, con audio). La versión completa de 156 MB no cabe en el repo
+(GitHub no acepta archivos de más de 100 MB); Abraham la tiene guardada aparte.
 
-- Video v4 completo (1920x1080, 30 fps, 3:05, 156 MB) y versión ligera (54 MB):
-  https://github.com/Abrahamx87/capcraft-android/releases/tag/lyric-v4
-- Vista previa: `preview/contact_sheet_v4.jpg`
+- Vista previa rápida: `preview/contact_sheet_v4.jpg`
 
 ## Cómo se ve la v4 (lo que le encantó a Abraham)
 
@@ -97,7 +96,7 @@ El render cuadro por cuadro es pesado: cada mitad (2773 cuadros) tardó varios m
 ## Prompt listo para pegarle a Kimi
 
 > Lee `lyric-video/README.md` de la rama `lyric-video` del repo `Abrahamx87/capcraft-android`
-> y mira el video v4 en la Release `lyric-v4`. Quiero otro video lyric con el mismo estilo
+> y mira el video de referencia en `lyric-video/video/`. Quiero otro video lyric con el mismo estilo
 > ("Estilo Abraham CT") pero con otra canción y otra foto. Te paso: la canción (wav), la letra
 > correcta y la foto. Sigue el pipeline del README: separa la voz, alinea la letra palabra por palabra,
 > prepara fondo/máscara, cambia las correcciones específicas de `lyrics2.py`, ajusta `SHOTS` a mi foto
@@ -106,5 +105,5 @@ El render cuadro por cuadro es pesado: cada mitad (2773 cuadros) tardó varios m
 ## Qué NO está aquí
 
 - La canción y las fotos originales (privacidad). El audio de la canción se puede sacar del
-  video v4 con `ffmpeg -i I_Miss_You_lyric_video_v4.mp4 -vn song.wav`.
+  video con `ffmpeg -i video/I_Miss_You_lyric_video_v4_ligero.mp4 -vn song.wav` (viene en AAC, ~200 kb/s).
 - Las versiones v1 a v3 y los archivos intermedios.
