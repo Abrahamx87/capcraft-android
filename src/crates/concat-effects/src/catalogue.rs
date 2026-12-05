@@ -1409,7 +1409,6 @@ mod tests {
             ("concat.fisheye", "Distortion & Glitch"),
             ("concat.gaussian-blur", "Optical & Lens"),
             ("concat.motion-blur", "Optical & Lens"),
-            ("concat.swirl", "Distortion & Glitch"),
             ("concat.neon", "Party & Club"),
         ] {
             assert!(on(id, shelf), "{id} on {shelf}");

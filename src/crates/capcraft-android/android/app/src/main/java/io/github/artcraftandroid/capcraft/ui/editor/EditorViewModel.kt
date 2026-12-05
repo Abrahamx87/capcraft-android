@@ -277,7 +277,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
                             view = s.trim(id, false, -(now.durationUs - wanted))
                         }
                     }
-                    val looks = listOf("concat.dissolve", "concat.zoom-transition", "capcraft.fade-white", "concat.slide", "concat.blur-dissolve", "concat.push")
+                    val looks = listOf("exynos.cc-focus-dissolve", "exynos.cc-flash-zoom", "exynos.cc-flash-soft", "exynos.cc-soft-slide", "exynos.cc-bokeh-blur-pro", "exynos.cc-push-in")
                     val batch = org.json.JSONArray()
                     view.rows.first { it.kind == RowKind.MAIN }.clips.drop(1).forEachIndexed { i, c ->
                         batch.put(

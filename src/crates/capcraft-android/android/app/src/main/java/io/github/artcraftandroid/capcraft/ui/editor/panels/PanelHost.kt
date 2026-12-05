@@ -1008,7 +1008,8 @@ internal fun cutFrame(c: io.github.artcraftandroid.capcraft.core.ClipView, end: 
 @Composable
 private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
     val clip = vm.clip(clipId) ?: run { vm.panel = null; return }
-    val packages = rememberPackages("transition")
+    // only the Exynos catalogue is shown; the few old transitions the engine and its tests lean on stay out of sight
+    val packages = rememberPackages("transition").filter { it.id.startsWith("exynos.") }
     val json = remember(clip.json) { vm.clipJson(clip.id)?.optJSONObject("transitionIn") }
     val main = vm.timeline?.rows?.firstOrNull { it.kind == RowKind.MAIN }
     val at = main?.clips?.indexOfFirst { it.id == clipId } ?: -1
