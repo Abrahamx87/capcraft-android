@@ -567,13 +567,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val until = minOf(end, cutUs + transitionUs + 700_000L)
         if (until - from < 300_000L) return
         stopAt = until
-        viewModelScope.launch {
-            // after the edit that applies the transition, which runs on the same one-at-a-time thread
-            withContext(Threads.commands) { runCatching { play(from) } }
-            playhead = from
-            clockLive = false
-            playing = true
-        }
+        // after the edit that applies the transition, which runs on the same one-at-a-time thread
+        begin(from)
     }
 
     fun start() {
@@ -581,16 +576,39 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val end = timeline?.durationUs ?: 0L
         if (end <= 0) return
         val from = if (playhead >= end - 30_000) 0L else playhead
+        begin(from)
+    }
+
+    /**
+     * Each tap on play or pause is the newest word: [transport] counts them. Play shows as on the moment it is
+     * tapped, so the next tap is a pause, and the player is only told if no newer tap has come by the time its
+     * turn on the one-at-a-time engine thread arrives. Before, play showed as on only once the player had started,
+     * and every tap in that wait asked for another start (or, after a pause, switched the button back on over it).
+     */
+    private var transport = 0
+
+    /** The player has begun what the last tap asked for: only then is its clock worth following. */
+    private var engineLive = false
+
+    private fun begin(from: Long) {
+        val turn = ++transport
+        engineLive = false
+        clockLive = false
+        playhead = from
+        playing = true
         viewModelScope.launch {
-            withContext(Threads.commands) { runCatching { play(from) } }
-            playhead = from
-            clockLive = false
-            playing = true
+            withContext(Threads.commands) { if (turn == transport) runCatching { play(from) } }
+            if (turn == transport) {
+                clockLive = false
+                engineLive = true
+            }
         }
     }
 
     fun stop() {
         playing = false
+        engineLive = false
+        transport++
         viewModelScope.launch(Threads.commands) { runCatching { pause() } }
     }
 
@@ -621,7 +639,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
 
     /** Follows the player's clock while playing; stops at the end. Called once a frame. */
     fun tick() {
-        if (!playing) return
+        if (!playing || !engineLive) return
         val t = smoothed(positionUs())
         val end = timeline?.durationUs ?: 0L
         if (stopAt > 0L && t >= stopAt) {
@@ -639,6 +657,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         if (!isPlaying() && playing) {
             // the player stopped by itself (end of sound, an error)
             playing = false
+            engineLive = false
         }
     }
 
