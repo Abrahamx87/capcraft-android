@@ -66,7 +66,9 @@ object ExynosCloud {
 
     // ── HTTP ──
 
-    private class Reply(val code: Int, val body: String)
+    private class Reply(val code: Int, val bytes: ByteArray) {
+        val body: String get() = String(bytes, Charsets.UTF_8)
+    }
 
     private fun call(c: Credentials, method: String, path: String, accept: String = "application/vnd.github+json", body: String? = null): Reply {
         val url = URL("https://api.github.com/repos/${c.repo}/contents/" + path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") } +
@@ -87,7 +89,7 @@ object ExynosCloud {
             }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            return Reply(code, stream?.bufferedReader()?.use { it.readText() }.orEmpty())
+            return Reply(code, stream?.use { it.readBytes() } ?: ByteArray(0))
         } finally {
             conn.disconnect()
         }
@@ -142,6 +144,17 @@ object ExynosCloud {
             if (old.code == 200) m.put("sha", JSONObject(old.body).optString("sha"))
             call(c, "PUT", metaPath, body = m.toString())
         }
+        // las fuentes del proyecto (carpeta fonts/) viajan también, para que el texto se vea igual en la nube
+        File(project, "fonts").listFiles { f -> f.isFile }?.forEach { font ->
+            val fontPath = "proyectos/${folderName(project)}/fonts/${font.name}"
+            val there = call(c, "GET", fontPath)
+            if (there.code == 200 && JSONObject(there.body).optLong("size", -1) == font.length()) return@forEach
+            val body = JSONObject().put("message", "Exynos: fuente ${font.name}").put("branch", BRANCH)
+                .put("content", Base64.encodeToString(font.readBytes(), Base64.NO_WRAP))
+            if (there.code == 200) body.put("sha", JSONObject(there.body).optString("sha"))
+            val put2 = call(c, "PUT", fontPath, body = body.toString())
+            if (put2.code !in 200..201) explain(put2, c)
+        }
         remember(context, project, JSONObject(sent.body).getJSONObject("content").getString("sha"))
         Result("Listo: \"$name\" está en la nube (${c.repo}).")
     }
@@ -169,6 +182,21 @@ object ExynosCloud {
         if (!tmp.renameTo(file)) {
             file.writeText(text, Charsets.UTF_8)
             tmp.delete()
+        }
+        // las fuentes que el documento pide y que aún no están en el celular
+        val listing = call(c, "GET", "proyectos/${folderName(project)}/fonts")
+        if (listing.code == 200) {
+            val items = org.json.JSONArray(listing.body)
+            for (i in 0 until items.length()) {
+                val item = items.getJSONObject(i)
+                if (item.optString("type") != "file") continue
+                val local = File(project, "fonts/" + item.getString("name"))
+                if (local.isFile && local.length() == item.optLong("size", -1)) continue
+                val got = call(c, "GET", item.getString("path"), accept = "application/vnd.github.raw+json")
+                if (got.code != 200) explain(got, c)
+                local.parentFile?.mkdirs()
+                local.writeBytes(got.bytes)
+            }
         }
         remember(context, project, sha)
         Result("Listo: bajé los cambios de la nube. Ábrelo para verlos.")
