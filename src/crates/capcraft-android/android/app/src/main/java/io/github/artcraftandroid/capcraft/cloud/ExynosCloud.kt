@@ -2,7 +2,7 @@ package io.github.artcraftandroid.capcraft.cloud
 
 import android.content.Context
 import android.util.Base64
-import io.github.artcraftandroid.capcraft.engine.Threads
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -113,7 +113,7 @@ object ExynosCloud {
     // ── Subir y bajar ──
 
     /** Sube el documento del proyecto. Corre fuera del hilo principal. */
-    suspend fun upload(context: Context, project: String, name: String): Result = withContext(Threads.commands) {
+    suspend fun upload(context: Context, project: String, name: String): Result = withContext(Dispatchers.IO) {
         val c = credentials(context) ?: throw Refused("Falta configurar la nube (token de GitHub).")
         val file = manifestFile(project)
         if (!file.isFile) throw Refused("Ese proyecto no tiene documento.")
@@ -160,7 +160,7 @@ object ExynosCloud {
     }
 
     /** Baja el documento de la nube y lo pone en el proyecto (guarda una copia de lo anterior). */
-    suspend fun download(context: Context, project: String, force: Boolean = false): Result = withContext(Threads.commands) {
+    suspend fun download(context: Context, project: String, force: Boolean = false): Result = withContext(Dispatchers.IO) {
         val c = credentials(context) ?: throw Refused("Falta configurar la nube (token de GitHub).")
         val path = remotePath(project)
         val info = call(c, "GET", path)
@@ -190,7 +190,7 @@ object ExynosCloud {
             for (i in 0 until items.length()) {
                 val item = items.getJSONObject(i)
                 if (item.optString("type") != "file") continue
-                val local = File(project, "fonts/" + item.getString("name"))
+                val local = File(project, "fonts/" + File(item.getString("name")).name)
                 if (local.isFile && local.length() == item.optLong("size", -1)) continue
                 val got = call(c, "GET", item.getString("path"), accept = "application/vnd.github.raw+json")
                 if (got.code != 200) explain(got, c)

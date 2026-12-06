@@ -364,7 +364,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             result.onSuccess { v ->
                 timeline = v
                 if (select != null) selected = select(v)
-                if (selected != null && clip(selected!!) == null) selected = null
+                selected?.let { id -> if (clip(id) == null) selected = null }
                 scheduleSave()
             }.onFailure { fail(it) }
         }
@@ -382,7 +382,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             }
             result.onSuccess { (name, v) ->
                 timeline = v
-                if (selected != null && clip(selected!!) == null) selected = null
+                selected?.let { id -> if (clip(id) == null) selected = null }
                 scheduleSave()
                 if (name.isNotEmpty()) message = (if (back) "Undo: " else "Redo: ") + name
             }.onFailure { fail(it) }
@@ -601,15 +601,28 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             if (turn == transport) {
                 clockLive = false
                 engineLive = true
+            } else if (!playing) {
+                // a pause came while the start was already on its way to the player: make sure it did not win
+                runCatching { pause() }
             }
         }
     }
 
+    /**
+     * Pauses at once. The player is told straight from here and not through the queue of edits (saves, thumbnails,
+     * previews), where a pause waited its turn and the sound ran on for as long as the queue took. The playhead
+     * then lands where the sound actually stopped, so a cut made there is a cut at the last word heard.
+     */
     fun stop() {
+        val wasLive = engineLive
         playing = false
         engineLive = false
         transport++
-        viewModelScope.launch(Threads.commands) { runCatching { pause() } }
+        runCatching { pause() }
+        if (wasLive) {
+            val end = timeline?.durationUs ?: 0L
+            runCatching { playhead = positionUs().coerceIn(0L, end.coerceAtLeast(0L)) }
+        }
     }
 
     // The player's clock reaches us with a few tens of milliseconds of noise - it is read between the
@@ -649,8 +662,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             return
         }
         if (t >= end && end > 0) {
-            playhead = end
             stop()
+            playhead = end
         } else {
             playhead = t
         }
