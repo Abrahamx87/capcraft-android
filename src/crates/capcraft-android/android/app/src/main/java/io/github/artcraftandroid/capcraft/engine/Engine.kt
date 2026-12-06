@@ -12,6 +12,12 @@ object Threads {
     /** Edits run one at a time, in the order the UI issued them. */
     val commands: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
 
+    /**
+     * Play, and nothing else: its own lane, so starting the sound never waits behind the edits, saves and previews
+     * queued on [commands] (a tap on play that waited a second or two looked like a tap that did nothing).
+     */
+    val transport: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
+
     /** The preview: one picture at a time, the newest wins. */
     val preview: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
 

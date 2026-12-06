@@ -596,9 +596,19 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         clockLive = false
         playhead = from
         playing = true
+        val tapped = System.nanoTime()
         viewModelScope.launch {
-            withContext(Threads.commands) { if (turn == transport) runCatching { play(from) } }
-            if (turn == transport) {
+            var failed: Throwable? = null
+            withContext(Threads.transport) {
+                if (turn == transport) runCatching { play(from) }.onFailure { failed = it }
+            }
+            if (turn == transport && failed != null) {
+                // the player would not start: say so, and show play again, instead of a pause button over a silent timeline
+                playing = false
+                engineLive = false
+                message = failed?.userMessage ?: "Something went wrong."
+            } else if (turn == transport) {
+                io.github.artcraftandroid.capcraft.engine.Diagnostics.note("play: player started after %.0f ms".format((System.nanoTime() - tapped) / 1e6))
                 clockLive = false
                 engineLive = true
             } else if (!playing) {
@@ -685,7 +695,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         if (playing) stop()
         val end = timeline?.durationUs ?: 0L
         playhead = to.coerceIn(0L, end.coerceAtLeast(0L))
-        viewModelScope.launch(Threads.commands) { runCatching { seek(playhead) } }
+        viewModelScope.launch(Threads.transport) { runCatching { seek(playhead) } }
     }
 
     /** The export settings (the top bar's chip shows the resolution). */
