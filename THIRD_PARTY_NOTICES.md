@@ -115,6 +115,7 @@ file's licence is beside it in `src/crates/concat-text/fonts/`, as
 - **Emilys Candy**: The Emilys Candy Project Authors. OFL. See `fonts/LICENSE-EmilysCandy.txt`.
 - **Mystery Quest**: The Mystery Quest Project Authors. OFL. See `fonts/LICENSE-MysteryQuest.txt`.
 - **Zen Tokyo Zoo**: The Zen Tokyo Zoo Project Authors. OFL. See `fonts/LICENSE-ZenTokyoZoo.txt`.
+- **Spire** (OPTISpire): Copyright Castcraft Software, Inc. 1990-1991. Not OFL; added for the owner's personal use only. See `fonts/LICENSE-Spire.txt`.
 
 The Noto faces in `src/crates/concat-text/fonts/` are the fallback for the
 scripts the other faces do not draw, in the interface and in titles and

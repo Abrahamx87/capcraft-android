@@ -1,0 +1,7 @@
+Spire (OPTISpire, version 001.000) - "Copyright Copr. Castcraft Software, Inc. 1990-1991."
+
+This font is NOT under the SIL Open Font License. It was supplied by the
+app's owner for his own personal use (it is the face he uses in his lyric
+videos). Its family name was changed from "OPTISpire" to "Spire" in the name
+table only; the outlines are untouched. Do not redistribute this app with
+this file unless you hold a licence that allows it.
