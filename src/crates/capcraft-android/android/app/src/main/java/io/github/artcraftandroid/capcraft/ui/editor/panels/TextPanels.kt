@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -401,8 +402,12 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                             else -> everyone.filter { FONT_KIND[it.first] == FONT_KINDS[fontKind] }
                         }
                         faces.chunked(4).forEach { row ->
+                            key(row.first().first) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 row.forEach { (f, typeface) ->
+                                    // each tile keeps its own identity by name, so a list that grows or
+                                    // reshuffles (a font imported, a favourite kept) moves tiles instead of rebuilding them
+                                    key(f) {
                                     if (f.isEmpty()) {
                                         Column(
                                             Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF333333))
@@ -413,8 +418,7 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                                             Glyph(LucideIcons.Plus, Palette.Text, size = 16.dp)
                                             Text("Import", style = Type.Small.copy(color = Palette.Text, fontSize = 11.sp))
                                         }
-                                        return@forEach
-                                    }
+                                    } else {
                                     val selected = style.optString("fontFamily").trim('"') == f
                                     Box(
                                         Modifier
@@ -441,8 +445,11 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                                             Glyph(LucideIcons.Bookmark, Color.White, Modifier.align(Alignment.TopEnd).padding(2.dp), size = 10.dp)
                                         }
                                     }
+                                    }
+                                    }
                                 }
                                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
                             }
                         }
                     }

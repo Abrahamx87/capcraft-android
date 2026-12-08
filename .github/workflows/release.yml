@@ -210,6 +210,9 @@ jobs:
           ./gradlew assembleRelease "-Pcapcraft.abis=arm64-v8a" "-Pcapcraft.version=$VERSION" $native --no-daemon
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/dist/capcraft-android-$VERSION.apk"
+          # R8's name map, kept apart from the release: it turns the scrambled names in a crash report back into code
+          mkdir -p "$GITHUB_WORKSPACE/mapping"
+          cp app/build/outputs/mapping/release/mapping.txt "$GITHUB_WORKSPACE/mapping/mapping-$VERSION.txt" || echo "::warning::no mapping.txt"
 
       # the engine just built is kept for the releases that only change the Kotlin
       - name: Engine (collect)
@@ -271,6 +274,12 @@ jobs:
           name: release-apk
           path: dist/*
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-mapping
+          path: mapping/*
+          if-no-files-found: warn
 
       - name: Remove the release key
         if: always()
