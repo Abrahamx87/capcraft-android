@@ -82,16 +82,6 @@ internal class CaptionLook(
 
 private val CAPTION_LOOKS = listOf(
     CaptionLook("Default"),
-    CaptionLook("Outline", stroke = "#000000"),
-    CaptionLook("Yellow", color = "#ffd60a", stroke = "#000000", family = "Montserrat", weight = 900),
-    CaptionLook("Boxed", plate = "#000000"),
-    CaptionLook("Pink", plate = "#ff2d55"),
-    CaptionLook("Bold", shadow = true, family = "Anton", weight = 400),
-    CaptionLook("Clean", color = "#000000", plate = "#ffffff"),
-    CaptionLook("Soft", shadow = true, family = "Montserrat", weight = 700),
-    CaptionLook("Neon Blue", color = "#ffffff", glow = "#00b4ff", family = "Montserrat", weight = 800),
-    CaptionLook("Neon Pink", color = "#ffffff", glow = "#ff2fb9", family = "Montserrat", weight = 800),
-    CaptionLook("Fire", color = "#ffd60a", stroke = "#7a1f00", glow = "#ff6a00", family = "Anton", weight = 400),
     // Inter at 800 is the face closest to the one Instagram's lyrics are set in; the Font control changes it
     CaptionLook("Instagram", family = "Inter", weight = 800, lyrics = true),
 )
@@ -564,9 +554,11 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { vm.panel = null },
         )
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            // taller than the screen when the controls are many: the sheet stops short of the top and scrolls
+            Modifier.align(Alignment.BottomCenter).padding(top = 56.dp).fillMaxWidth()
                 .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)).background(Palette.DockSelected)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 14.dp),
         ) {
             Box(Modifier.fillMaxWidth().height(54.dp), contentAlignment = Alignment.Center) {
