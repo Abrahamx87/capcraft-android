@@ -83,6 +83,12 @@ private fun multiTools(vm: EditorViewModel): List<Tool> {
             vm.panel = Panel.Text(null)
         },
         divider("d-multi"),
+        // every title and sticker at once: then one handle trims them all, and a drag on the picture moves them all
+        Tool("selectalltitles", "Select all titles", LucideIcons.SquareCheckBig) {
+            val titles = vm.timeline?.rows.orEmpty().filter { it.kind == io.github.artcraftandroid.capcraft.core.RowKind.TEXT }
+                .flatMap { row -> row.clips.map { it.id } }.toSet()
+            if (titles.isNotEmpty()) vm.chosen = titles
+        },
         Tool("delete", "Delete", LucideIcons.Trash2, enabled = chosen.isNotEmpty()) {
             vm.edit { delete(chosen.toList()) }
             vm.chosen = null

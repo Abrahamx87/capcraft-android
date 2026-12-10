@@ -147,6 +147,41 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
                     val selected = vm.selected
                     val w = size.width.toFloat()
                     val h = size.height.toFloat()
+                    // several chosen together: a drag, pinch or twist anywhere on the picture takes them all along
+                    val group = vm.chosen?.takeIf { it.isNotEmpty() }
+                    if (group != null) {
+                        var moved = false
+                        var total = Offset.Zero
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.changes.none { it.pressed }) break
+                            val pan = event.calculatePan()
+                            val zoom = event.calculateZoom()
+                            val turn = event.calculateRotation()
+                            total += event.changes.first().positionChange()
+                            if (!moved && (abs(total.x) > touchSlop || abs(total.y) > touchSlop || zoom != 1f || turn != 0f)) {
+                                moved = true
+                                if (vm.playing) vm.stop()
+                            }
+                            if (!moved) continue
+                            // each move goes on at once, from where the clips stand now
+                            val ids = vm.chosen?.toList().orEmpty()
+                            val step = if (pan == Offset.Zero && zoom == 1f && turn == 0f) null else Triple(pan, zoom, turn)
+                            if (step != null) {
+                                vm.edit { transformClips(ids, (step.first.x / w).toDouble(), (step.first.y / h).toDouble(), step.second.toDouble(), step.third.toDouble()) }
+                            }
+                            event.changes.forEach { it.consume() }
+                        }
+                        if (moved) {
+                            vm.endGesture()
+                        } else {
+                            // a tap: the title under the finger joins the others or leaves them
+                            boxes.firstOrNull { inside(it, down.position, w, h) }?.let { hit ->
+                                vm.chosen = if (hit.clipId in group) group - hit.clipId else group + hit.clipId
+                            }
+                        }
+                        return@awaitEachGesture
+                    }
                     // the corner buttons of a framed selection come first
                     val framedBox = boxes.firstOrNull { it.clipId == selected }
                         ?.takeIf { vm.selectedRow != io.github.artcraftandroid.capcraft.core.RowKind.MAIN }
@@ -283,6 +318,19 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
         val (upright, level) = guides
         if (upright) drawLine(Palette.Accent, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), 1.dp.toPx())
         if (level) drawLine(Palette.Accent, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 1.dp.toPx())
+        // the titles chosen together, each framed where it stands now
+        vm.chosen?.takeIf { it.isNotEmpty() }?.let { group ->
+            boxes.filter { it.clipId in group }.forEach { box ->
+                val pts = corners(box, size.width, size.height)
+                val path = Path().apply {
+                    moveTo(pts[0].x, pts[0].y)
+                    pts.drop(1).forEach { lineTo(it.x, it.y) }
+                    close()
+                }
+                drawPath(path, Color.White, style = Stroke(1.5.dp.toPx()))
+            }
+            return@Canvas
+        }
         val shown = live ?: boxes.firstOrNull { it.clipId == selected } ?: return@Canvas
         if (shown.clipId != selected) return@Canvas
         val pts = corners(shown, size.width, size.height)

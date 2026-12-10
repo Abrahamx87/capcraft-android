@@ -42,6 +42,7 @@ pub mod enhance;
 pub mod export;
 pub mod frames;
 pub mod gif;
+pub mod group;
 pub mod history;
 pub mod lanes;
 pub mod library;

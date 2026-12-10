@@ -132,6 +132,11 @@ private fun foldColour(kind: RowKind): Color = when (kind) {
  * selected clip off the main track keeps its own kind open the same way. Null when nothing folds.
  */
 private fun openKinds(vm: EditorViewModel): Set<RowKind>? {
+    // several chosen together: the lanes they sit on stay open, so their handles can be reached
+    vm.chosen?.takeIf { it.isNotEmpty() }?.let { set ->
+        val kinds = vm.timeline?.rows?.filter { row -> row.clips.any { it.id in set } }?.map { it.kind }.orEmpty().toSet()
+        if (kinds.isNotEmpty()) return kinds + (groupKinds(vm) ?: emptySet())
+    }
     // a selected clip off the main track keeps its own row open, whatever group is open; a selected
     // main clip leaves the rows as they were, the group's open or all at rest, as the reference does
     val row = vm.selectedRow?.takeIf { vm.selected != null }
@@ -374,7 +379,7 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                                 i to rows[i].clips.first { it.id == id }
                             }
                         }
-                        val handle = sel?.let { (i, c) ->
+                        val ownHandle = sel?.let { (i, c) ->
                             val r = layout0.clipRect(i, c)
                             val h = Track.HANDLE * dp
                             when {
@@ -383,6 +388,29 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                                 else -> null
                             }
                         }
+                        // several chosen together: every one of them has handles, and any of them trims them all
+                        val groupHandle = if (ownHandle == null) {
+                            vm.chosen?.takeIf { it.isNotEmpty() }?.let { set ->
+                                val h = Track.HANDLE * dp
+                                var found: Pair<String, Boolean>? = null
+                                rows.forEachIndexed { i, row ->
+                                    row.clips.forEach { c ->
+                                        if (found == null && c.id in set) {
+                                            val r = layout0.clipRect(i, c)
+                                            when {
+                                                Rect(r.left - h - 6 * dp, r.top, r.left + 6 * dp, r.bottom).contains(down.position) -> found = c.id to true
+                                                Rect(r.right - 6 * dp, r.top, r.right + h + 6 * dp, r.bottom).contains(down.position) -> found = c.id to false
+                                                else -> {}
+                                            }
+                                        }
+                                    }
+                                }
+                                found
+                            }
+                        } else {
+                            null
+                        }
+                        val handle = ownHandle ?: groupHandle
                         val under = if (handle == null) layout0.hit(down.position) else null
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
@@ -398,15 +426,32 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                         // where the finger is across: an edge held against the side of the screen runs the timeline on
                         var fingerX = down.position.x
                         /** The trimmed edge drawn [trimDelta] from where it was, or on what it snaps to within [threshold]. */
+                        /** How far the edge may go: with several chosen, as far as the one with least room lets all of them. */
+                        fun rangeOf(clip: ClipView, head: Boolean): LongRange {
+                            val set = vm.chosen
+                            if (set == null || clip.id !in set) return trimRange(clip, head)
+                            var low = Long.MIN_VALUE / 4
+                            var high = Long.MAX_VALUE / 4
+                            set.forEach { other ->
+                                vm.clip(other)?.let { c ->
+                                    val r = trimRange(c, head)
+                                    low = max(low, r.first)
+                                    high = min(high, r.last)
+                                }
+                            }
+                            return if (low <= high) low..high else 0L..0L
+                        }
                         fun showTrim(threshold: Long) {
                             val (id, head) = handle!!
                             val clip = vm.clip(id)
-                            if (clip != null) trimDelta = trimDelta.coerceIn(trimRange(clip, head))
+                            val together = vm.chosen?.contains(id) == true
+                            if (clip != null) trimDelta = trimDelta.coerceIn(rangeOf(clip, head))
                             var shown = trimDelta
                             if (clip != null) {
                                 val origin = if (head) clip.startUs else clip.startUs + clip.durationUs
-                                val target = snapTarget(origin + trimDelta, snapTargets(currentRows.value, id, vm.playhead) + vm.allBeatTimes(), threshold)
-                                if (target != null) shown = (target - origin).coerceIn(trimRange(clip, head))
+                                // several at once do not catch on one another's ends
+                                val target = if (together) null else snapTarget(origin + trimDelta, snapTargets(currentRows.value, id, vm.playhead) + vm.allBeatTimes(), threshold)
+                                if (target != null) shown = (target - origin).coerceIn(rangeOf(clip, head))
                                 if (target != snapped && target != null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 snapped = target
                             }
@@ -427,7 +472,13 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                                 }
                                 outcome
                             } == null
-                            if (held) {
+                            if (held && vm.chosen != null) {
+                                // choosing several: a press held on a title adds it or takes it away, and nothing is picked up
+                                mode = 6
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val set = vm.chosen.orEmpty()
+                                vm.chosen = if (under.second.id in set) set - under.second.id else set + under.second.id
+                            } else if (held) {
                                 mode = 5
                                 if (vm.playing) vm.stop()
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -456,7 +507,7 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                                 // no further than the edge may go: at its limit the timeline stops too
                                 val (id, head) = handle!!
                                 val step = vm.clip(id)?.let { clip ->
-                                    (trimDelta + (stepPx / pxPerUs).toLong()).coerceIn(trimRange(clip, head)) - trimDelta
+                                    (trimDelta + (stepPx / pxPerUs).toLong()).coerceIn(rangeOf(clip, head)) - trimDelta
                                 } ?: 0L
                                 if (step != 0L) {
                                     val before = vm.playhead
@@ -546,12 +597,23 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                             3 -> {
                                 val shown = trim?.third ?: trimDelta
                                 trim = null
-                                if (shown != 0L) trimKeepingAnimations(vm, currentRows.value, handle!!.first, handle.second, shown)
+                                val set = vm.chosen
+                                if (shown != 0L && set != null && handle!!.first in set) {
+                                    trimTogether(vm, currentRows.value, set.toList(), handle.second, shown)
+                                } else if (shown != 0L) {
+                                    trimKeepingAnimations(vm, currentRows.value, handle!!.first, handle.second, shown)
+                                }
                             }
                             5 -> {
                                 val d = drag
                                 drag = null
-                                if (d != null) dropClip(vm, currentRows.value, d, Track.DP_PER_SECOND * dp * zoom / 1_000_000f, dp)
+                                if (d != null && abs(d.dx) < touchSlop && abs(d.dy) < touchSlop && vm.rowOf(d.clipId)?.kind == RowKind.TEXT) {
+                                    // held on a title and let go without moving it: it starts a choice of several
+                                    vm.select(null)
+                                    vm.chosen = setOf(d.clipId)
+                                } else if (d != null) {
+                                    dropClip(vm, currentRows.value, d, Track.DP_PER_SECOND * dp * zoom / 1_000_000f, dp)
+                                }
                             }
                         }
                     }
@@ -583,7 +645,7 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                     row.clips.sortedBy { it.id == vm.selected }.forEach { clip ->
                         var r = layout.clipRect(index, clip)
                         val t = trim
-                        if (t != null && t.first == clip.id) {
+                        if (t != null && (t.first == clip.id || (vm.chosen?.let { t.first in it && clip.id in it } == true))) {
                             val dx = t.third * pxPerUs
                             r = if (t.second) r.copy(left = min(r.left + dx, r.right - 4 * dp)) else r.copy(right = max(r.right + dx, r.left + 4 * dp))
                         }
@@ -713,6 +775,38 @@ private fun trimRange(clip: ClipView, head: Boolean): LongRange {
  * on its new length in the same step, so its In rides the head and its Out the tail wherever they are dragged,
  * instead of staying where they were; one undo takes the trim and the animations back together.
  */
+/**
+ * Trims the same edge of every clip in [ids] by [deltaUs], each with its animations laid again on its new length,
+ * all in one undo step: what dragging a handle of several chosen titles does.
+ */
+private fun trimTogether(vm: EditorViewModel, rows: List<RowView>, ids: List<String>, head: Boolean, deltaUs: Long) {
+    val batch = JSONArray()
+    val notes = animationNotes(vm)
+    for (id in ids) {
+        val clip = vm.clip(id) ?: continue
+        val row = rows.firstOrNull { r -> r.clips.any { it.id == id } } ?: continue
+        // how far the neighbours on its lane let the edge go, as the engine will stop it
+        val others = row.clips.filter { it.id != id }
+        val end = clip.startUs + clip.durationUs
+        val before = others.filter { it.startUs + it.durationUs <= clip.startUs + 1_000 }.maxOfOrNull { it.startUs + it.durationUs } ?: 0L
+        val after = others.filter { it.startUs >= end - 1_000 }.minOfOrNull { it.startUs }
+        val delta = if (head) deltaUs.coerceAtLeast(before - clip.startUs) else after?.let { deltaUs.coerceAtMost(it - end) } ?: deltaUs
+        if (delta == 0L) continue
+        batch.put(
+            JSONObject().put("op", "trimClip").put("clipId", id).put("edge", if (head) "start" else "end")
+                .put("delta", delta / 1e6).put("ripple", false),
+        )
+        val note = notes.optJSONObject(id)
+        if (note != null && note.length() > 0) {
+            val newUs = if (head) clip.durationUs - delta else clip.durationUs + delta
+            val room = (newUs / 1e6).toFloat().coerceAtLeast(0.1f)
+            fun part(name: String) = note.optJSONObject(name)?.let { Chosen(it.optString("name"), it.optDouble("seconds", 0.5).toFloat()) }
+            animationOps(vm, id, room, part("in"), part("out"), part("combo"), part("loop"), notes, batch)
+        }
+    }
+    if (batch.length() > 0) vm.edit { applyBatch(batch.toString()) }
+}
+
 private fun trimKeepingAnimations(vm: EditorViewModel, rows: List<RowView>, id: String, head: Boolean, deltaUs: Long) {
     val clip = vm.clip(id)
     val row = rows.firstOrNull { r -> r.clips.any { it.id == id } }
@@ -1021,9 +1115,14 @@ private fun DrawScope.drawClip(
         drawRoundRect(Color(0x99000000), Offset(inner.left + 3 * dp, inner.bottom - chip.size.height - 4 * dp), Size(chip.size.width + 6f * dp, chip.size.height + 2f * dp), CornerRadius(3 * dp))
         drawText(chip, topLeft = Offset(inner.left + 6 * dp, inner.bottom - chip.size.height - 3 * dp))
     }
-    // one of several chosen together: outlined, with no handles to trim it by
+    // one of several chosen together: outlined, with handles that trim all of them at once
     if (vm.chosen?.contains(clip.id) == true) {
+        val h = Track.HANDLE * dp
         drawRoundRect(Color.White, Offset(r.left, r.top), r.size, CornerRadius(radius), style = Stroke(1.5f * dp))
+        drawRoundRect(Color.White, Offset(r.left - h, r.top), Size(h, r.height), CornerRadius(radius))
+        drawRoundRect(Color.White, Offset(r.right, r.top), Size(h, r.height), CornerRadius(radius))
+        drawLine(Color.Black, Offset(r.left - h / 2, r.top + r.height * 0.32f), Offset(r.left - h / 2, r.bottom - r.height * 0.32f), 2 * dp)
+        drawLine(Color.Black, Offset(r.right + h / 2, r.top + r.height * 0.32f), Offset(r.right + h / 2, r.bottom - r.height * 0.32f), 2 * dp)
     }
     if (selected) {
         val h = Track.HANDLE * dp

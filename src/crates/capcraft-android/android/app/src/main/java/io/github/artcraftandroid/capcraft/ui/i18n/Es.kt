@@ -515,6 +515,7 @@ object Es {
         m["Depth"] = "Profundidad"
         m["Describe what you want to do"] = "Describe lo que quieres hacer"
         m["Deselect all"] = "Deseleccionar todo"
+        m["Select all titles"] = "Seleccionar todos los textos"
         m["Desert"] = "Desierto"
         m["Device"] = "Dispositivo"
         m["Diamond"] = "Diamante"
