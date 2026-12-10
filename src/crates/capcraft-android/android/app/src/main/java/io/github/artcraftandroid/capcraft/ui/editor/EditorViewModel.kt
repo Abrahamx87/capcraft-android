@@ -186,6 +186,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             var crashed = false
             val opened = withContext(Threads.commands) {
                 Safety.recoverIfBroken(path)
+                Safety.repairMediaPaths(path)
                 crashed = Safety.markOpen(path)
                 runCatching { MobileSession.open(path) }
             }

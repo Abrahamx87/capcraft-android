@@ -113,6 +113,53 @@ object Safety {
     }.getOrDefault(false)
 
     /**
+     * A project's document names its files by path. A copy made by an older build kept naming the
+     * folder it was copied from, so deleting or moving that one left the copy with nothing to open
+     * (no picture, no waveform, no captions) though its own media folder holds every file. Each
+     * path to another project's folder that no longer leads to a file, while the same file is in
+     * this project's folder, is pointed at this one. The document as it was is kept beside it.
+     * Returns how many paths it changed.
+     */
+    fun repairMediaPaths(projectPath: String): Int = runCatching {
+        val manifest = File(projectPath, MANIFEST)
+        if (!manifest.isFile) return@runCatching 0
+        val doc = JSONObject(manifest.readText())
+        val here = File(projectPath).absolutePath.trimEnd('/')
+        val marker = Regex("^(.*/projects)/[^/]+(/.*)$")
+        var changed = 0
+        fun fixed(text: String): String? {
+            if (!text.startsWith("/") || text.startsWith("$here/")) return null
+            val parts = marker.matchEntire(text) ?: return null
+            if (File(text).exists()) return null
+            val candidate = here + parts.groupValues[2]
+            return if (File(candidate).exists()) candidate else null
+        }
+        fun walk(node: Any?) {
+            when (node) {
+                is JSONObject -> {
+                    val keys = node.keys().asSequence().toList()
+                    for (key in keys) {
+                        val value = node.opt(key)
+                        if (value is String) fixed(value)?.let { node.put(key, it); changed++ } else walk(value)
+                    }
+                }
+                is JSONArray -> for (i in 0 until node.length()) {
+                    val value = node.opt(i)
+                    if (value is String) fixed(value)?.let { node.put(i, it); changed++ } else walk(value)
+                }
+            }
+        }
+        walk(doc)
+        if (changed > 0) {
+            runCatching { manifest.copyTo(File(projectPath, "concat.before-repair.json"), overwrite = true) }
+            val partial = File(projectPath, "$MANIFEST.part")
+            partial.writeText(doc.toString())
+            if (!partial.renameTo(manifest)) partial.delete()
+        }
+        changed
+    }.getOrDefault(0)
+
+    /**
      * The names of files the timelines use that are no longer on the phone (moved, deleted, or on a
      * card that was taken out). Files in the bin that no clip uses do not count.
      */
