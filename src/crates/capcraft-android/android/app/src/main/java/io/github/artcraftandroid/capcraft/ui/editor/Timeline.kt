@@ -56,6 +56,11 @@ import io.github.artcraftandroid.capcraft.engine.clock
 import io.github.artcraftandroid.capcraft.engine.seconds1
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
+import io.github.artcraftandroid.capcraft.ui.editor.panels.Chosen
+import io.github.artcraftandroid.capcraft.ui.editor.panels.animationNotes
+import io.github.artcraftandroid.capcraft.ui.editor.panels.animationOps
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -541,7 +546,7 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                             3 -> {
                                 val shown = trim?.third ?: trimDelta
                                 trim = null
-                                if (shown != 0L) vm.edit { trim(handle!!.first, handle.second, shown) }
+                                if (shown != 0L) trimKeepingAnimations(vm, currentRows.value, handle!!.first, handle.second, shown)
                             }
                             5 -> {
                                 val d = drag
@@ -701,6 +706,38 @@ private fun trimRange(clip: ClipView, head: Boolean): LongRange {
         }
         (least - clip.durationUs).coerceAtMost(latest)..latest
     }
+}
+
+/**
+ * Trims an edge by [deltaUs] (positive to the right). A clip with animations chosen for it gets them laid again
+ * on its new length in the same step, so its In rides the head and its Out the tail wherever they are dragged,
+ * instead of staying where they were; one undo takes the trim and the animations back together.
+ */
+private fun trimKeepingAnimations(vm: EditorViewModel, rows: List<RowView>, id: String, head: Boolean, deltaUs: Long) {
+    val clip = vm.clip(id)
+    val row = rows.firstOrNull { r -> r.clips.any { it.id == id } }
+    val note = animationNotes(vm).optJSONObject(id)
+    // the main track closes up behind a trim, and a clip with nothing chosen has nothing to move
+    if (clip == null || row == null || row.kind == RowKind.MAIN || note == null || note.length() == 0) {
+        vm.edit { trim(id, head, deltaUs) }
+        return
+    }
+    // how far the neighbours on its lane let the edge go, as the engine will stop it
+    val others = row.clips.filter { it.id != id }
+    val end = clip.startUs + clip.durationUs
+    val before = others.filter { it.startUs + it.durationUs <= clip.startUs + 1_000 }.maxOfOrNull { it.startUs + it.durationUs } ?: 0L
+    val after = others.filter { it.startUs >= end - 1_000 }.minOfOrNull { it.startUs }
+    val delta = if (head) deltaUs.coerceAtLeast(before - clip.startUs) else after?.let { deltaUs.coerceAtMost(it - end) } ?: deltaUs
+    val newUs = if (head) clip.durationUs - delta else clip.durationUs + delta
+    val room = (newUs / 1e6).toFloat().coerceAtLeast(0.1f)
+    fun part(name: String) = note.optJSONObject(name)?.let { Chosen(it.optString("name"), it.optDouble("seconds", 0.5).toFloat()) }
+    val batch = JSONArray()
+    batch.put(
+        JSONObject().put("op", "trimClip").put("clipId", id).put("edge", if (head) "start" else "end")
+            .put("delta", delta / 1e6).put("ripple", false),
+    )
+    animationOps(vm, id, room, part("in"), part("out"), part("combo"), part("loop"), animationNotes(vm), batch)
+    vm.edit { applyBatch(batch.toString()) }
 }
 
 /** Times a moving edge snaps to: the playhead and every other clip's ends. */
