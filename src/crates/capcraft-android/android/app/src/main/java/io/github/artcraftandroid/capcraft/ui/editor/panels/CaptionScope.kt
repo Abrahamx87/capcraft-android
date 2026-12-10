@@ -16,13 +16,18 @@ internal fun ownCaptions(vm: EditorViewModel): Set<String> =
 /**
  * The clips a style change made on [target] reaches. A caption with Apply to all captions on
  * reaches every caption except those styled alone, which keep what they were given; with it off,
- * or for a clip that is no caption, only [target].
+ * or for a clip that is no caption, only [target]. With [placement] (a move, a scale or a turn) the
+ * words that Auto captions made one clip each are left out, and a word reaches only itself.
  */
-internal fun captionReach(vm: EditorViewModel, target: String): List<String> {
+internal fun captionReach(vm: EditorViewModel, target: String, placement: Boolean = false): List<String> {
     if (target !in vm.captions || !vm.captionsToAll) return listOf(target)
     val own = ownCaptions(vm)
     // a caption styled alone is edited alone, until Apply to all is on and it is given the common look again
     if (target in own) return listOf(target)
+    val words = wordClipIds(vm)
+    // where a title stands and how large it is stays its own: the words of a lyric each have a place of
+    // their own, so a word moved or scaled moves alone, and a sentence moved leaves the words where they are
+    if (placement) return if (target in words) listOf(target) else captionIds(vm).filter { (it !in own && it !in words) || it == target }
     return captionIds(vm).filter { it !in own || it == target }
 }
 

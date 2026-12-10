@@ -30,6 +30,7 @@ import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.editor.panels.captionReach
 import io.github.artcraftandroid.capcraft.ui.editor.panels.ownMark
+import io.github.artcraftandroid.capcraft.ui.editor.panels.wordClipIds
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -125,7 +126,7 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
                     .put("scale", next.scale).put("rotation", normalise(next.rotation)),
             )
         }
-        val others = captionReach(vm, next.clipId).filter { it != next.clipId }
+        val others = captionReach(vm, next.clipId, placement = true).filter { it != next.clipId }
         for (other in others) {
             ops.put(
                 JSONObject().put("op", "setClipTransform").put("clipId", other)
@@ -133,7 +134,8 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
                     .put("scale", next.scale).put("rotation", normalise(next.rotation)),
             )
         }
-        ownMark(vm, next.clipId)?.let(ops::put)
+        // a word that is moved is no restyled caption: it keeps taking the looks that go on all the captions
+        if (next.clipId !in wordClipIds(vm)) ownMark(vm, next.clipId)?.let(ops::put)
         vm.command(if (ops.length() == 1) ops.getJSONObject(0) else JSONObject().put("op", "batch").put("commands", ops), gesture = "preview-transform")
     }
 

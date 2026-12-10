@@ -222,12 +222,25 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                 // each keeps its own words; one step for them all. With Apply to all off the
                 // caption alone changes and is noted as styled alone, unless only its words changed.
                 val batch = org.json.JSONArray()
+                val words = wordClipIds(vm)
                 captionReach(vm, target).forEach { other ->
                     val look = if (other == target) {
                         next
                     } else {
                         val theirs = vm.clipJson(other)?.optJSONObject("text") ?: return@forEach
-                        JSONObject(next.toString()).put("content", theirs.optString("content"))
+                        if (other in words || target in words) {
+                            // a word has its own size and place in its sentence: only what was changed goes on the others
+                            val merged = JSONObject(theirs.toString())
+                            next.keys().forEach { key ->
+                                if (key != "content" && key != "runs" && key != "fontSize" && key != "maxWidth" && key != "align" && before.opt(key)?.toString() != next.opt(key)?.toString()) {
+                                    merged.put(key, next.get(key))
+                                }
+                            }
+                            // a size changed on one word is that word's alone; the others keep theirs
+                            merged
+                        } else {
+                            JSONObject(next.toString()).put("content", theirs.optString("content"))
+                        }
                     }
                     batch.put(JSONObject().put("op", "updateClip").put("clipId", other).put("patch", JSONObject().put("text", look)))
                 }

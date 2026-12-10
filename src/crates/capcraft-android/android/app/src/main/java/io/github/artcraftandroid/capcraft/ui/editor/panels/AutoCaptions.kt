@@ -179,8 +179,9 @@ internal fun styleCaptions(vm: EditorViewModel, look: CaptionLook?, extras: Capt
             look.family?.let { text.put("fontFamily", it) }
             text.put("fontWeight", look.weight)
             chain = chainWith(chain, mapOf(GLOW to glowParams(look.glow, 70)))
-            if (look.lyrics && id in words) {
-                // a clip to a word is already where it belongs in its sentence
+            if (id in words) {
+                // a clip to a word is already where it belongs in its sentence: only its letters follow the look
+                text.put("textCase", if (look.lyrics) "upper" else "original")
             } else if (look.lyrics) {
                 val (layout, dressed) = dressLyric(text, chain, clip.durationUs / 1e6, heightOverWidth)
                 chain = dressed

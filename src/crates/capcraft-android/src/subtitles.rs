@@ -41,20 +41,39 @@ impl MobileSession {
                     .map(|lane| srt::title_cues(timeline, Some(&lane)))
                     .unwrap_or_default());
             }
-            let mut cues: Vec<srt::Cue> = timeline
+            // the clips Auto captions made one to a word stay until their sentence ends,
+            // so each word's cue is cut where the next one begins
+            let words: Vec<String> = match timeline.extra.get(crate::speech::WORD_CLIPS) {
+                Some(serde_json::Value::Array(list)) => list
+                    .iter()
+                    .filter_map(|id| id.as_str().map(str::to_owned))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let mut cues: Vec<(srt::Cue, bool)> = timeline
                 .clips
                 .iter()
                 .filter(|clip| clip.kind == ClipKind::Text && ids.contains(&clip.id))
                 .filter_map(|clip| {
-                    Some(srt::Cue {
-                        start: clip.start,
-                        end: clip.start + clip.duration,
-                        text: clip.text.as_ref()?.content.clone(),
-                    })
+                    Some((
+                        srt::Cue {
+                            start: clip.start,
+                            end: clip.start + clip.duration,
+                            text: clip.text.as_ref()?.content.clone(),
+                        },
+                        words.contains(&clip.id),
+                    ))
                 })
                 .collect();
-            cues.sort_by(|a, b| a.start.total_cmp(&b.start));
-            Ok(cues)
+            cues.sort_by(|a, b| a.0.start.total_cmp(&b.0.start));
+            for i in 0..cues.len().saturating_sub(1) {
+                let next = cues[i + 1].0.start;
+                let (cue, word) = &mut cues[i];
+                if *word && next < cue.end && next > cue.start {
+                    cue.end = next;
+                }
+            }
+            Ok(cues.into_iter().map(|(cue, _)| cue).collect())
         })?;
         if cues.is_empty() {
             return Err(MobileError::Failed(
