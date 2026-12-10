@@ -248,6 +248,23 @@ impl Titles {
         self.clips_with(project, width, height, true, &|_| true)
     }
 
+    /// Where each word of `style`'s title sits on its canvas, as `(x, y, width,
+    /// height)` boxes in reading order, and the canvas's size: what splitting a
+    /// caption into a clip per word places each one from. None when the title
+    /// does not paint.
+    pub fn word_boxes(
+        &self,
+        project: &Project,
+        style: &TextStyle,
+        width: u32,
+        height: u32,
+    ) -> Option<((u32, u32), Vec<(i32, i32, u32, u32)>)> {
+        let (_, art) = self
+            .painted(project, Painting::Title(style), width, height)
+            .ok()?;
+        Some((art.canvas, art.rects.as_ref().clone()))
+    }
+
     fn clips_with(
         &self,
         project: &Project,

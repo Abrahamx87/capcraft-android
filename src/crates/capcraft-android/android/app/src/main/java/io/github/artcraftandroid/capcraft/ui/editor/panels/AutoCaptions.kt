@@ -96,6 +96,12 @@ private val CAPTION_LOOKS = listOf(
     CaptionLook("Instagram", family = "Inter", weight = 800, lyrics = true),
 )
 
+/** The clips that hold one word each, made by More control of the words. */
+internal fun wordClipIds(vm: EditorViewModel): Set<String> =
+    runCatching { vm.session?.extra("capcraftWordCaptions")?.takeIf { it.isNotBlank() }?.let(::JSONArray) }.getOrNull()
+        ?.let { ids -> (0 until ids.length()).map { ids.optString(it) }.toSet() }
+        .orEmpty()
+
 /** The timeline's captions, as Auto captions and the caption files keep their ids. */
 internal fun captionIds(vm: EditorViewModel): List<String> =
     runCatching { vm.session?.extra("capcraftCaptions")?.takeIf { it.isNotBlank() }?.let(::JSONArray) }.getOrNull()
@@ -162,6 +168,7 @@ internal fun styleCaptions(vm: EditorViewModel, look: CaptionLook?, extras: Capt
     if (ids.isEmpty()) return false
     val batch = JSONArray()
     val notes = animationNotes(vm)
+    val words = wordClipIds(vm)
     val heightOverWidth = vm.timeline?.let { it.height.toDouble() / it.width.toDouble().coerceAtLeast(1.0) } ?: (16.0 / 9.0)
     for (id in ids) {
         val placed = JSONArray()
@@ -182,7 +189,9 @@ internal fun styleCaptions(vm: EditorViewModel, look: CaptionLook?, extras: Capt
             look.family?.let { text.put("fontFamily", it) }
             text.put("fontWeight", look.weight)
             chain = chainWith(chain, mapOf(GLOW to glowParams(look.glow, 70)))
-            if (look.lyrics) {
+            if (look.lyrics && id in words) {
+                // a clip to a word is already where it belongs in its sentence
+            } else if (look.lyrics) {
                 val (layout, dressed) = dressLyric(text, chain, clip.durationUs / 1e6, heightOverWidth)
                 chain = dressed
                 placed.put(JSONObject().put("op", "setClipTransform").put("clipId", id).put("offsetX", layout.offsetX).put("offsetY", layout.offsetY).put("scale", 1.0).put("rotation", 0.0))
@@ -397,6 +406,8 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
     // It is kept from one time to the next.
     val captionPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("captions", android.content.Context.MODE_PRIVATE)
     var voiceOnly by remember { mutableStateOf(captionPrefs.getBoolean("voice_only", false)) }
+    // each word its own clip, with its own coming in and place; or a clip to each sentence. Kept from one time to the next.
+    var wordControl by remember { mutableStateOf(captionPrefs.getBoolean("word_control", false)) }
     var look by remember { mutableIntStateOf(0) }
     // a glow, opacity, font and animation for the captions about to be made
     val extras = remember { CaptionExtras() }
@@ -450,6 +461,16 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                     runCatching { setCaptionLanguage("es") }
                     vm.applyView(result)
                     dress()
+                    // more control of the words: a clip to each, each coming in on its own
+                    if (wordControl && (lyrics || voiceOnly)) {
+                        val split = withContext(Threads.commands) { runCatching { vm.session?.splitCaptionsIntoWords() }.getOrNull() }
+                        if (split != null) {
+                            vm.applyView(split)
+                            val wordIn = CaptionExtras()
+                            wordIn.anim = extras.anim ?: "Fade in"
+                            styleCaptions(vm, null, wordIn, setOf("anim"))
+                        }
+                    }
                     // only this sheet is closed: another panel opened meanwhile stays
                     if (vm.panel == panelAtStart) vm.panel = null
                     vm.message = "Captions added"
@@ -575,6 +596,27 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                             )
                         }
                     }
+                }
+            }
+            if (lyrics || voiceOnly) {
+                Spacer(Modifier.height(12.dp))
+                Card {
+                    Text("Control of the words", style = Type.Small.copy(color = Palette.TextSecondary), modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 2.dp))
+                    listOf(
+                        false to ("Less control" to "A clip for each sentence that is sung"),
+                        true to ("More control" to "A clip for each word: its own coming in, time and place"),
+                    ).forEach { (more, text) ->
+                        Column(
+                            Modifier.fillMaxWidth().clickable {
+                                wordControl = more
+                                captionPrefs.edit().putBoolean("word_control", more).apply()
+                            }.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+                        ) {
+                            Text(text.first, style = Type.Body.copy(color = if (more == wordControl) Palette.Accent else Palette.Text))
+                            Text(text.second, style = Type.Body.copy(fontSize = 12.sp, color = Palette.TextSecondary))
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
                 }
             }
             Spacer(Modifier.height(12.dp))

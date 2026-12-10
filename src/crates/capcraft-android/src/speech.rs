@@ -11,12 +11,12 @@ use std::sync::{Arc, OnceLock};
 
 use concat_project::Command;
 use concat_project::commands::ClipPatch;
-use concat_project::model::{AppliedFilter, ClipKind, TextStyle};
+use concat_project::model::{AppliedFilter, ClipKind, TextAlign, TextStyle};
 use concat_speech::transcribe::TranscribeRequest;
 use concat_speech::tts::SpeakRequest;
 use concat_speech::{DownloadProgress, JobStage, Speech, Transcriber};
 
-use crate::lanes::RowKind;
+use crate::lanes::{self, RowKind};
 use crate::session::MobileSession;
 use crate::{MobileError, context};
 
@@ -935,6 +935,238 @@ const WORD_REVEAL: &str = "capcraft.word-reveal";
 /// from a caption's id to its words, each `[start, end, "word"]` in seconds
 /// from the caption's own start. Only captions made from lyrics have them.
 pub const CAPTION_WORDS: &str = "capcraftCaptionWords";
+
+/// Where the timeline keeps the ids of the clips that hold one word each,
+/// made by [`MobileSession::split_captions_into_words`].
+pub const WORD_CLIPS: &str = "capcraftWordCaptions";
+
+/// The words of `content` with the character each starts at (characters, as a
+/// run counts them).
+fn word_starts(content: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    let mut start = 0;
+    for (at, character) in content.chars().enumerate() {
+        if character.is_whitespace() {
+            if !word.is_empty() {
+                out.push((start, std::mem::take(&mut word)));
+            }
+        } else {
+            if word.is_empty() {
+                start = at;
+            }
+            word.push(character);
+        }
+    }
+    if !word.is_empty() {
+        out.push((start, word));
+    }
+    out
+}
+
+/// One word of a caption as a clip of its own.
+struct WordClip {
+    style: TextStyle,
+    start: f64,
+    duration: f64,
+    offset_x: f64,
+    offset_y: f64,
+    scale: f64,
+    rotation: f64,
+    opacity: f64,
+    blend: String,
+    effects: Vec<AppliedFilter>,
+}
+
+#[uniffi::export]
+impl MobileSession {
+    /// "More control of the words": every caption made from lyrics, whose words
+    /// are timed, becomes a clip for each word, with the look of the caption,
+    /// placed where the word sits in it, there from the time it is sung to the
+    /// end of the caption. Each can then be moved, timed and animated alone.
+    /// The captions it split are gone, the new clips are the timeline's
+    /// captions, and all of it is one undo step.
+    pub fn split_captions_into_words(&self) -> Result<crate::session::TimelineView, MobileError> {
+        let context = context()?;
+        let mut state = self.lock();
+        let project = state.session.project().clone();
+        let (frame_w, frame_h) = {
+            let settings = state.session.settings();
+            (settings.width, settings.height)
+        };
+        let timeline = project.active();
+        let timed = match timeline.extra.get(CAPTION_WORDS) {
+            Some(serde_json::Value::Object(map)) => map.clone(),
+            _ => serde_json::Map::new(),
+        };
+        let mut kept: Vec<String> = Vec::new();
+        let mut split: Vec<String> = Vec::new();
+        let mut words: Vec<WordClip> = Vec::new();
+        for id in caption_ids(timeline) {
+            let Some(clip) = timeline.clips.iter().find(|clip| clip.id == id) else {
+                continue;
+            };
+            let (Some(style), Some(serde_json::Value::Array(sung))) =
+                (clip.text.as_ref(), timed.get(&id))
+            else {
+                kept.push(id);
+                continue;
+            };
+            let starts: Vec<f64> = sung
+                .iter()
+                .filter_map(|word| word.as_array()?.first()?.as_f64())
+                .collect();
+            let tokens = word_starts(&style.content);
+            let boxes = context.titles.word_boxes(&project, style, frame_w, frame_h);
+            let Some((canvas, rects)) = boxes
+                .filter(|(_, rects)| rects.len() == tokens.len() && starts.len() == tokens.len())
+            else {
+                kept.push(id);
+                continue;
+            };
+            let turn = clip.rotation.to_radians();
+            let end = clip.start + clip.duration;
+            for (index, (at, token)) in tokens.iter().enumerate() {
+                let (x, y, width, height) = rects[index];
+                let dx = f64::from(x) + f64::from(width) / 2.0 - f64::from(canvas.0) / 2.0;
+                let dy = f64::from(y) + f64::from(height) / 2.0 - f64::from(canvas.1) / 2.0;
+                let (rx, ry) = (
+                    dx * turn.cos() - dy * turn.sin(),
+                    dx * turn.sin() + dy * turn.cos(),
+                );
+                let size = style
+                    .runs
+                    .iter()
+                    .find(|run| run.start <= *at && *at < run.end)
+                    .and_then(|run| run.style.font_scale)
+                    .unwrap_or(1.0);
+                let mut word = style.clone();
+                word.content = token.clone();
+                word.runs.clear();
+                word.align = TextAlign::Center;
+                word.max_width = 0.0;
+                word.max_height = 0.0;
+                word.font_size = (style.font_size * size).clamp(0.01, 1.0);
+                let start = clip.start + starts[index].clamp(0.0, clip.duration);
+                words.push(WordClip {
+                    style: word,
+                    start,
+                    duration: (end - start).max(0.1),
+                    offset_x: clip.offset_x + clip.scale * rx / f64::from(frame_w.max(1)),
+                    offset_y: clip.offset_y + clip.scale * ry / f64::from(frame_h.max(1)),
+                    scale: clip.scale,
+                    rotation: clip.rotation,
+                    opacity: clip.opacity,
+                    blend: clip.blend.clone(),
+                    effects: clip
+                        .video_effects
+                        .iter()
+                        .filter(|effect| effect.id != WORD_REVEAL)
+                        .cloned()
+                        .collect(),
+                });
+            }
+            split.push(id);
+        }
+        if words.is_empty() {
+            return Ok(Self::changed(&mut state, None));
+        }
+        let previous: Vec<String> = match timeline.extra.get(WORD_CLIPS) {
+            Some(serde_json::Value::Array(ids)) => ids
+                .iter()
+                .filter_map(|id| id.as_str().map(str::to_owned))
+                .collect(),
+            _ => Vec::new(),
+        };
+        let mut left = timed.clone();
+        for id in &split {
+            left.remove(id);
+        }
+        let gesture = self.gesture();
+        let made = (|| {
+            Self::apply_all(
+                &mut state,
+                vec![Command::RemoveClips {
+                    clip_ids: split.clone(),
+                    ripple: false,
+                }],
+                Some(&gesture),
+            )?;
+            let mut ids: Vec<String> = Vec::new();
+            for word in &words {
+                let now = state.session.project().active().clone();
+                let lane = match lanes::free_lane(&now, RowKind::Text, word.start, word.duration) {
+                    Some(lane) => lane,
+                    None => {
+                        let index = lanes::insert_index(&now, RowKind::Text);
+                        Self::apply_all(
+                            &mut state,
+                            vec![Command::InsertTrack { index }],
+                            Some(&gesture),
+                        )?
+                        .ok_or_else(|| "the new lane has no id".to_owned())?
+                    }
+                };
+                let id = Self::apply_all(
+                    &mut state,
+                    vec![Command::AddTextClip {
+                        track_id: Some(lane),
+                        above: false,
+                        start: word.start,
+                        style: Some(word.style.clone()),
+                        duration: Some(word.duration),
+                        offset_y: None,
+                    }],
+                    Some(&gesture),
+                )?
+                .ok_or_else(|| "the word has no clip".to_owned())?;
+                ids.push(id);
+            }
+            let mut follow: Vec<Command> = Vec::new();
+            for (id, word) in ids.iter().zip(&words) {
+                follow.push(Command::SetClipTransform {
+                    clip_id: id.clone(),
+                    scale: Some(word.scale),
+                    offset_x: Some(word.offset_x),
+                    offset_y: Some(word.offset_y),
+                    rotation: Some(word.rotation),
+                    stretch_x: None,
+                    stretch_y: None,
+                });
+                follow.push(Command::UpdateClip {
+                    clip_id: id.clone(),
+                    patch: ClipPatch {
+                        opacity: Some(word.opacity),
+                        blend: Some(word.blend.clone()),
+                        video_effects: Some(word.effects.clone()),
+                        ..ClipPatch::default()
+                    },
+                });
+            }
+            let mut captions = kept.clone();
+            captions.extend(ids.iter().cloned());
+            let mut word_clips = previous.clone();
+            word_clips.extend(ids.iter().cloned());
+            follow.push(Command::SetTimelineExtra {
+                key: CAPTIONS.to_owned(),
+                value: Some(serde_json::json!(captions)),
+            });
+            follow.push(Command::SetTimelineExtra {
+                key: WORD_CLIPS.to_owned(),
+                value: Some(serde_json::json!(word_clips)),
+            });
+            follow.push(Command::SetTimelineExtra {
+                key: CAPTION_WORDS.to_owned(),
+                value: (!left.is_empty()).then(|| serde_json::Value::Object(left.clone())),
+            });
+            Self::apply_all(&mut state, follow, Some(&gesture))?;
+            Ok::<_, MobileError>(())
+        })();
+        state.session.end_gesture();
+        made?;
+        Ok(Self::changed(&mut state, None))
+    }
+}
 
 /// The captions still on `timeline`, by id.
 pub(crate) fn caption_ids(timeline: &concat_project::model::Timeline) -> Vec<String> {
