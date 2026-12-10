@@ -1733,6 +1733,165 @@ fn headless<T>(draw: impl FnOnce(&mut WgpuCompositor) -> T) -> Result<T, String>
     Ok(draw(&mut gpu))
 }
 
+/// How many finished frames may wait for the encoder before the drawing
+/// stops to let it catch up. Each is a whole picture (33 MB at 4K, twice
+/// that in HDR), so the line is short: enough that the GPU and the encoder
+/// overlap, not so many that they pile up in memory.
+const FRAMES_IN_FLIGHT: usize = 2;
+
+/// How many frames apart an export logs where its time went.
+const TIMING_FRAMES: i64 = 300;
+
+/// What an error from a thread that stopped says: the path and a reason.
+fn thread_stopped(path: &Path, reason: &str) -> concat_media::Error {
+    concat_media::Error::Io {
+        path: path.to_path_buf(),
+        source: std::io::Error::other(reason.to_owned()),
+    }
+}
+
+/// The encoder on a thread of its own.
+///
+/// Turning a drawn frame into the encoder's pictures is the CPU's work (a
+/// 33 MB copy and a colour conversion at 4K) and the chip's after that, and
+/// it used to be done between one frame's drawing and the next's decoding,
+/// so the GPU, the decoders and the encoder each stood idle while another
+/// worked. Here the drawing hands the frame over and goes on to the next one;
+/// the pictures are the same, in the same order, written by the same encoder
+/// - only the waiting is gone.
+struct EncoderLine {
+    sender: Option<std::sync::mpsc::SyncSender<Frame>>,
+    worker: Option<std::thread::JoinHandle<(Encoder, Option<concat_media::Error>)>>,
+    /// Nanoseconds the thread has spent inside the encoder, so far.
+    busy: Arc<std::sync::atomic::AtomicU64>,
+    path: PathBuf,
+}
+
+impl EncoderLine {
+    /// Starts the thread, which takes the encoder until the line is finished.
+    fn start(mut encoder: Encoder, path: &Path) -> Result<Self, String> {
+        let (sender, receiver) = std::sync::mpsc::sync_channel::<Frame>(FRAMES_IN_FLIGHT);
+        let busy = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let spent = Arc::clone(&busy);
+        let worker = std::thread::Builder::new()
+            .name("export-encoder".to_owned())
+            .spawn(move || {
+                let mut failure = None;
+                for frame in receiver {
+                    let began = std::time::Instant::now();
+                    let written = encoder.write_frame(&frame);
+                    spent.fetch_add(began.elapsed().as_nanos() as u64, Ordering::Relaxed);
+                    if let Err(error) = written {
+                        failure = Some(error);
+                        break;
+                    }
+                }
+                (encoder, failure)
+            })
+            .map_err(|error| format!("could not start the encoder's thread: {error}"))?;
+        Ok(Self {
+            sender: Some(sender),
+            worker: Some(worker),
+            busy,
+            path: path.to_path_buf(),
+        })
+    }
+
+    /// Hands over a finished frame, waiting while the line is full. An error
+    /// is the encoder's own, from a frame sent earlier or this one: the
+    /// thread has stopped and the encoder is closed, so the chip has its
+    /// session back before the caller opens the file again.
+    fn send(&mut self, frame: Frame) -> Result<(), concat_media::Error> {
+        let sent = match &self.sender {
+            Some(sender) => sender.send(frame).is_ok(),
+            None => false,
+        };
+        if sent { Ok(()) } else { Err(self.stopped()) }
+    }
+
+    /// Waits for the thread that has ended, and says why it did.
+    fn stopped(&mut self) -> concat_media::Error {
+        self.sender = None;
+        match self.worker.take().map(|worker| worker.join()) {
+            Some(Ok((_encoder, Some(error)))) => error,
+            Some(Ok((_encoder, None))) => {
+                thread_stopped(&self.path, "the encoder's thread ended early")
+            }
+            _ => thread_stopped(&self.path, "the encoder's thread stopped without an answer"),
+        }
+    }
+
+    /// Writes what is waiting, then closes the file.
+    fn finish(mut self) -> Result<(), concat_media::Error> {
+        self.sender = None;
+        match self.worker.take().map(|worker| worker.join()) {
+            Some(Ok((mut encoder, None))) => encoder.finish(),
+            Some(Ok((_encoder, Some(error)))) => Err(error),
+            _ => Err(thread_stopped(
+                &self.path,
+                "the encoder's thread stopped without an answer",
+            )),
+        }
+    }
+
+    /// How long the thread has spent encoding so far.
+    fn busy(&self) -> std::time::Duration {
+        std::time::Duration::from_nanos(self.busy.load(Ordering::Relaxed))
+    }
+}
+
+impl Drop for EncoderLine {
+    /// An export that ends early - cancelled, or failed - lets the thread
+    /// finish the frame it is on and go, rather than leaving it behind.
+    fn drop(&mut self) {
+        self.sender = None;
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+/// Where an export's time goes, per stretch of frames: said in the log, and
+/// so in a report, so that what makes a long export long is measured rather
+/// than guessed at.
+#[derive(Default)]
+struct StageClock {
+    frames: i64,
+    /// Planning, decoding, cutouts and backdrops: everything before the draw.
+    prepare: std::time::Duration,
+    /// The GPU's drawing, with the picture read back to memory.
+    compose: std::time::Duration,
+    /// The drawing, waiting for a place in the encoder's line.
+    waiting: std::time::Duration,
+    /// What the encoder thread had spent when the stretch began.
+    encoded_before: std::time::Duration,
+}
+
+impl StageClock {
+    /// Logs the stretch so far, per frame, and starts the next.
+    fn say(&mut self, line: &EncoderLine) {
+        if self.frames == 0 {
+            return;
+        }
+        let encoded = line.busy();
+        let per = |total: std::time::Duration| total.as_secs_f64() * 1000.0 / self.frames as f64;
+        log::info!(
+            "export timing, per frame over {} frames: prepare (decode, cutouts) {:.1} ms, \
+             GPU draw and read-back {:.1} ms, encoder thread {:.1} ms, \
+             drawing waited on the encoder {:.1} ms",
+            self.frames,
+            per(self.prepare),
+            per(self.compose),
+            per(encoded.saturating_sub(self.encoded_before)),
+            per(self.waiting),
+        );
+        *self = Self {
+            encoded_before: encoded,
+            ..Self::default()
+        };
+    }
+}
+
 /// Composites every frame of the timeline into a soundless video file.
 fn render_picture(
     request: &ExportRequest,
@@ -1824,7 +1983,7 @@ fn render_picture(
         } else {
             "rendering"
         };
-        let mut encoder = if hdr {
+        let encoder = if hdr {
             Encoder::create_hdr(
                 destination,
                 request.width,
@@ -1847,6 +2006,10 @@ fn render_picture(
             }
         );
 
+        // From here the encoder works on a thread of its own; see `EncoderLine`.
+        let mut line = EncoderLine::start(encoder, destination)?;
+        let mut clock = StageClock::default();
+
         // When progress was last said; see `progress_due`.
         let mut said = std::time::Instant::now();
 
@@ -1859,6 +2022,7 @@ fn render_picture(
 
         for index in 0..total_frames {
             reporter.cancelled()?;
+            let frame_began = std::time::Instant::now();
 
             let time = rate.time_of_frame(index);
             let plan = plan_frame(&timeline, time);
@@ -1995,6 +2159,8 @@ fn render_picture(
             // that died under it is black, and is drawn again on the device
             // that takes over. Both drawings borrow it - the layers' pictures
             // were never copied, and now their passes are not either.
+            clock.prepare += frame_began.elapsed();
+            let drawing_began = std::time::Instant::now();
             let mut composed = composite_treated(
                 &mut EffectClock {
                     inner: &mut compositor,
@@ -2024,13 +2190,22 @@ fn render_picture(
                     &transitions,
                 );
             }
-            if let Err(error) = encoder.write_frame(&composed) {
+            clock.compose += drawing_began.elapsed();
+            let handed_over = std::time::Instant::now();
+            let sent = line.send(composed);
+            clock.waiting += handed_over.elapsed();
+            if let Err(error) = sent {
                 // The stopped encoder is closed before the file is opened
-                // again, so the chip has its session back.
-                drop(encoder);
+                // again, so the chip has its session back (`send` joined its
+                // thread). The error may come from a frame a little before
+                // this one: the encoder works a frame or two behind.
                 again_in_software(&error, &mut options, index, total_frames)?;
                 reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
                 continue 'pass;
+            }
+            clock.frames += 1;
+            if clock.frames >= TIMING_FRAMES {
+                clock.say(&line);
             }
 
             // Retire decoders whose clip has finished, so a long timeline does not
@@ -2044,10 +2219,10 @@ fn render_picture(
             }
         }
 
-        match encoder.finish() {
+        clock.say(&line);
+        match line.finish() {
             Ok(()) => return Ok(()),
             Err(error) => {
-                drop(encoder);
                 again_in_software(&error, &mut options, total_frames, total_frames)?;
                 reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
             }

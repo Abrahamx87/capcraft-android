@@ -1211,6 +1211,14 @@ pub struct Encoder {
     light: Option<LightLevel>,
 }
 
+// SAFETY: every field is either plain data or owned by this encoder alone.
+// FFmpeg's codec and muxer contexts are already `Send`; the one that is not
+// is the scaler, a raw `SwsContext` pointer that nothing else holds and that
+// has no thread it must be used from. An export hands the whole encoder to a
+// thread of its own and gets it back when that thread is done; it is never
+// used from two threads at once, which is all `Send` promises.
+unsafe impl Send for Encoder {}
+
 /// The mastering display an HDR10 file names: a P3 display of 1000 nits
 /// over 0.0001, the reference most HDR is graded on. FFmpeg's
 /// `AVMasteringDisplayMetadata`, whose header the bindings leave out.
