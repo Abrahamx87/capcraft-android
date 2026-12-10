@@ -139,11 +139,38 @@ pub fn duplicate_project(path: String, name: String) -> Result<ProjectSummary, M
     // the copies clips are pointed at live in the cache too, and cannot be made again from it
     copy_kept_copies(&from.join("cache"), &to.join("cache"))
         .map_err(|error| format!("could not copy the project: {error}"))?;
-    // Media paths in the document name the old folder: point them here.
+    // Media paths in the document name the old folder: point them here. The
+    // folder is named as it was asked for and as the system resolves it (on
+    // Android `/data/user/0` is `/data/data`), and a document may use either.
     let old = from.to_string_lossy().into_owned();
+    let asked = path.trim_end_matches('/').to_owned();
     let new = to.to_string_lossy().into_owned();
     if let Some(mut document) = projects::read_document(&new)? {
-        repoint(&mut document, &old, &new);
+        repoint(&mut document, &asked, &new);
+        if old != asked {
+            repoint(&mut document, &old, &new);
+        }
+        // A file the document names in the copy that did not come with it, but
+        // is where the original has it, is copied too, so that no clip is left
+        // pointing at nothing.
+        let mut named = Vec::new();
+        paths_under(&document, &new, &mut named);
+        for target in named {
+            let target = PathBuf::from(target);
+            if target.exists() {
+                continue;
+            }
+            let Ok(inside) = target.strip_prefix(&new) else {
+                continue;
+            };
+            let source = from.join(inside);
+            if source.is_file() {
+                if let Some(parent) = target.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let _ = std::fs::copy(&source, &target);
+            }
+        }
         if let Some(object) = document.as_object_mut() {
             object.insert("name".to_owned(), Value::String(name.trim().to_owned()));
         }
@@ -394,6 +421,16 @@ fn copy_tree(from: &Path, to: &Path, skip: &Path) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Every string in `value` that starts with `under`, collected into `out`.
+fn paths_under(value: &Value, under: &str, out: &mut Vec<String>) {
+    match value {
+        Value::String(text) if text.starts_with(under) => out.push(text.clone()),
+        Value::Array(items) => items.iter().for_each(|item| paths_under(item, under, out)),
+        Value::Object(map) => map.values().for_each(|item| paths_under(item, under, out)),
+        _ => {}
+    }
 }
 
 /// Every string in `value` that starts with `old` starts with `new` instead.

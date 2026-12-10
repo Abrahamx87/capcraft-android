@@ -140,6 +140,13 @@ fn heard(
             })
             .filter_map(|clip| {
                 let media = project.media.iter().find(|item| item.id == clip.media_id)?;
+                // A clip whose file is gone (the project was copied without it,
+                // or it was moved) plays no sound, so there is nothing of it to
+                // hear: the others are captioned, and the rest of the timeline
+                // is not stopped by it.
+                if !std::path::Path::new(&media.path).exists() {
+                    return None;
+                }
                 Some((
                     clip.start,
                     clip.speed,
