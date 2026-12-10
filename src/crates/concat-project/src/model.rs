@@ -1704,6 +1704,25 @@ pub struct TextStyle {
     /// a document with them as the title in its own look.
     #[serde(skip_serializing_if = "Vec::is_empty", deserialize_with = "wire::list")]
     pub runs: Vec<TextRun>,
+    /// A title as a window: its letters show whatever is beneath them as it
+    /// is, and the rest of the frame is veiled by `window_dim` of
+    /// `window_tint`. The "video in the letters" look, over any footage,
+    /// still or colour; the words' own colour and shadow stop mattering.
+    /// Off by default, and then not written at all.
+    #[serde(skip_serializing_if = "is_false")]
+    pub window: bool,
+    /// How much of the frame beyond the letters the veil takes away, in
+    /// `0..=1`; one hides it completely.
+    pub window_dim: f64,
+    /// The veil's colour, `#rrggbb`: black dims the ground, another colour
+    /// tints it.
+    pub window_tint: String,
+    /// The other way about: the letters are veiled and the rest shows.
+    #[serde(skip_serializing_if = "is_false")]
+    pub window_invert: bool,
+    /// How soft the letters' edges are, as a fraction of frame height;
+    /// zero is as sharp as the type.
+    pub window_soften: f64,
 }
 
 impl TextStyle {
@@ -1729,6 +1748,8 @@ impl TextStyle {
         self.stroke_width = finite(self.stroke_width, base.stroke_width).max(0.0);
         self.line_height = finite(self.line_height, base.line_height).max(0.5);
         self.tracking = finite(self.tracking, base.tracking);
+        self.window_dim = finite(self.window_dim, base.window_dim).clamp(0.0, 1.0);
+        self.window_soften = finite(self.window_soften, base.window_soften).clamp(0.0, 0.05);
         self.max_width = finite(self.max_width, base.max_width).max(0.0);
         self.max_height = finite(self.max_height, base.max_height).max(0.0);
         self.background_radius = finite(self.background_radius, base.background_radius).max(0.0);
@@ -1774,6 +1795,11 @@ impl Default for TextStyle {
             max_width: 0.0,
             max_height: 0.0,
             runs: Vec::new(),
+            window: false,
+            window_dim: 0.7,
+            window_tint: "#000000".to_owned(),
+            window_invert: false,
+            window_soften: 0.0,
         }
     }
 }

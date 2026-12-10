@@ -362,6 +362,7 @@ impl Painter {
             background_outline: String::new(),
             gradient: String::new(),
             runs: Vec::new(),
+            window: None,
         };
         let fonts = concat_text::Fonts::new();
         let rendered = concat_text::render_frame(&fonts, &style, width, height)

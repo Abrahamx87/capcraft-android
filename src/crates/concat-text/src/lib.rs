@@ -45,7 +45,8 @@ use std::sync::{Arc, Mutex};
 
 use tiny_skia::{
     Color, FillRule, FilterQuality, GradientStop, LineCap, LineJoin, LinearGradient, Paint, Path,
-    PathBuilder, Pixmap, PixmapPaint, Point, Rect, SpreadMode, Stroke, Transform,
+    PathBuilder, Pixmap, PixmapPaint, Point, PremultipliedColorU8, Rect, SpreadMode, Stroke,
+    Transform,
 };
 use unicode_bidi::ParagraphBidiInfo;
 use unicode_linebreak::BreakOpportunity;
@@ -333,6 +334,36 @@ pub struct TitleStyle {
     /// Stretches of the words in a look of their own over the rest; see
     /// [`TitleRun`]. Empty for a title in one look.
     pub runs: Vec<TitleRun>,
+    /// Turns the title into a window onto whatever is drawn beneath it; see
+    /// [`WindowLook`]. `None` for an ordinary title.
+    pub window: Option<WindowLook>,
+}
+
+/// A title as a window: its letters let what is beneath them show through
+/// as it is, and everything else of the canvas is veiled.
+///
+/// The canvas is repainted as the veil alone - the tint, its opacity the
+/// `dim` where there is no ink and nothing where there is - so the picture
+/// that is composited is the usual one, over any footage, still, colour or
+/// stack of layers: nothing in the compositor knows a window from a title,
+/// and the look follows the ground by itself, light where the ground is
+/// light and dark where it is dark. The words' own colour no longer matters
+/// (only where they are), and a shadow would leak a halo through the veil,
+/// so the host leaves it off.
+#[derive(Clone, PartialEq, Debug)]
+pub struct WindowLook {
+    /// How much the ground is veiled away from the letters, `0.0..=1.0`:
+    /// at one the tint covers it completely, at a half it is dimmed by
+    /// half.
+    pub dim: f64,
+    /// The veil's colour, `#rrggbb`; black dims, another colour tints.
+    pub tint: String,
+    /// The other way about: the letters are the veiled part and the rest of
+    /// the canvas shows through.
+    pub invert: bool,
+    /// How soft the letters' edges are, as a fraction of frame height; zero
+    /// is as sharp as the type.
+    pub soften: f64,
 }
 
 /// Some of a title's words in a look of their own: the characters
@@ -1712,7 +1743,10 @@ pub fn render(
     width: u32,
     height: u32,
 ) -> Result<Rendered, Error> {
-    let (canvas, block, words) = paint(fonts, style, width, height)?;
+    let (mut canvas, block, words) = paint(fonts, style, width, height)?;
+    if let Some(window) = &style.window {
+        windowed(&mut canvas, window, height);
+    }
     let png = canvas
         .encode_png()
         .map_err(|error| Error::Encode(error.to_string()))?;
@@ -1739,7 +1773,10 @@ pub fn render_frame(
     width: u32,
     height: u32,
 ) -> Result<RenderedFrame, Error> {
-    let (canvas, block, words) = paint(fonts, style, width, height)?;
+    let (mut canvas, block, words) = paint(fonts, style, width, height)?;
+    if let Some(window) = &style.window {
+        windowed(&mut canvas, window, height);
+    }
     Ok(RenderedFrame {
         rgba: straight_rgba(&canvas),
         width: canvas.width(),
@@ -1751,6 +1788,88 @@ pub fn render_frame(
         block_dy: block.3,
         words,
     })
+}
+
+/// Repaints a painted canvas as `look`'s veil: wherever there was ink the
+/// canvas is clear (or, inverted, veiled), and wherever there was none it is
+/// the tint at `dim`. The ink's edge keeps its antialiasing, or is softened
+/// further. Premultiplied, as every canvas is.
+fn windowed(canvas: &mut Pixmap, look: &WindowLook, frame_height: u32) {
+    let (width, height) = (canvas.width() as usize, canvas.height() as usize);
+    let dim = if look.dim.is_finite() {
+        look.dim.clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    let tint = colour(&look.tint).unwrap_or(Color::BLACK);
+    // The ink's coverage, 0 to 1.
+    let mut cover: Vec<f32> = canvas
+        .pixels()
+        .iter()
+        .map(|pixel| f32::from(pixel.alpha()) / 255.0)
+        .collect();
+    let reach = if look.soften.is_finite() {
+        (look.soften.clamp(0.0, 0.05) * f64::from(frame_height)).round() as usize
+    } else {
+        0
+    };
+    if reach > 0 {
+        soften_plane(&mut cover, width, height, reach);
+    }
+    for (pixel, &ink) in canvas.pixels_mut().iter_mut().zip(&cover) {
+        let veil = dim * if look.invert { ink } else { 1.0 - ink };
+        let alpha = (veil.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let channel = |value: f32| ((value * veil * 255.0).round() as u8).min(alpha);
+        *pixel = PremultipliedColorU8::from_rgba(
+            channel(tint.red()),
+            channel(tint.green()),
+            channel(tint.blue()),
+            alpha,
+        )
+        .unwrap_or(PremultipliedColorU8::TRANSPARENT);
+    }
+}
+
+/// Blurs a `width` × `height` plane of coverage by about `reach` pixels: three
+/// box blurs either way, which is a Gaussian to the eye. Past the plane's
+/// edge there is no coverage.
+fn soften_plane(plane: &mut [f32], width: usize, height: usize, reach: usize) {
+    // Three box blurs add up to roughly a Gaussian; this radius makes its
+    // spread about `reach` pixels.
+    let radius = ((reach as f32) * 0.87).round().max(1.0) as usize;
+    let mut line = vec![0.0f32; width.max(height)];
+    let mut out = vec![0.0f32; width.max(height)];
+    for _ in 0..3 {
+        for row in plane.chunks_exact_mut(width) {
+            box_blur_line(row, &mut out[..width], radius);
+            row.copy_from_slice(&out[..width]);
+        }
+        for column in 0..width {
+            for (y, slot) in line[..height].iter_mut().enumerate() {
+                *slot = plane[y * width + column];
+            }
+            box_blur_line(&line[..height], &mut out[..height], radius);
+            for (y, value) in out[..height].iter().enumerate() {
+                plane[y * width + column] = *value;
+            }
+        }
+    }
+}
+
+/// One box blur of a line, `radius` either side, zero beyond its ends.
+fn box_blur_line(line: &[f32], out: &mut [f32], radius: usize) {
+    let length = line.len();
+    let scale = 1.0 / (2 * radius + 1) as f32;
+    let mut sum: f32 = line.iter().take(radius.min(length)).sum();
+    for i in 0..length {
+        if i + radius < length {
+            sum += line[i + radius];
+        }
+        out[i] = sum * scale;
+        if i >= radius {
+            sum -= line[i - radius];
+        }
+    }
 }
 
 /// A painted block: (width, height, dx, dy), on [`Rendered`]'s terms.
@@ -2794,7 +2913,82 @@ mod tests {
             background_outline: String::new(),
             gradient: String::new(),
             runs: Vec::new(),
+            window: None,
         }
+    }
+
+    /// A title as a window veils the canvas everywhere but under its
+    /// letters: the tint at `dim` where there is no ink, nothing where there
+    /// is, whatever colour the words were - and the other way about when
+    /// inverted.
+    #[test]
+    fn a_window_veils_all_but_the_letters() {
+        let fonts = Fonts::new();
+        let mut plain_style = style("HI");
+        plain_style.shadow = false;
+        plain_style.font_size = 0.5;
+        let plain = render_frame(&fonts, &plain_style, 320, 180).expect("paints");
+        let look = |invert: bool, soften: f64, tint: &str| {
+            let mut windowed = plain_style.clone();
+            windowed.window = Some(WindowLook {
+                dim: 0.8,
+                tint: tint.to_owned(),
+                invert,
+                soften,
+            });
+            render_frame(&fonts, &windowed, 320, 180).expect("paints")
+        };
+        let ink = |rgba: &[u8], i: usize| rgba[i * 4 + 3];
+        let made = look(false, 0.0, "#000000");
+        assert_eq!((made.width, made.height), (plain.width, plain.height));
+        let (mut inside, mut outside) = (0, 0);
+        for i in 0..(plain.width * plain.height) as usize {
+            if ink(&plain.rgba, i) == 255 {
+                inside += 1;
+                assert_eq!(ink(&made.rgba, i), 0, "clear where the ink was");
+            } else if ink(&plain.rgba, i) == 0 {
+                outside += 1;
+                assert_eq!(
+                    made.rgba[i * 4..i * 4 + 4],
+                    [0, 0, 0, 204],
+                    "veiled elsewhere"
+                );
+            }
+        }
+        assert!(
+            inside > 200 && outside > 1000,
+            "{inside} ink, {outside} bare"
+        );
+
+        // Inverted: the letters carry the veil, the rest is clear.
+        let turned = look(true, 0.0, "#000000");
+        for i in 0..(plain.width * plain.height) as usize {
+            if ink(&plain.rgba, i) == 255 {
+                assert_eq!(ink(&turned.rgba, i), 204);
+            } else if ink(&plain.rgba, i) == 0 {
+                assert_eq!(ink(&turned.rgba, i), 0);
+            }
+        }
+
+        // A tint is the veil's colour, straight, at the same strength.
+        let red = look(false, 0.0, "#ff0000");
+        assert_eq!(red.rgba[0..4], [255, 0, 0, 204]);
+
+        // Softened, the letters' edges are wider than the type's own: more
+        // pixels are part-way, and the middle of a stroke is still clear.
+        let part_way = |rgba: &[u8]| {
+            rgba.chunks_exact(4)
+                .filter(|pixel| pixel[3] > 20 && pixel[3] < 184)
+                .count()
+        };
+        let soft = look(false, 0.01, "#000000");
+        assert!(
+            part_way(&soft.rgba) > part_way(&made.rgba) * 2,
+            "{} soft against {} sharp",
+            part_way(&soft.rgba),
+            part_way(&made.rgba)
+        );
+        assert!(soft.rgba.chunks_exact(4).any(|pixel| pixel[3] <= 10));
     }
 
     /// A gradient runs the words from the fill at the top of the block to

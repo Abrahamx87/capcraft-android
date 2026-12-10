@@ -1217,7 +1217,7 @@ private val CASES = listOf<(String) -> String>(
 )
 
 /** The style tab's parts, in the reference's order. */
-private val STYLE_PARTS = listOf("Text", "Stroke", "Glow", "Background", "Shadow", "Curve", "Spacing", "Bold italic", "Case")
+private val STYLE_PARTS = listOf("Text", "Stroke", "Glow", "Background", "Shadow", "Curve", "Spacing", "Bold italic", "Case", "Window")
 
 /**
  * The text panel's Styles tab: ready-made looks, then one part of the look at a time. Glow,
@@ -1412,6 +1412,7 @@ private fun StylesTab(
                 Text("U", style = Type.Body.copy(fontSize = 18.sp, color = Palette.Text, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline))
             }
         }
+        9 -> WindowPart(vm, style, change)
         else -> Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val words = style.optString("content")
             listOf("TT", "tt", "Tt").forEachIndexed { i, label ->
@@ -1427,6 +1428,51 @@ private fun StylesTab(
                     Text(label, style = Type.BodyStrong.copy(fontSize = 17.sp, color = Palette.Text))
                 }
             }
+        }
+    }
+}
+
+/**
+ * The Window part: the letters become windows onto whatever is under them, and everything else of
+ * the frame is veiled. Over any footage, picture or colour, so it follows the background by itself.
+ */
+@Composable
+private fun WindowPart(vm: EditorViewModel, style: JSONObject, change: (String?, JSONObject.() -> Unit) -> Unit) {
+    val on = style.optBoolean("window", false)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+        StyleTile(!on, { if (on) change(null) { put("window", false) } }) {
+            Text("Off", style = Type.BodyStrong.copy(fontSize = 15.sp, color = Palette.Text))
+        }
+        StyleTile(on, { if (!on) change(null) { put("window", true) } }) {
+            Text("Window", style = Type.BodyStrong.copy(fontSize = 15.sp, color = Palette.Text))
+        }
+    }
+    if (!on) {
+        Text("The video shows through the letters, and the rest of the picture goes dark.", style = Type.Small, modifier = Modifier.padding(top = 6.dp))
+        return
+    }
+    Text("Veil colour", style = Type.Small, modifier = Modifier.padding(top = 4.dp))
+    SwatchRow(style.optString("windowTint", "#000000"), vm = vm) { c -> if (c != null) change(null) { put("windowTint", c) } }
+    ValueSlider(
+        value = (style.optDouble("windowDim", 0.7) * 100).toFloat().coerceIn(0f, 100f),
+        range = 0f..100f,
+        label = { "${it.toInt()}" },
+        onChange = { v -> change("text-window-dim") { put("windowDim", v / 100.0) } },
+        onDone = { vm.endGesture() },
+        title = "Darkness",
+    )
+    ValueSlider(
+        value = (style.optDouble("windowSoften", 0.0) * 1000).toFloat().coerceIn(0f, 40f),
+        range = 0f..40f,
+        label = { "${it.toInt()}" },
+        onChange = { v -> change("text-window-soft") { put("windowSoften", v / 1000.0) } },
+        onDone = { vm.endGesture() },
+        title = "Soft edge",
+    )
+    val inverted = style.optBoolean("windowInvert", false)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+        StyleTile(inverted, { change(null) { put("windowInvert", !inverted) } }) {
+            Text("Invert", style = Type.BodyStrong.copy(fontSize = 15.sp, color = Palette.Text))
         }
     }
 }

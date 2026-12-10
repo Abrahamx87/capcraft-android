@@ -692,7 +692,9 @@ fn title_style(style: &TextStyle) -> TitleStyle {
         },
         stroke_width: style.stroke_width,
         stroke_color: style.stroke_color.clone(),
-        shadow: style.shadow,
+        // A window's veil is only where there is no ink: a shadow would
+        // leak a halo of light round the letters.
+        shadow: style.shadow && !style.window,
         background: style.background.clone(),
         background_radius: style.background_radius,
         background_padding_x: style.background_padding_x,
@@ -705,6 +707,12 @@ fn title_style(style: &TextStyle) -> TitleStyle {
         background_shape: concat_text::PlateShape::from_name(&style.background_shape),
         background_outline: style.background_outline.clone(),
         gradient: style.gradient.clone(),
+        window: style.window.then(|| concat_text::WindowLook {
+            dim: style.window_dim,
+            tint: style.window_tint.clone(),
+            invert: style.window_invert,
+            soften: style.window_soften,
+        }),
         runs: runs
             .into_iter()
             .map(|run| TitleRun {

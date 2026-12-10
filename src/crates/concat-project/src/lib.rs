@@ -4576,6 +4576,31 @@ mod tests {
         );
     }
 
+    /// A title as a window keeps its look in the document, and a title that
+    /// is not one writes nothing of it, so an older build reads the document
+    /// as it always did; an older document reads as a plain title.
+    #[test]
+    fn a_title_window_is_kept_and_a_plain_title_says_nothing_of_it() {
+        let plain = serde_json::to_value(TextStyle::default()).expect("writes");
+        assert!(plain.get("window").is_none() && plain.get("windowInvert").is_none());
+        let old: TextStyle =
+            serde_json::from_str(r#"{"content":"Hi","fontSize":0.1}"#).expect("reads");
+        assert!(!old.window && (old.window_dim - 0.7).abs() < 1e-9);
+        assert_eq!(old.window_tint, "#000000");
+
+        let window: TextStyle = serde_json::from_str(
+            r##"{"window":true,"windowDim":5.0,"windowTint":"#112233","windowInvert":true,"windowSoften":0.5}"##,
+        )
+        .expect("reads");
+        let window = window.tidy();
+        assert!(window.window && window.window_invert);
+        assert_eq!(window.window_dim, 1.0, "the veil cannot take more than all");
+        assert_eq!(window.window_soften, 0.05);
+        let back = serde_json::to_value(&window).expect("writes");
+        assert_eq!(back["window"], true);
+        assert_eq!(back["windowTint"], "#112233");
+    }
+
     #[test]
     fn a_title_head_can_be_pulled_back_in_time() {
         // A title has no file behind it, so its in-point is 0 and the head
