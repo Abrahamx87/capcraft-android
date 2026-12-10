@@ -78,6 +78,9 @@ pub fn start_export(
         .begin()
         .map_err(|_| MobileError::Busy("An export is already running.".to_owned()))?;
     let request = session.export_request(&settings)?;
+    // The preview keeps decoded frames warm for scrubbing; an export draws its own, and a 4K still
+    // or two held in both places is memory the phone may want back. Let the preview's go first.
+    context.monitor.clear();
     std::thread::Builder::new()
         .name("capcraft-export".to_owned())
         .spawn(move || {
