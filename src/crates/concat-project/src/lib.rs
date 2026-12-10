@@ -4577,6 +4577,52 @@ mod tests {
     }
 
     #[test]
+    fn a_title_head_can_be_pulled_back_in_time() {
+        // A title has no file behind it, so its in-point is 0 and the head
+        // used to be unable to move earlier: it only ever went forward.
+        let (mut editor, _, _) = fixture();
+        let id = editor
+            .apply(Command::AddTextClip {
+                track_id: None,
+                above: true,
+                start: 20.0,
+                style: Some(TextStyle {
+                    content: "hi".to_owned(),
+                    ..TextStyle::default()
+                }),
+                duration: Some(2.0),
+                offset_y: None,
+            })
+            .expect("adds")
+            .created_id
+            .expect("id");
+        let outcome = editor
+            .apply(Command::TrimClip {
+                clip_id: id.clone(),
+                edge: TrimEdge::Start,
+                delta: -1.5,
+                ripple: false,
+            })
+            .expect("trims");
+        let clip = editor.project().active().clip(&id).expect("clip");
+        assert!(outcome.applied, "the head moved");
+        assert!((clip.start - 18.5).abs() < 1e-9, "starts at {}", clip.start);
+        assert!((clip.duration - 3.5).abs() < 1e-9, "lasts {}", clip.duration);
+        assert!(clip.source_start.abs() < 1e-9, "no in-point appears");
+        // and it still stops at the neighbour it would run into
+        editor
+            .apply(Command::TrimClip {
+                clip_id: id.clone(),
+                edge: TrimEdge::Start,
+                delta: -100.0,
+                ripple: false,
+            })
+            .expect("trims");
+        let clip = editor.project().active().clip(&id).expect("clip");
+        assert!(clip.start >= 10.0 - 1e-9, "stopped at {}", clip.start);
+    }
+
+    #[test]
     fn a_tolerated_no_op_records_no_undo_entry() {
         // The applied flag replaced a deep state compare; if a missing-id
         // command ever reported true, undo would gain phantom steps.

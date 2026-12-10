@@ -322,9 +322,17 @@ pub(super) fn apply(
                         .as_deref()
                         .and_then(crate::speed::curve_of)
                         .map_or(clip.speed, |curve| curve.speed_at(0.0));
+                    // Only a cut of a file has a source to run out of. A title, an
+                    // effect, a still or a shape has none (its in-point stays 0),
+                    // so its head may go back as far as the lane has room.
+                    let reach = if matches!(clip.kind, ClipKind::Video | ClipKind::Audio) {
+                        -clip.source_start / lead
+                    } else {
+                        f64::NEG_INFINITY
+                    };
                     let shift = delta
                         .min(clip.duration - MIN_CLIP_DURATION)
-                        .max(-clip.source_start / lead);
+                        .max(reach);
                     // A magnetic head trim never moves the clip, so the
                     // timeline's own start is no limit to it; a plain one
                     // stops at zero.
