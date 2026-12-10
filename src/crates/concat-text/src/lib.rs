@@ -1872,6 +1872,41 @@ fn box_blur_line(line: &[f32], out: &mut [f32], radius: usize) {
     }
 }
 
+/// The box that just holds the words' boxes `words` (each `(x, y, width,
+/// height)` in canvas pixels, top left origin, as [`WordRect`] gives them),
+/// `air` pixels clear of them all round: its size, and where its centre is
+/// from the canvas's centre, on [`Rendered`]'s terms. What a selection frame
+/// should hug when the title's own block is wider than its words - a caption
+/// wraps in a box 80 % of the frame wide, and a line of three words is a
+/// third of that. `None` for no words.
+pub fn hugging_block(
+    words: &[(i32, i32, u32, u32)],
+    canvas: (u32, u32),
+    air: u32,
+) -> Option<((u32, u32), (i32, i32))> {
+    let (mut left, mut top, mut right, mut bottom) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
+    for &(x, y, width, height) in words {
+        left = left.min(i64::from(x));
+        top = top.min(i64::from(y));
+        right = right.max(i64::from(x) + i64::from(width));
+        bottom = bottom.max(i64::from(y) + i64::from(height));
+    }
+    if left > right || top > bottom {
+        return None;
+    }
+    let air = i64::from(air);
+    let (left, top, right, bottom) = (left - air, top - air, right + air, bottom + air);
+    let size = (
+        (right - left).clamp(1, i64::from(u32::MAX)) as u32,
+        (bottom - top).clamp(1, i64::from(u32::MAX)) as u32,
+    );
+    let centre = (
+        ((left + right) / 2 - i64::from(canvas.0) / 2) as i32,
+        ((top + bottom) / 2 - i64::from(canvas.1) / 2) as i32,
+    );
+    Some((size, centre))
+}
+
 /// A painted block: (width, height, dx, dy), on [`Rendered`]'s terms.
 type Block = (u32, u32, i32, i32);
 
@@ -2989,6 +3024,22 @@ mod tests {
             part_way(&made.rgba)
         );
         assert!(soft.rgba.chunks_exact(4).any(|pixel| pixel[3] <= 10));
+    }
+
+    /// The box that hugs the words is as wide as the words, not the box they
+    /// wrap in, and is centred where they are.
+    #[test]
+    fn a_hugging_block_is_the_words_alone() {
+        // two words on one line, on a 1000 x 500 canvas, left of centre
+        let words = [(100, 200, 150, 60), (270, 200, 130, 60)];
+        let (size, centre) = hugging_block(&words, (1000, 500), 0).expect("words");
+        assert_eq!(size, (300, 60));
+        assert_eq!(centre, (250 - 500, 230 - 250));
+        // air all round, and the centre does not move
+        let (aired, again) = hugging_block(&words, (1000, 500), 5).expect("words");
+        assert_eq!(aired, (310, 70));
+        assert_eq!(again, centre);
+        assert!(hugging_block(&[], (1000, 500), 5).is_none());
     }
 
     /// A gradient runs the words from the fill at the top of the block to

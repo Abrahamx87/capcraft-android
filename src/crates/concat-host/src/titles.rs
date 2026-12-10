@@ -330,6 +330,21 @@ impl Titles {
                 }
                 _ => None,
             };
+            // What the selection frame outlines. A title that wraps in a box (a
+            // caption: 80 % of the frame wide) or is a box of a set height has
+            // a block as big as that box, however few words it holds; the frame
+            // should hug the words. A title on a plate keeps the plate's own.
+            let (block, offset) = match painting {
+                Painting::Title(text)
+                    if text.background.is_empty()
+                        && (text.max_width > 0.0 || text.max_height > 0.0) =>
+                {
+                    let air = (text.stroke_width.max(0.0) * f64::from(height)).ceil() as u32 + 2;
+                    concat_text::hugging_block(&art.rects, art.canvas, air)
+                        .unwrap_or((art.block, art.offset))
+                }
+                _ => (art.block, art.offset),
+            };
             out.push(TitleClip {
                 clip_id: clip.id.clone(),
                 clip: ExportClip {
@@ -394,8 +409,8 @@ impl Titles {
                     },
                     ..ExportClip::blank(ClipKind::Image, clip.start, clip.duration, index)
                 },
-                block: art.block,
-                offset: art.offset,
+                block,
+                offset,
                 frame,
             });
         }

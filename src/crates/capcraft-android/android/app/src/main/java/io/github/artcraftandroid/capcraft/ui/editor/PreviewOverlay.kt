@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import io.github.artcraftandroid.capcraft.core.ClipBox
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.ui.Palette
+import io.github.artcraftandroid.capcraft.ui.editor.panels.captionReach
+import io.github.artcraftandroid.capcraft.ui.editor.panels.ownMark
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -96,30 +98,43 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
     val turnIcon = androidx.compose.ui.graphics.vector.rememberVectorPainter(io.github.artcraftandroid.capcraft.ui.LucideIcons.RotateCwSquare)
     val copyIcon = androidx.compose.ui.graphics.vector.rememberVectorPainter(io.github.artcraftandroid.capcraft.ui.LucideIcons.Copy)
 
-    /** Sends a transform to the engine: a keyed clip by its key at the playhead, added there if missing. */
+    /**
+     * Sends a transform to the engine: a keyed clip by its key at the playhead, added there if
+     * missing. A caption with Apply to all captions on takes the same place, size and turn on every
+     * caption the toggle reaches, in the same step; with it off it moves alone and is noted as
+     * placed on its own, as a restyled caption is.
+     */
     fun push(next: ClipBox) {
         val clip = vm.clip(next.clipId)
+        val ops = org.json.JSONArray()
         if (clip != null && clip.keysUs.isNotEmpty()) {
             val at = ((vm.playhead - clip.startUs).toDouble() / clip.durationUs.coerceAtLeast(1)).coerceIn(0.0, 1.0)
-            val batch = org.json.JSONArray()
             for ((property, value) in listOf(
                 "offsetX" to next.offsetX, "offsetY" to next.offsetY,
                 "scale" to next.scale, "rotation" to normalise(next.rotation),
             )) {
-                batch.put(
+                ops.put(
                     JSONObject().put("op", "setClipKey").put("clipId", next.clipId).put("property", property)
                         .put("at", at).put("value", value),
                 )
             }
-            vm.command(JSONObject().put("op", "batch").put("commands", batch), gesture = "preview-transform")
         } else {
-            vm.command(
+            ops.put(
                 JSONObject().put("op", "setClipTransform").put("clipId", next.clipId)
                     .put("offsetX", next.offsetX).put("offsetY", next.offsetY)
                     .put("scale", next.scale).put("rotation", normalise(next.rotation)),
-                gesture = "preview-transform",
             )
         }
+        val others = captionReach(vm, next.clipId).filter { it != next.clipId }
+        for (other in others) {
+            ops.put(
+                JSONObject().put("op", "setClipTransform").put("clipId", other)
+                    .put("offsetX", next.offsetX).put("offsetY", next.offsetY)
+                    .put("scale", next.scale).put("rotation", normalise(next.rotation)),
+            )
+        }
+        ownMark(vm, next.clipId)?.let(ops::put)
+        vm.command(if (ops.length() == 1) ops.getJSONObject(0) else JSONObject().put("op", "batch").put("commands", ops), gesture = "preview-transform")
     }
 
     Canvas(

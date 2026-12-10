@@ -394,7 +394,9 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) {}
     val existing = remember(vm.timeline?.revision) { runCatching { vm.session?.captionCount()?.toInt() }.getOrNull() ?: 0 }
+    // asked each time there are captions already: delete them first, or keep them and add the new ones
     var replace by remember { mutableStateOf(true) }
+    var asking by remember { mutableStateOf(false) }
 
     LaunchedEffect(refresh) {
         models = withContext(Threads.thumbnails) {
@@ -496,6 +498,29 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
         transcribe(run, m, listenerFor(run, panelAtStart, null))
     }
 
+    if (asking) {
+        io.github.artcraftandroid.capcraft.ui.common.ConfirmDialog(
+            "There are captions already. Delete them before making these?",
+            "Delete them",
+            destructive = true,
+            onDismiss = { asking = false },
+            content = {
+                Box(
+                    Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF3A3A3A))
+                        .clickable {
+                            asking = false
+                            replace = false
+                            generate()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) { Text("Keep them and add the new ones", style = Type.Body.copy(fontSize = 15.sp, color = Palette.Text)) }
+            },
+        ) {
+            asking = false
+            replace = true
+            generate()
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         // the dimmed picture behind; a tap there closes the sheet
         Box(
@@ -610,25 +635,11 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                 CaptionExtrasControls(vm, extras, live = false)
                 Spacer(Modifier.height(14.dp))
             }
-            if (existing > 0) {
-                Spacer(Modifier.height(12.dp))
-                Card {
-                    Row(
-                        Modifier.fillMaxWidth().height(52.dp).clickable { replace = !replace }.padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Glyph(LucideIcons.Replace, Palette.Text, size = 20.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text("Replace current captions", style = Type.Body.copy(fontSize = 16.sp, color = Palette.Text), modifier = Modifier.weight(1f))
-                        Switch(replace)
-                    }
-                }
-            }
             Spacer(Modifier.height(16.dp))
             val running = job
             Box(
                 Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(8.dp)).background(if (running == null) Palette.Accent else Color(0xFF3A3A3A))
-                    .clickable(enabled = running == null && !otherJob && models.isNotEmpty()) { generate() },
+                    .clickable(enabled = running == null && !otherJob && models.isNotEmpty()) { if (existing > 0) asking = true else generate() },
                 contentAlignment = Alignment.Center,
             ) {
                 if (running != null) {
