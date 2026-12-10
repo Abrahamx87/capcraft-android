@@ -76,6 +76,8 @@ internal class CaptionLook(
     val weight: Int = 700,
     /** A soft light round the words, in this colour. */
     val glow: String? = null,
+    /** Set out as an Instagram lyric: capitals at the top left, a size to each line, words coming in grey. */
+    val lyrics: Boolean = false,
 )
 
 private val CAPTION_LOOKS = listOf(
@@ -90,6 +92,8 @@ private val CAPTION_LOOKS = listOf(
     CaptionLook("Neon Blue", color = "#ffffff", glow = "#00b4ff", family = "Montserrat", weight = 800),
     CaptionLook("Neon Pink", color = "#ffffff", glow = "#ff2fb9", family = "Montserrat", weight = 800),
     CaptionLook("Fire", color = "#ffd60a", stroke = "#7a1f00", glow = "#ff6a00", family = "Anton", weight = 400),
+    // Inter at 800 is the face closest to the one Instagram's lyrics are set in; the Font control changes it
+    CaptionLook("Instagram", family = "Inter", weight = 800, lyrics = true),
 )
 
 /** The timeline's captions, as Auto captions and the caption files keep their ids. */
@@ -158,7 +162,9 @@ internal fun styleCaptions(vm: EditorViewModel, look: CaptionLook?, extras: Capt
     if (ids.isEmpty()) return false
     val batch = JSONArray()
     val notes = animationNotes(vm)
+    val heightOverWidth = vm.timeline?.let { it.height.toDouble() / it.width.toDouble().coerceAtLeast(1.0) } ?: (16.0 / 9.0)
     for (id in ids) {
+        val placed = JSONArray()
         val clip = vm.clip(id) ?: continue
         val json = vm.clipJson(id) ?: continue
         val text = json.optJSONObject("text") ?: continue
@@ -176,6 +182,14 @@ internal fun styleCaptions(vm: EditorViewModel, look: CaptionLook?, extras: Capt
             look.family?.let { text.put("fontFamily", it) }
             text.put("fontWeight", look.weight)
             chain = chainWith(chain, mapOf(GLOW to glowParams(look.glow, 70)))
+            if (look.lyrics) {
+                val (layout, dressed) = dressLyric(text, chain, clip.durationUs / 1e6, heightOverWidth)
+                chain = dressed
+                placed.put(JSONObject().put("op", "setClipTransform").put("clipId", id).put("offsetX", layout.offsetX).put("offsetY", layout.offsetY).put("scale", 1.0).put("rotation", 0.0))
+            } else if (lyricDressed(chain)) {
+                chain = undressLyric(text, chain)
+                placed.put(JSONObject().put("op", "setClipTransform").put("clipId", id).put("offsetX", 0.0).put("offsetY", 0.32).put("scale", 1.0).put("rotation", 0.0))
+            }
         }
         if (extras != null) {
             if ("opacity" in parts) text.put("opacity", extras.opacity / 100.0)
@@ -194,6 +208,7 @@ internal fun styleCaptions(vm: EditorViewModel, look: CaptionLook?, extras: Capt
         val patch = JSONObject().put("text", text)
         if (!wrote) patch.put("videoEffects", chain)
         batch.put(JSONObject().put("op", "updateClip").put("clipId", id).put("patch", patch))
+        for (i in 0 until placed.length()) batch.put(placed.get(i))
         for (i in 0 until later.length()) batch.put(later.get(i))
     }
     if (extras != null && "anim" in parts) batch.put(animationNotesOp(notes))
@@ -717,6 +732,16 @@ private fun LookChip(l: CaptionLook, selected: Boolean, onClick: () -> Unit) {
     ) {
         if (l.name == "Default") {
             Text("Default", style = Type.Body.copy(color = Palette.Text))
+            return@Box
+        }
+        if (l.lyrics) {
+            // a phrase as it will be set: a small line, a big one, a medium one
+            Column(horizontalAlignment = Alignment.Start) {
+                val face = l.family?.let { faces[it] }
+                Text("VOY A", style = Type.BodyStrong.copy(fontSize = 8.sp, fontWeight = FontWeight(l.weight), fontFamily = face, color = Color.White))
+                Text("VOLVER", style = Type.BodyStrong.copy(fontSize = 17.sp, fontWeight = FontWeight(l.weight), fontFamily = face, color = Color.White, lineHeight = 17.sp))
+                Text("A TI", style = Type.BodyStrong.copy(fontSize = 11.sp, fontWeight = FontWeight(l.weight), fontFamily = face, color = Color(0xFF9A9A9A)))
+            }
             return@Box
         }
         val colour = runCatching { Color(android.graphics.Color.parseColor(l.color)) }.getOrDefault(Color.White)

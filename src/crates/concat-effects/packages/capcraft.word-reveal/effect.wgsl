@@ -1,4 +1,4 @@
-struct Params { color: vec4<f32>, span: f32, karaoke: f32 }
+struct Params { color: vec4<f32>, span: f32, karaoke: f32, fade: f32, dim: f32 }
 
 // A title's words, one after another. The painter gives every pixel of a
 // word its place in the reading order, 0 for the first word to 1 for the
@@ -12,8 +12,22 @@ struct Params { color: vec4<f32>, span: f32, karaoke: f32 }
 fn effect(uv: vec2<f32>) -> vec4<f32> {
     let c = sample(uv);
     let t = clamp(frame.clip_time / max(params.span, 0.05), 0.0, 1.0) * 1.15;
-    let reached = reveal_order(uv) <= t + 1e-4;
+    let order = reveal_order(uv);
+    let reached = order <= t + 1e-4;
     if (params.karaoke < 0.5) {
+        if (params.fade > 0.001) {
+            // coming in: from dim and clear to its own light and weight, over
+            // `fade` seconds of the span (the reading order is the span's
+            // 0..1.15, so a second of it is 1.15 / span)
+            let window = max(params.fade * 1.15 / max(params.span, 0.05), 1e-4);
+            let k = clamp((t - order) / window, 0.0, 1.0);
+            let eased = k * k * (3.0 - 2.0 * k);
+            let light = mix(params.dim, 1.0, eased);
+            // (the first word, and a plate or the like, are at order 0)
+            // seen quickly, then brightening
+            let shown = clamp(k * 3.0, 0.0, 1.0);
+            return vec4<f32>(c.rgb * light, c.a * shown);
+        }
         return select(vec4<f32>(c.rgb, 0.0), c, reached);
     }
     let lit = params.color.rgb * clamp(luma(c.rgb) / max(luma(params.color.rgb), 0.05), 0.0, 4.0);
