@@ -18,6 +18,7 @@ import android.view.PixelCopy
 import androidx.core.content.FileProvider
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import java.io.File
+import org.json.JSONObject
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -319,9 +320,38 @@ object Diagnostics {
             appendLine()
         }
 
+        appendLine("--- Archivos de los proyectos (los 6 más recientes) ---")
+        appendLine(projectFiles(context))
+        appendLine()
+
         appendLine("--- Registro reciente ---")
         append(log(400))
     }
+
+    /**
+     * For each recent project: the files its document names (is each there, and how big), and what its
+     * media folder holds, to tell a file that is gone from one the engine cannot open.
+     */
+    private fun projectFiles(context: Context): String = runCatching {
+        val folders = File(context.filesDir, "projects").listFiles { f -> f.isDirectory }.orEmpty()
+            .sortedByDescending { File(it, "concat.json").lastModified() }.take(6)
+        buildString {
+            for (folder in folders) {
+                val doc = runCatching { JSONObject(File(folder, "concat.json").readText()) }.getOrNull()
+                appendLine("# ${folder.name} · ${doc?.optString("name").orEmpty()} · documento ${stamp(File(folder, "concat.json").lastModified())}")
+                val bin = doc?.optJSONArray("media")
+                for (i in 0 until (bin?.length() ?: 0)) {
+                    val item = bin?.optJSONObject(i) ?: continue
+                    val path = item.optString("path")
+                    val file = File(path)
+                    val state = if (file.exists()) "está, ${file.length()} bytes" else "NO ESTÁ"
+                    appendLine("  ${item.optString("name")} → ${path.removePrefix(context.filesDir.path)} · $state")
+                }
+                val held = File(folder, "media").listFiles().orEmpty()
+                appendLine("  carpeta media: ${if (held.isEmpty()) "vacía o no existe" else held.joinToString { "${it.name} (${it.length()})" }}")
+            }
+        }
+    }.getOrElse { "no se pudo leer: ${it.message}" }
 
     /** Copies the report to the clipboard, to paste where it is wanted. */
     fun copy(context: Context, text: String) {

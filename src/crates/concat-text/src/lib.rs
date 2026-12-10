@@ -3042,6 +3042,53 @@ mod tests {
         assert!(hugging_block(&[], (1000, 500), 5).is_none());
     }
 
+    /// The Instagram lyric layout (a line to each stretch of words, each line
+    /// its own size, left aligned): a box for every word in reading order, the
+    /// lines sharing a left edge, the big line's words taller than the small's.
+    #[test]
+    fn a_lyric_set_in_lines_of_sizes_keeps_its_words_in_order() {
+        let fonts = Fonts::new();
+        let content = "VOY A\nVOLVER\nA TI PORQUE";
+        let run = |start: usize, end: usize, scale: f64| TitleRun {
+            start,
+            end,
+            color: None,
+            font_weight: None,
+            italic: None,
+            underline: None,
+            strikethrough: None,
+            font_scale: Some(scale),
+            stroke_color: None,
+        };
+        let mut lyric = style(content);
+        lyric.font_family = "Inter".to_owned();
+        lyric.font_weight = 800.0;
+        lyric.font_size = 0.035;
+        lyric.shadow = false;
+        lyric.align = Align::Left;
+        lyric.max_width = 0.55;
+        lyric.line_height = 1.0;
+        lyric.runs = vec![run(6, 12, 1.9), run(13, 24, 1.35)];
+        let out = render_frame(&fonts, &lyric, 576, 1024).expect("paints");
+        // VOY, A, VOLVER, A, TI, PORQUE
+        assert_eq!(out.words.len(), 6);
+        let rows: Vec<i32> = out.words.iter().map(|w| w.y).collect();
+        assert!(rows[0] == rows[1] && rows[1] < rows[2] && rows[2] < rows[3] && rows[3] == rows[4]);
+        // reading order along each line
+        assert!(out.words[0].x < out.words[1].x);
+        assert!(out.words[3].x < out.words[4].x && out.words[4].x < out.words[5].x);
+        // the lines share a left edge, to a pixel or two of the letters' own bearings
+        let left = |w: &WordRect| w.x;
+        assert!((left(&out.words[0]) - left(&out.words[2])).abs() <= 4);
+        assert!((left(&out.words[0]) - left(&out.words[3])).abs() <= 4);
+        // the big word is taller than a small one, the medium between them
+        assert!(out.words[2].height > out.words[3].height);
+        assert!(out.words[3].height > out.words[0].height);
+        // the block is at the half of the width the left alignment anchors it on
+        let ink_left = out.words.iter().map(|w| w.x).min().unwrap();
+        assert!((ink_left - 259).abs() <= 8, "left edge at {ink_left}");
+    }
+
     /// A gradient runs the words from the fill at the top of the block to
     /// the second colour at the bottom.
     #[test]
