@@ -13,8 +13,13 @@ OUT.mkdir(exist_ok=True)
 sh("adb", "install", "-r", "-g", "dist/app-x86_64.apk", timeout=300)
 for perm in ("READ_MEDIA_VIDEO", "READ_MEDIA_IMAGES", "READ_MEDIA_AUDIO", "RECORD_AUDIO", "POST_NOTIFICATIONS"):
     sh("adb", "shell", "pm", "grant", PKG, f"android.permission.{perm}", check=False)
-sh("adb", "push", "media/sample.mp4", "/sdcard/Movies/sample.mp4")
-sh("adb", "shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Movies/sample.mp4", check=False)
+sh("adb", "shell", "mkdir", "-p", "/sdcard/DCIM/Camera")
+sh("adb", "push", "media/sample.mp4", "/sdcard/DCIM/Camera/sample.mp4")
+sh("adb", "shell", "content", "call", "--uri", "content://media/", "--method", "scan_volume", "--arg", "external_primary", check=False)
+sh("adb", "shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/DCIM/Camera/sample.mp4", check=False)
+import time as _t
+_t.sleep(8)
+print(sh("adb", "shell", "content", "query", "--uri", "content://media/external/video/media", "--projection", "_display_name", check=False))
 
 d = Device()
 d.start_recording()
