@@ -31,8 +31,28 @@ env:
   NDK_VERSION: 29.0.14206865
 
 jobs:
+  # the APK is built once per state of the code: a run that only changes a scenario reuses it
+  gate:
+    name: Is the APK built?
+    runs-on: ubuntu-24.04
+    outputs:
+      hit: ${{ steps.c.outputs.cache-hit }}
+      key: ${{ steps.k.outputs.key }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: k
+        run: echo "key=emu-apk-v1-${{ hashFiles('src/**', '!src/vendor/**', '!src/target/**') }}" >>"$GITHUB_OUTPUT"
+      - id: c
+        uses: actions/cache/restore@v5
+        with:
+          path: dist
+          key: ${{ steps.k.outputs.key }}
+          lookup-only: true
+
   apk:
     name: x86_64 APK
+    needs: gate
+    if: needs.gate.outputs.hit != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -145,24 +165,25 @@ jobs:
           path: native-cache
           key: ${{ steps.native.outputs.cache-primary-key }}
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/cache/save@v5
         with:
-          name: emulator-apk
-          path: dist/app-x86_64.apk
-          if-no-files-found: error
+          path: dist
+          key: ${{ needs.gate.outputs.key }}
 
   drive:
     name: Drive the app
-    needs: apk
+    needs: [gate, apk]
+    if: ${{ !cancelled() && needs.gate.result == 'success' && (needs.apk.result == 'success' || needs.apk.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/cache/restore@v5
         with:
-          name: emulator-apk
           path: dist
+          key: ${{ needs.gate.outputs.key }}
+          fail-on-cache-miss: true
 
       - name: KVM
         run: |

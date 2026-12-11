@@ -126,3 +126,15 @@ class Device:
         subprocess.run(["adb", "shell", "pkill", "-2", "screenrecord"], capture_output=True)
         time.sleep(3)
         sh("adb", "pull", f"/sdcard/{self.rec_name}", str(OUT / self.rec_name), check=False)
+
+
+def dump(d, tag):
+    """A screenshot and the labelled things on screen, so a run can be read afterwards."""
+    d.shot(tag)
+    lines = []
+    for n in d.nodes():
+        if n.label() or n.clickable:
+            lines.append(f"{n.box} {'*' if n.clickable else ' '} {n.label()!r}")
+    text = "\n".join(lines)
+    (OUT / f"{d.n:02d}-{tag}.txt").write_text(text)
+    print(f"--- {tag}\n{text}")
