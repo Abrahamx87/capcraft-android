@@ -32,4 +32,17 @@ def run(d):
     dump(d, "text-menu")
     attempt(d, "add text row", lambda: d.tap_text("Agregar texto"))
     time.sleep(2)
-    dump(d, "after-add-text")
+    attempt(d, "focus field", lambda: d.tap_text("Escribe el texto"))
+    d.type("Hola mundo")
+    time.sleep(1)
+    dump(d, "typed")
+    attempt(d, "done", lambda: d.tap_text("Done", exact=True))
+    time.sleep(2)
+    dump(d, "text-added")
+    # the text is selected now: tap the preview centre to keep it selected, then look for the Basic panel
+    for label in ("Básico", "Basic"):
+        if d.find(label, exact=True):
+            attempt(d, "basic", lambda: d.tap_text(label, exact=True))
+            break
+    time.sleep(2)
+    dump(d, "basic")
