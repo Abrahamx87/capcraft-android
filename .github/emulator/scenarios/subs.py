@@ -155,3 +155,4 @@ def run(d):
         if any("listo" in t.lower() or "guardad" in t.lower() or "error" in t.lower() or "falló" in t.lower() for t in texts):
             break
     dump(d, "x1-export-end")
+# 0.0.59: checks the lyrics path with aligned (DTW) word times does not crash

@@ -27,10 +27,11 @@ use concat_host::{AppDirs, SingleFlight};
 use concat_media::{AudioDecoder, AudioOptions, SampleFormat};
 use serde::{Deserialize, Serialize};
 use whisper_rs::{
-    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperVadContext,
-    WhisperVadContextParams, WhisperVadParams,
+    DtwMode, DtwModelPreset, DtwParameters, FullParams, SamplingStrategy, WhisperContext,
+    WhisperContextParameters, WhisperVadContext, WhisperVadContextParams, WhisperVadParams,
 };
 
+use crate::verses;
 use crate::{DownloadProgress, JobStage};
 
 /// One downloadable Whisper model. Sizes are approximate, for progress bars
@@ -413,7 +414,25 @@ pub struct TranscribeRequest {
 
 struct LoadedModel {
     id: String,
+    /// Whether it was loaded to time every token by alignment (DTW), which a
+    /// lyric needs and a plain caption does not pay for.
+    dtw: bool,
     context: WhisperContext,
+}
+
+/// The alignment heads whisper times its words by, for a model of ours.
+fn dtw_preset(id: &str) -> Option<DtwModelPreset> {
+    Some(match id {
+        "tiny.en" => DtwModelPreset::TinyEn,
+        "tiny" => DtwModelPreset::Tiny,
+        "base.en" => DtwModelPreset::BaseEn,
+        "base" => DtwModelPreset::Base,
+        "small.en" => DtwModelPreset::SmallEn,
+        "small" | "small-q5_1" => DtwModelPreset::Small,
+        "medium-q5_0" => DtwModelPreset::Medium,
+        "large-v3-turbo-q5_0" => DtwModelPreset::LargeV3Turbo,
+        _ => return None,
+    })
 }
 
 /// The transcriber: the one transcription and the one model download that
@@ -595,18 +614,40 @@ impl Transcriber {
             .model
             .lock()
             .map_err(|_| "transcriber state poisoned".to_owned())?;
-        if loaded.as_ref().map(|model| model.id.as_str()) != Some(request.model_id.as_str()) {
+        // Words are timed by aligning each to the sound (DTW): whisper's own
+        // token times are only rough, and on a song put several words at one
+        // moment. That needs the model loaded for it, so a model loaded the
+        // other way is loaded again.
+        let preset = if request.word_timestamps {
+            dtw_preset(&request.model_id)
+        } else {
+            None
+        };
+        let wants_dtw = preset.is_some();
+        if loaded
+            .as_ref()
+            .map(|model| (model.id.as_str(), model.dtw))
+            != Some((request.model_id.as_str(), wants_dtw))
+        {
             // Load before overwriting: a failed load keeps the old model.
             progress(JobStage::Loading);
             cpu_backend()?;
-            let context =
-                WhisperContext::new_with_params(&model_path, WhisperContextParameters::default())
-                    .map_err(|error| format!("could not load the model: {error}"))?;
+            let mut context_params = WhisperContextParameters::default();
+            if let Some(model_preset) = preset {
+                context_params.dtw_parameters(DtwParameters {
+                    mode: DtwMode::ModelPreset { model_preset },
+                    dtw_mem_size: 1024 * 1024 * 128,
+                });
+            }
+            let context = WhisperContext::new_with_params(&model_path, context_params)
+                .map_err(|error| format!("could not load the model: {error}"))?;
             *loaded = Some(LoadedModel {
                 id: request.model_id.clone(),
+                dtw: wants_dtw,
                 context,
             });
         }
+        let dtw_on = wants_dtw;
         let context = &loaded.as_ref().expect("model loaded above").context;
         let mut state = context
             .create_state()
@@ -727,7 +768,7 @@ impl Transcriber {
             return Err("transcription cancelled".to_owned());
         }
 
-        Ok(state
+        let segments: Vec<Segment> = state
             .as_iter()
             .filter_map(|segment| {
                 // Whisper's timestamps are centiseconds.
@@ -748,21 +789,33 @@ impl Transcriber {
                 let (start, end) = on_speech(start, end, &speech);
                 let words = if request.word_timestamps {
                     let end_of_text = context.token_eot();
-                    let tokens: Vec<(String, i64, i64)> = (0..segment.n_tokens())
+                    let tokens: Vec<(String, i64, i64, i64)> = (0..segment.n_tokens())
                         .filter_map(|index| segment.get_token(index))
                         .filter(|token| token.token_id() < end_of_text)
                         .filter_map(|token| {
                             let data = token.token_data();
-                            Some((token.to_str_lossy().ok()?.into_owned(), data.t0, data.t1))
+                            let aligned = if dtw_on { data.t_dtw } else { -1 };
+                            Some((
+                                token.to_str_lossy().ok()?.into_owned(),
+                                data.t0,
+                                data.t1,
+                                aligned,
+                            ))
                         })
                         .collect();
-                    words_of(&tokens, start, end)
+                    words_timed(&tokens, start, end)
                 } else {
                     Vec::new()
                 };
                 keep_segment(start, end, text, words)
             })
-            .collect())
+            .collect();
+        // A lyric is set in verses, each timed against where the voice is.
+        Ok(if request.word_timestamps {
+            into_verses(segments, &speech)
+        } else {
+            segments
+        })
     }
 
     /// Asks the running transcription to stop at its next check.
@@ -809,9 +862,27 @@ const SHORTEST_WORD: f64 = 0.04;
 /// the segment's time is shared out by the letters in each word, which is how
 /// captions were timed before.
 fn words_of(tokens: &[(String, i64, i64)], start: f64, end: f64) -> Vec<Word> {
-    // The words as text first, each with the span its pieces cover.
+    let untimed: Vec<(String, i64, i64, i64)> = tokens
+        .iter()
+        .map(|(piece, from, to)| (piece.clone(), *from, *to, -1))
+        .collect();
+    words_timed(&untimed, start, end)
+}
+
+/// The longest a word is shown as sung, however long the one after it waits:
+/// after that the singer has stopped, and the stretch is a pause.
+const LONGEST_WORD: f64 = 1.5;
+
+/// [`words_of`] with, for each piece, a fourth number: when the aligner (DTW)
+/// puts the piece's start, in centiseconds, or a negative one when it did not
+/// time it. Aligned starts are what a word is sung at; each word then lasts
+/// until the next one starts.
+fn words_timed(tokens: &[(String, i64, i64, i64)], start: f64, end: f64) -> Vec<Word> {
+    // The words as text first, each with the span its pieces cover and the
+    // moment the aligner puts its first piece.
     let mut spelled: Vec<(String, Option<f64>, Option<f64>)> = Vec::new();
-    for (piece, from, to) in tokens {
+    let mut aligned: Vec<Option<f64>> = Vec::new();
+    for (piece, from, to, at) in tokens {
         if piece.trim().is_empty() {
             continue;
         }
@@ -819,9 +890,16 @@ fn words_of(tokens: &[(String, i64, i64)], start: f64, end: f64) -> Vec<Word> {
         let timed = *from >= 0 && *to >= *from;
         let from = timed.then_some(*from as f64 / 100.0);
         let to = timed.then_some(*to as f64 / 100.0);
+        let at = (*at > 0).then_some(*at as f64 / 100.0);
         if piece.starts_with(char::is_whitespace) || spelled.is_empty() {
             spelled.push((piece.trim().to_owned(), from, to));
+            aligned.push(at);
         } else if let Some(last) = spelled.last_mut() {
+            if let Some(first) = aligned.last_mut() {
+                if first.is_none() {
+                    *first = at;
+                }
+            }
             last.0.push_str(piece.trim());
             // The first piece's start stays; the last piece's end wins.
             if to.is_some() {
@@ -839,7 +917,31 @@ fn words_of(tokens: &[(String, i64, i64)], start: f64, end: f64) -> Vec<Word> {
         .iter()
         .all(|(_, from, to)| matches!((from, to), (Some(from), Some(to)) if to >= from));
     let mut words: Vec<Word> = Vec::with_capacity(spelled.len());
-    if usable {
+    if aligned.len() == spelled.len() && aligned.iter().all(Option::is_some) {
+        // Each word starts where the aligner heard it, never before the one
+        // before, and lasts until the next one starts (the last, to its own
+        // end), but never longer than a word is sung.
+        let mut floor = start;
+        let mut starts: Vec<f64> = Vec::with_capacity(spelled.len());
+        for at in &aligned {
+            let at = at.unwrap_or(floor).clamp(floor, end);
+            starts.push(at);
+            floor = at;
+        }
+        for (index, (text, _, to)) in spelled.into_iter().enumerate() {
+            let from = starts[index];
+            let upto = match starts.get(index + 1) {
+                Some(next) => *next,
+                None => to.unwrap_or(end).clamp(from, end),
+            };
+            let upto = upto.min(from + LONGEST_WORD).min(end);
+            words.push(Word {
+                start: from,
+                end: upto.max((from + SHORTEST_WORD).min(end)),
+                text,
+            });
+        }
+    } else if usable {
         let mut floor = start;
         for (text, from, to) in spelled {
             let (from, to) = (from.unwrap_or(floor), to.unwrap_or(floor));
@@ -869,6 +971,82 @@ fn words_of(tokens: &[(String, i64, i64)], start: f64, end: f64) -> Vec<Word> {
         }
     }
     words
+}
+
+/// The farthest a verse is moved later to start where the voice does, in
+/// seconds: past that the detector probably missed the voice, and the time
+/// whisper gave is the better guess.
+const MOST_MOVED_TO_VOICE: f64 = 2.0;
+
+/// A verse's start drawn to where the voice is heard to begin. Whisper times a
+/// word from where the one before it ended, so a verse after a pause came up
+/// while the singer was still silent; the voice detector knows the onset.
+fn start_on_voice(start: f64, end: f64, words: usize, speech: &[(f64, f64)]) -> f64 {
+    let Some(&(onset, _)) = speech.iter().find(|(_, to)| *to > start + 0.05) else {
+        return start;
+    };
+    let room = 0.12 * words as f64;
+    if onset > start && onset - start <= MOST_MOVED_TO_VOICE && end - onset >= room {
+        onset
+    } else {
+        start
+    }
+}
+
+/// A song's segments recut as verses, each a [`Segment`] of its own with the
+/// words timed inside it: where whisper cut is not where the singer
+/// breathes. Segments with no word times pass through as they are.
+fn into_verses(segments: Vec<Segment>, speech: &[(f64, f64)]) -> Vec<Segment> {
+    let mut out = Vec::with_capacity(segments.len());
+    for segment in segments {
+        if segment.words.is_empty() {
+            out.push(segment);
+            continue;
+        }
+        let timed: Vec<verses::Timed> = segment
+            .words
+            .iter()
+            .map(|word| (word.start, word.end, word.text.as_str()))
+            .collect();
+        for range in verses::split(&timed) {
+            let mut words: Vec<(f64, f64, String)> = segment.words[range]
+                .iter()
+                .map(|word| (word.start, word.end, word.text.clone()))
+                .collect();
+            verses::spread_if_degenerate(&mut words);
+            let first = words[0].0;
+            let last = words.last().map_or(first, |word| word.1);
+            let onset = start_on_voice(first, last, words.len(), speech);
+            if onset > first && last > first {
+                // The words keep their proportions in the shorter span.
+                let scale = (last - onset) / (last - first);
+                for word in &mut words {
+                    word.0 = onset + (word.0 - first) * scale;
+                    word.1 = onset + (word.1 - first) * scale;
+                }
+            }
+            let text = words
+                .iter()
+                .map(|word| word.2.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let start = words[0].0;
+            let end = words.last().map_or(start, |word| word.1);
+            if end <= start {
+                continue;
+            }
+            out.push(Segment {
+                start,
+                end,
+                text,
+                words: words
+                    .into_iter()
+                    .map(|(start, end, text)| Word { start, end, text })
+                    .collect(),
+            });
+        }
+    }
+    out
 }
 
 /// Lines whisper makes up over music, silence and the end of a sound: the
@@ -1092,6 +1270,83 @@ mod tests {
                 .iter()
                 .all(|word| word.start >= 0.5 && word.end <= 1.2)
         );
+    }
+
+    #[test]
+    fn aligned_words_start_where_the_aligner_put_them_and_last_until_the_next() {
+        // (text, whisper start, whisper end, aligned start), centiseconds
+        let tokens: Vec<(String, i64, i64, i64)> = vec![
+            (" Yo".to_owned(), 450, 596, 630),
+            (" me".to_owned(), 596, 628, 660),
+            (" sé".to_owned(), 628, 658, 700),
+            (" secretos".to_owned(), 684, 800, 740),
+        ];
+        let words = words_timed(&tokens, 4.5, 8.0);
+        let starts: Vec<f64> = words.iter().map(|word| word.start).collect();
+        assert_eq!(starts, vec![6.3, 6.6, 7.0, 7.4]);
+        assert!((words[0].end - 6.6).abs() < 1e-9);
+        assert!((words[3].end - 8.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_word_is_not_held_through_a_long_pause() {
+        let tokens: Vec<(String, i64, i64, i64)> = vec![
+            (" ya".to_owned(), 0, 10, 100),
+            (" lo".to_owned(), 10, 20, 700),
+        ];
+        let words = words_timed(&tokens, 0.0, 9.0);
+        assert!((words[0].end - 2.5).abs() < 1e-9, "{:?}", words[0]);
+    }
+
+    #[test]
+    fn a_song_cut_by_whisper_in_one_long_segment_comes_out_as_verses() {
+        let words: Vec<Word> = "nada de esto, yo me sé tus secretos, dijimos no te puedes,"
+            .split(' ')
+            .enumerate()
+            .map(|(i, text)| Word {
+                start: 3.0 + i as f64 * 0.4,
+                end: 3.0 + i as f64 * 0.4 + 0.4,
+                text: text.to_owned(),
+            })
+            .collect();
+        let segment = Segment {
+            start: 3.0,
+            end: 8.8,
+            text: "nada de esto, yo me sé tus secretos, dijimos no te puedes,".to_owned(),
+            words,
+        };
+        let verses = into_verses(vec![segment], &[]);
+        let lines: Vec<&str> = verses.iter().map(|v| v.text.as_str()).collect();
+        assert_eq!(
+            lines,
+            vec!["nada de esto,", "yo me sé tus secretos,", "dijimos no te puedes,"]
+        );
+        // Each starts where its first word is sung, and holds its own words.
+        assert!((verses[1].start - 4.2).abs() < 1e-9);
+        assert_eq!(verses[1].words.len(), 5);
+    }
+
+    #[test]
+    fn a_verse_starts_where_the_voice_does_when_whisper_started_it_early() {
+        let words: Vec<Word> = ["yo", "me", "sé", "tus", "secretos"]
+            .iter()
+            .enumerate()
+            .map(|(i, text)| Word {
+                start: 4.5 + i as f64 * 0.7,
+                end: 4.5 + (i + 1) as f64 * 0.7,
+                text: (*text).to_owned(),
+            })
+            .collect();
+        let segment = Segment {
+            start: 4.5,
+            end: 8.0,
+            text: "yo me sé tus secretos".to_owned(),
+            words,
+        };
+        let verses = into_verses(vec![segment], &[(0.3, 1.2), (6.2, 7.7)]);
+        assert_eq!(verses.len(), 1);
+        assert!((verses[0].start - 6.2).abs() < 1e-9);
+        assert!((verses[0].end - 8.0).abs() < 1e-9);
     }
 
     #[test]

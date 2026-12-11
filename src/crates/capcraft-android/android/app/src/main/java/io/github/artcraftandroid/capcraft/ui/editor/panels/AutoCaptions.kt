@@ -400,6 +400,9 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
     // each word its own clip, with its own coming in and place; or a clip to each sentence. Kept from one time to the next.
     var wordControl by remember { mutableStateOf(captionPrefs.getBoolean("word_control", false)) }
     var look by remember { mutableIntStateOf(0) }
+    // a song's words are set in capitals, as Instagram's lyrics are: that look is the one the sheet starts from
+    // for lyrics, until another is chosen. A caption for speech starts from the plain one
+    var lookChosen by remember { mutableStateOf(false) }
     // a glow, opacity, font and animation for the captions about to be made
     val extras = remember { CaptionExtras() }
     // the job in hand lives apart from this sheet (Jobs): it goes on when the sheet is closed
@@ -414,6 +417,18 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
     // asked each time there are captions already: delete them first, or keep them and add the new ones
     var replace by remember { mutableStateOf(true) }
     var asking by remember { mutableStateOf(false) }
+
+    LaunchedEffect(lyrics, voiceOnly) {
+        if (!lookChosen) {
+            val wanted = if (lyrics || voiceOnly) CAPTION_LOOKS.indexOfFirst { it.lyrics }.coerceAtLeast(0) else 0
+            look = wanted
+            CAPTION_LOOKS.getOrNull(wanted)?.let { l ->
+                extras.glow = l.glow
+                extras.font = l.family
+                if (l.glow != null) extras.touched.add("glow")
+            }
+        }
+    }
 
     LaunchedEffect(refresh) {
         models = withContext(Threads.thumbnails) {
@@ -674,6 +689,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                     CAPTION_LOOKS.forEachIndexed { i, l ->
                         LookChip(l, i == look) {
                             look = i
+                            lookChosen = true
                             // the glow and face a look has are what the controls below start from
                             extras.glow = l.glow
                             l.family?.let { extras.font = it }

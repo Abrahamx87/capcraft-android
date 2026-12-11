@@ -348,6 +348,12 @@ fn stage_of(stage: JobStage) -> (f32, String) {
 /// glance, as phone editors' captions are.
 const WORDS_PER_CAPTION: usize = 6;
 
+/// The most words a lyric caption shows: one verse, as the transcriber cuts it.
+const LYRIC_WORDS_PER_CAPTION: usize = concat_speech::verses::MAX_WORDS;
+
+/// How long a verse stays up after its last word is sung, in seconds.
+const VERSE_LINGERS: f64 = 0.3;
+
 /// A recognised phrase cut into captions of a few words each, the time
 /// shared out by how many letters each holds.
 fn chunks(from: f64, to: f64, text: &str) -> Vec<(f64, f64, String)> {
@@ -401,10 +407,13 @@ fn timed_chunks(from: f64, to: f64, words: &[(f64, f64, String)]) -> Vec<TimedCa
     if words.is_empty() {
         return Vec::new();
     }
-    let size = WORDS_PER_CAPTION.min(
+    // The transcriber already hands lyrics over verse by verse; a verse is
+    // cut here only when it is longer than a line, and never at six words,
+    // which left every caption half of one verse and half of the next.
+    let size = LYRIC_WORDS_PER_CAPTION.min(
         words
             .len()
-            .div_ceil(words.len().div_ceil(WORDS_PER_CAPTION)),
+            .div_ceil(words.len().div_ceil(LYRIC_WORDS_PER_CAPTION)),
     );
     let groups: Vec<&[(f64, f64, String)]> = words.chunks(size).collect();
     groups
@@ -415,7 +424,9 @@ fn timed_chunks(from: f64, to: f64, words: &[(f64, f64, String)]) -> Vec<TimedCa
             let last_end = group.last().map_or(up, |word| word.1);
             let down = match groups.get(index + 1) {
                 Some(next) => next[0].0.max(up),
-                None => to.max(last_end),
+                // a verse lingers a moment after its last word, and is
+                // trimmed to the next verse where that comes up sooner
+                None => to.max(last_end) + VERSE_LINGERS,
             };
             TimedCaption {
                 from: up,
@@ -1354,25 +1365,33 @@ mod word_tests {
         assert_eq!(captions[0].text, "Te ando siguiendo");
         // It comes up when the first word is sung, not when the phrase began.
         assert!((captions[0].from - 10.0).abs() < 1e-9);
-        assert!((captions[0].to - 12.5).abs() < 1e-9);
+        assert!((captions[0].to - (12.5 + VERSE_LINGERS)).abs() < 1e-9);
         assert!((captions[0].words[1].0 - 0.5).abs() < 1e-9);
         assert_eq!(captions[0].words[2].2, "siguiendo");
     }
 
     #[test]
-    fn a_long_phrase_is_cut_at_the_words_and_each_part_stays_until_the_next() {
-        let words: Vec<(f64, f64, String)> = (0..8)
+    fn a_phrase_longer_than_a_line_is_cut_at_the_words_and_each_part_stays_until_the_next() {
+        let words: Vec<(f64, f64, String)> = (0..12)
             .map(|i| (i as f64, i as f64 + 0.5, format!("w{i}")))
             .collect();
-        let captions = timed_chunks(0.0, 9.0, &words);
+        let captions = timed_chunks(0.0, 13.0, &words);
         assert_eq!(captions.len(), 2);
-        assert_eq!(captions[0].text, "w0 w1 w2 w3");
-        assert_eq!(captions[1].text, "w4 w5 w6 w7");
+        assert_eq!(captions[0].text, "w0 w1 w2 w3 w4 w5");
+        assert_eq!(captions[1].text, "w6 w7 w8 w9 w10 w11");
         // The first part stays up until the second is sung.
-        assert!((captions[0].to - 4.0).abs() < 1e-9);
-        assert!((captions[1].from - 4.0).abs() < 1e-9);
+        assert!((captions[0].to - 6.0).abs() < 1e-9);
+        assert!((captions[1].from - 6.0).abs() < 1e-9);
         assert!((captions[1].words[0].0).abs() < 1e-9);
-        assert!((captions[1].to - 9.0).abs() < 1e-9);
+        assert!((captions[1].to - (13.0 + VERSE_LINGERS)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_verse_is_never_cut_at_six_words() {
+        let words: Vec<(f64, f64, String)> = (0..9)
+            .map(|i| (i as f64, i as f64 + 0.5, format!("w{i}")))
+            .collect();
+        assert_eq!(timed_chunks(0.0, 9.5, &words).len(), 1);
     }
 
     #[test]
