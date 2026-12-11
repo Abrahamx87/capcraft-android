@@ -49,3 +49,40 @@ def run(d):
         if d.find("Exportar") and not d.find("Subtítulos automáticos") and not d.find("Descargando") and time.time() - start > 60:
             break
     dump(d, "generated")
+
+    # ---- words: pick one, move it, see whether the others stay
+    w, h = d.size
+
+    def clips_on_timeline():
+        out = []
+        for n in d.nodes():
+            x0, y0, x1, y1 = n.box
+            t = n.label()
+            if t and 1690 < y0 < 2120 and x0 > 480 and x1 <= w + 5 and t not in ("Mute clip", "Cover"):
+                out.append((t, n))
+        return out
+
+    d.swipe(800, 1465, 300, 1465, 600)
+    time.sleep(2)
+    print("CLOCK:", [t for t in d.texts() if len(t) == 5 and t[2] == ":"][:1])
+    d.shot("w0-before")
+    cl = clips_on_timeline()
+    print("CLIPS:", [(t, n.box) for t, n in cl])
+    if cl:
+        d.tap(*cl[0][1].centre)
+        time.sleep(1.5)
+        dump(d, "w1-selected")
+        d.shot("w1-selected")
+        attempt(d, "basic", lambda: scroll_tap(d, "Básico"))
+        time.sleep(1.5)
+        d.swipe(700, 1998, 950, 1998, 400)
+        time.sleep(1)
+        d.shot("w2-moved-x")
+        d.swipe(700, 2119, 950, 2119, 400)
+        time.sleep(1)
+        d.shot("w3-moved-y")
+        attempt(d, "done", lambda: d.tap_text("Done", exact=True))
+        time.sleep(1.5)
+        d.shot("w4-after")
+        # zoom it: the Zoom tab
+        attempt(d, "undo", lambda: None)
