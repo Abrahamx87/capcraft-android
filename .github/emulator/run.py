@@ -1,0 +1,41 @@
+"""Installs the emulator APK, gives it a sample video, and runs one scenario from scenarios/."""
+import importlib.util
+import sys
+import traceback
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from device import OUT, PKG, Device, sh  # noqa: E402
+
+scenario = sys.argv[1] if len(sys.argv) > 1 else "smoke"
+OUT.mkdir(exist_ok=True)
+
+sh("adb", "install", "-r", "-g", "dist/app-x86_64.apk", timeout=300)
+for perm in ("READ_MEDIA_VIDEO", "READ_MEDIA_IMAGES", "READ_MEDIA_AUDIO", "RECORD_AUDIO", "POST_NOTIFICATIONS"):
+    sh("adb", "shell", "pm", "grant", PKG, f"android.permission.{perm}", check=False)
+sh("adb", "push", "media/sample.mp4", "/sdcard/Movies/sample.mp4")
+sh("adb", "shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", "file:///sdcard/Movies/sample.mp4", check=False)
+
+d = Device()
+d.start_recording()
+status = 0
+try:
+    spec = importlib.util.spec_from_file_location(scenario, Path(__file__).parent / "scenarios" / f"{scenario}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.run(d)
+except Exception:
+    traceback.print_exc()
+    (OUT / "error.txt").write_text(traceback.format_exc())
+    status = 1
+finally:
+    try:
+        d.shot("end")
+    except Exception:
+        pass
+    d.stop_recording()
+    d.log()
+    crashes = d.crashes()
+    (OUT / "crashes.txt").write_text(crashes or "no crashes")
+    print("CRASHES:", crashes or "none")
+sys.exit(status)

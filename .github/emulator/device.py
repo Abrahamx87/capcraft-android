@@ -1,0 +1,128 @@
+"""A phone driven through adb: taps found by the text on screen, screenshots, a recording, the log."""
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+PKG = "io.github.artcraftandroid.capcraft"
+OUT = Path("out")
+
+
+def sh(*args, check=True, timeout=120):
+    r = subprocess.run(list(args), capture_output=True, text=True, timeout=timeout)
+    if check and r.returncode != 0:
+        raise RuntimeError(f"{args}: {r.stderr or r.stdout}")
+    return r.stdout
+
+
+class Node:
+    def __init__(self, el):
+        self.text = el.get("text", "")
+        self.desc = el.get("content-desc", "")
+        self.clickable = el.get("clickable") == "true"
+        m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", el.get("bounds", ""))
+        self.box = tuple(int(v) for v in m.groups()) if m else (0, 0, 0, 0)
+
+    @property
+    def centre(self):
+        x0, y0, x1, y1 = self.box
+        return (x0 + x1) // 2, (y0 + y1) // 2
+
+    def label(self):
+        return self.text or self.desc
+
+
+class Device:
+    def __init__(self):
+        OUT.mkdir(exist_ok=True)
+        self.n = 0
+        self.size = self._size()
+
+    def _size(self):
+        out = sh("adb", "shell", "wm", "size")
+        w, h = re.search(r"(\d+)x(\d+)", out).groups()
+        return int(w), int(h)
+
+    # --- looking
+    def shot(self, name):
+        self.n += 1
+        path = OUT / f"{self.n:02d}-{name}.png"
+        with open(path, "wb") as f:
+            f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+        return path
+
+    def nodes(self):
+        sh("adb", "shell", "uiautomator", "dump", "/sdcard/ui.xml", check=False)
+        xml = sh("adb", "shell", "cat", "/sdcard/ui.xml", check=False)
+        try:
+            root = ET.fromstring(xml[xml.index("<"):])
+        except Exception:
+            return []
+        return [Node(e) for e in root.iter("node")]
+
+    def texts(self):
+        return [n.label() for n in self.nodes() if n.label()]
+
+    def find(self, label, exact=False):
+        for n in self.nodes():
+            t = n.label()
+            if t and ((t == label) if exact else (label.lower() in t.lower())):
+                return n
+        return None
+
+    def wait_for(self, label, seconds=30, exact=False):
+        end = time.time() + seconds
+        while time.time() < end:
+            n = self.find(label, exact)
+            if n:
+                return n
+            time.sleep(1)
+        return None
+
+    # --- acting
+    def tap(self, x, y):
+        sh("adb", "shell", "input", "tap", str(int(x)), str(int(y)))
+        time.sleep(0.6)
+
+    def tap_text(self, label, exact=False, seconds=15):
+        n = self.wait_for(label, seconds, exact)
+        if not n:
+            raise RuntimeError(f"nothing on screen says {label!r}: {self.texts()}")
+        self.tap(*n.centre)
+        return n
+
+    def swipe(self, x0, y0, x1, y1, ms=300):
+        sh("adb", "shell", "input", "swipe", *(str(int(v)) for v in (x0, y0, x1, y1, ms)))
+        time.sleep(0.5)
+
+    def press(self, x, y, ms=900):
+        self.swipe(x, y, x, y, ms)
+
+    def key(self, name):
+        sh("adb", "shell", "input", "keyevent", name)
+        time.sleep(0.4)
+
+    def type(self, text):
+        sh("adb", "shell", "input", "text", text.replace(" ", "%s"))
+
+    # --- the app
+    def launch(self):
+        sh("adb", "shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1")
+        time.sleep(6)
+
+    def crashes(self):
+        log = sh("adb", "logcat", "-d", "-b", "crash", check=False)
+        return log.strip()
+
+    def log(self, name="logcat.txt"):
+        (OUT / name).write_text(sh("adb", "logcat", "-d", check=False, timeout=60))
+
+    def start_recording(self, name="screen.mp4"):
+        self.rec = subprocess.Popen(["adb", "shell", "screenrecord", "--time-limit", "170", "--bit-rate", "4000000", f"/sdcard/{name}"])
+        self.rec_name = name
+
+    def stop_recording(self):
+        subprocess.run(["adb", "shell", "pkill", "-2", "screenrecord"], capture_output=True)
+        time.sleep(3)
+        sh("adb", "pull", f"/sdcard/{self.rec_name}", str(OUT / self.rec_name), check=False)
