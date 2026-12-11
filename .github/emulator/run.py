@@ -5,6 +5,7 @@ import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).parent / "scenarios"))
 from device import OUT, PKG, Device, sh  # noqa: E402
 
 scenario = sys.argv[1] if len(sys.argv) > 1 else "smoke"
@@ -20,6 +21,10 @@ sh("adb", "shell", "am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER
 import time as _t
 _t.sleep(8)
 print(sh("adb", "shell", "content", "query", "--uri", "content://media/external/video/media", "--projection", "_display_name", check=False))
+
+# a slow emulator makes the launcher "stop responding" and its dialog covers the app: hide those dialogs
+sh("adb", "shell", "settings", "put", "global", "hide_error_dialogs", "1", check=False)
+sh("adb", "shell", "settings", "put", "global", "anr_show_background", "0", check=False)
 
 d = Device()
 d.start_recording()

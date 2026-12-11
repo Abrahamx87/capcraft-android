@@ -158,3 +158,15 @@ def dump(d, tag):
     text = "\n".join(lines)
     (OUT / f"{d.n:02d}-{tag}.txt").write_text(text)
     print(f"--- {tag}\n{text}")
+
+
+def scroll_tap(d, label, y=2250, exact=True, tries=6):
+    """Taps a toolbar item, sliding the toolbar sideways until it is in view."""
+    w, _ = d.size
+    for _ in range(tries):
+        n = d.find(label, exact)
+        if n and n.box[0] >= 0 and n.box[2] <= w + 1:
+            d.tap(*n.centre)
+            return n
+        d.swipe(w * 0.85, y, w * 0.25, y, 250)
+    raise RuntimeError(f"no toolbar item {label!r}: {d.texts()}")
