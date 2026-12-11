@@ -40,11 +40,13 @@ def run(d):
     start = time.time()
     last = ""
     while time.time() - start < 1200:
-        time.sleep(20)
+        time.sleep(10)
         texts = d.texts()
         status = [t for t in texts if any(k in t for k in ("%", "Descarg", "Generando", "Preparando", "Transcrib", "lista", "listos", "Error", "error"))]
         if status != last:
             print(f"[{int(time.time()-start)}s]", status)
+            with open("out/progress.txt", "a") as f:
+                f.write(f"[{int(time.time()-start)}s] {status}\n")
             last = status
         if d.find("Exportar") and not d.find("Subtítulos automáticos") and not d.find("Descargando") and time.time() - start > 60:
             break
@@ -57,14 +59,14 @@ def run(d):
         out = []
         for n in d.nodes():
             x0, y0, x1, y1 = n.box
-            t = n.label()
-            if t and 1690 < y0 < 2120 and x1 <= w + 5 and t not in ("Mute clip", "Cover"):
-                out.append((t, n))
+            if n.clickable and 1690 < y0 < 2130 and 60 < (y1 - y0) < 110 and x1 - x0 > 40 and x1 <= w + 5:
+                out.append((f"{x0}-{x1}@{y0}", n))
         return out
 
-    def pick(label_contains=None, crossing=540):
+    def pick(row=None, crossing=540):
+        """A clip under the playhead; row 0..3 counts the lanes from the top."""
         for t, n in clips_on_timeline():
-            if n.box[0] < crossing < n.box[2] and (label_contains is None or label_contains in t):
+            if n.box[0] < crossing < n.box[2] and (row is None or abs(n.box[1] - (1713 + 100 * row)) < 30):
                 return t, n
         return None
 
@@ -78,7 +80,7 @@ def run(d):
     cl = clips_on_timeline()
     print("CLIPS:", [(t, n.box) for t, n in cl])
 
-    one = pick("subditu") or pick()
+    one = pick(1) or pick()
     print("PICKED:", one and one[0])
     if one:
         d.tap(*one[1].centre)
@@ -106,7 +108,7 @@ def run(d):
     attempt(d, "multi", lambda: scroll_tap(d, "Selección múltiple"))
     time.sleep(1.5)
     d.shot("m0-multi-started")
-    other = pick("los") or pick("automátic")
+    other = pick(2) or pick(3)
     print("OTHER:", other and other[0])
     if other:
         d.press(*other[1].centre, ms=900)
