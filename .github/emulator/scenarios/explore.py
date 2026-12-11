@@ -44,12 +44,14 @@ def run(d):
     d.swipe(w * 0.9, 2250, w * 0.1, 2250)
     time.sleep(1)
     dump(d, "toolbar-end")
-    d.swipe(w * 0.1, 2250, w * 0.9, 2250)
+    for _ in range(3):
+        d.swipe(w * 0.1, 2250, w * 0.95, 2250, 200)
+    time.sleep(1)
     attempt(d, "estilo", lambda: d.tap_text("Estilo", exact=True))
     time.sleep(2)
     dump(d, "estilo")
-    attempt(d, "back", lambda: d.tap_text("Back", exact=True))
-    time.sleep(1)
-    attempt(d, "anim", lambda: d.tap_text("Animaciones", exact=True))
-    time.sleep(2)
-    dump(d, "animaciones")
+    # swipe the sheet's own tabs, looking for the Basic panel
+    for i in range(4):
+        d.swipe(w * 0.9, 1250, w * 0.2, 1250, 250)
+        time.sleep(1)
+        dump(d, f"estilo-tabs-{i}")
