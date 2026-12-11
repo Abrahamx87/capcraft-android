@@ -20,7 +20,15 @@ def run(d):
     open_editor(d)
     add_text(d, "UNO")
     dump(d, "one-text")
-    # --- the Basic panel
-    attempt(d, "basic", lambda: scroll_tap(d, "Básico"))
+    # --- animations: open the sheet to see how it is laid out
+    attempt(d, "anim", lambda: scroll_tap(d, "Animaciones"))
     time.sleep(2)
-    dump(d, "basic-open")
+    dump(d, "anim-open")
+    w, h = d.size
+    # the sheet's tabs sit above its list: try the first tab's first item
+    for label in ("Entrada", "In"):
+        if d.find(label, exact=True):
+            attempt(d, "tab in", lambda: d.tap_text(label, exact=True))
+            break
+    time.sleep(1)
+    dump(d, "anim-in")
