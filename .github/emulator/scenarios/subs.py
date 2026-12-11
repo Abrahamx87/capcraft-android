@@ -29,13 +29,23 @@ def run(d):
     dump(d, "after-quality")
     attempt(d, "from", lambda: d.tap_text("Generar desde"))
     time.sleep(2)
-    dump(d, "from-options")
     attempt(d, "voice", lambda: d.tap_text("Solo la voz"))
     time.sleep(2)
-    attempt(d, "instagram", lambda: d.tap(402, 1190 + 120))
-    time.sleep(2)
-    dump(d, "voice-chosen")
-    for i in range(2):
-        d.swipe(540, 1900, 540, 900, 400)
-        time.sleep(1)
-    dump(d, "scrolled-voice")
+    attempt(d, "more control", lambda: d.tap_text("Más control"))
+    attempt(d, "instagram", lambda: d.tap_text("VOLVER"))
+    attempt(d, "aparecer", lambda: d.tap_text("Aparecer", exact=True))
+    time.sleep(1)
+    d.shot("ready")
+    attempt(d, "go", lambda: d.tap_text("Descargar y generar"))
+    start = time.time()
+    last = ""
+    while time.time() - start < 1200:
+        time.sleep(20)
+        texts = d.texts()
+        status = [t for t in texts if any(k in t for k in ("%", "Descarg", "Generando", "Preparando", "Transcrib", "lista", "listos", "Error", "error"))]
+        if status != last:
+            print(f"[{int(time.time()-start)}s]", status)
+            last = status
+        if d.find("Exportar") and not d.find("Subtítulos automáticos") and not d.find("Descargando") and time.time() - start > 60:
+            break
+    dump(d, "generated")
