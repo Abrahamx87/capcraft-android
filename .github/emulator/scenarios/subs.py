@@ -84,10 +84,10 @@ def run(d):
     cl = clips_on_timeline()
     print("CLIPS:", [(t, n.box) for t, n in cl])
 
-    one = pick("subditu", "de")
-    print("PICKED:", one and one[0])
+    # the timeline is drawn, not exposed: words are tapped where they are, in their lanes, at the playhead
+    one = True
     if one:
-        d.tap(*one[1].centre)
+        d.tap(540, 1851)
         time.sleep(1.5)
         d.shot("w1-selected")
         attempt(d, "basic", lambda: scroll_tap(d, "Básico"))
@@ -112,10 +112,9 @@ def run(d):
     attempt(d, "multi", lambda: scroll_tap(d, "Selección múltiple"))
     time.sleep(1.5)
     d.shot("m0-multi-started")
-    other = pick("los", "automátic")
-    print("OTHER:", other and other[0])
+    other = True
     if other:
-        d.press(*other[1].centre, ms=900)
+        d.press(540, 1951, ms=900)
         time.sleep(1.5)
         d.shot("m1-two-chosen")
         dump(d, "m1-two-chosen")
