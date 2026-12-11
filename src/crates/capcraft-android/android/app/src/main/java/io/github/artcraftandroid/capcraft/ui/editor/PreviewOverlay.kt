@@ -187,7 +187,9 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
                     // the corner buttons of a framed selection come first
                     val framedBox = boxes.firstOrNull { it.clipId == selected }
                         ?.takeIf { vm.selectedRow != io.github.artcraftandroid.capcraft.core.RowKind.MAIN }
-                    val button = framedBox?.let { cornerAt(corners(it, w, h), down.position, 22.dp.toPx()) } ?: -1
+                    // a title has no corner buttons: it is moved, scaled and turned by the fingers on the picture
+                    val isTitle = framedBox?.let { vm.clip(it.clipId)?.kind == "text" } == true
+                    val button = if (isTitle) -1 else framedBox?.let { cornerAt(corners(it, w, h), down.position, 22.dp.toPx()) } ?: -1
                     if (framedBox != null && button == 2) {
                         // turn and scale about the middle, by where the finger goes
                         val middle = Offset((framedBox.cx * w).toFloat(), (framedBox.cy * h).toFloat())
@@ -347,6 +349,8 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
         } else {
             drawPath(path, Color.White, style = Stroke(1.5.dp.toPx()))
             val text = vm.clip(shown.clipId)?.kind == "text"
+            // a title is framed in white and nothing more
+            if (text) return@Canvas
             val r = 12.5f.dp.toPx()
             val icon = 14.dp.toPx()
             // a title's top right edits it; a sticker's animates it

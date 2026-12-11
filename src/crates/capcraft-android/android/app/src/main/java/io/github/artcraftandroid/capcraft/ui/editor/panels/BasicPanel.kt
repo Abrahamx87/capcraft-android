@@ -104,11 +104,11 @@ fun BasicPanel(vm: EditorViewModel) {
         Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.Center) {
             when (tab) {
                 0 -> {
-                    RulerRow("X axis", (x * 100).toFloat(), -300f..300f, { set("offsetX", it / 100.0, "basic-x") }, vm::endGesture)
-                    RulerRow("Y axis", (-y * 100).toFloat(), -300f..300f, { set("offsetY", -it / 100.0, "basic-y") }, vm::endGesture)
+                    RulerRow("X axis", (x * 100).toFloat(), -300f..300f, { set("offsetX", it / 100.0, "basic-x") }, vm::endGesture, step = 0.1f)
+                    RulerRow("Y axis", (-y * 100).toFloat(), -300f..300f, { set("offsetY", -it / 100.0, "basic-y") }, vm::endGesture, step = 0.1f)
                 }
-                1 -> RulerRow(null, (scale * 100).toFloat(), 5f..800f, { set("scale", it / 100.0, "basic-zoom") }, vm::endGesture, unit = "%")
-                else -> RulerRow(null, rotation.toFloat(), -180f..180f, { set("rotation", it.toDouble(), "basic-rotate") }, vm::endGesture, unit = "°")
+                1 -> RulerRow(null, (scale * 100).toFloat(), 5f..800f, { set("scale", it / 100.0, "basic-zoom") }, vm::endGesture, unit = "%", step = 0.1f)
+                else -> RulerRow(null, rotation.toFloat(), -180f..180f, { set("rotation", it.toDouble(), "basic-rotate") }, vm::endGesture, unit = "°", step = 0.1f)
             }
         }
     }

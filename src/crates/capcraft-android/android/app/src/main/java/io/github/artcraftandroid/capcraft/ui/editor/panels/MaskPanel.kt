@@ -402,7 +402,11 @@ private fun MaskAdjust(vm: EditorViewModel, clipId: String, shape: Int, params: 
     }
 }
 
-/** A labelled ruler with its number at the right; the number follows the finger while it moves. */
+/**
+ * A labelled ruler with its number at the right; the number follows the finger while it moves. With a [step]
+ * under one the ruler is a fine one: a tick is a fraction of a unit, a slow drag goes tick by tick and a
+ * quick one goes faster, so a long way and the last bit of it are both easy.
+ */
 @Composable
 internal fun RulerRow(
     label: String?,
@@ -411,6 +415,7 @@ internal fun RulerRow(
     onChange: (Float) -> Unit,
     onDone: () -> Unit,
     unit: String = "",
+    step: Float = 1f,
 ) {
     var held by remember { mutableStateOf<Float?>(null) }
     val shown = held ?: value
@@ -422,19 +427,30 @@ internal fun RulerRow(
         }, {
             held = null
             onDone()
-        }, Modifier.weight(1f))
+        }, Modifier.weight(1f), step)
         Text(
-            "${shown.roundToInt()}$unit",
+            rulerNumber(shown, step) + unit,
             style = Type.Small.copy(color = Palette.Text, fontSize = 13.sp),
             textAlign = TextAlign.End,
-            modifier = Modifier.width(44.dp),
+            modifier = Modifier.width(52.dp),
         )
     }
 }
 
+/** A ruler's number: whole when it is, or with one decimal when the ruler is a fine one. */
+private fun rulerNumber(value: Float, step: Float): String {
+    if (step >= 1f) return value.roundToInt().toString()
+    val tenths = (value * 10).roundToInt()
+    val sign = if (tenths < 0) "-" else ""
+    val whole = abs(tenths) / 10
+    val part = abs(tenths) % 10
+    return if (part == 0) "$sign$whole" else "$sign$whole.$part"
+}
+
 /**
- * A ruler of ticks, one a step and a taller one every fifth, sliding under a fixed cyan needle:
- * dragging it left raises the value. Ticks fade towards the ends.
+ * A ruler of ticks, one a [step] and a taller one every fifth (every tenth on a fine ruler, so one at each
+ * whole number), sliding under a fixed cyan needle: dragging it left raises the value. Ticks fade towards
+ * the ends. A fine ruler (step under one) gives a drag more reach the quicker it goes.
  */
 @Composable
 fun TickRuler(
@@ -443,22 +459,34 @@ fun TickRuler(
     onChange: (Float) -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    step: Float = 1f,
 ) {
     val latest by rememberUpdatedState(value)
+    val fine = step < 1f
     Canvas(
         modifier
             .height(36.dp)
-            .pointerInput(range) {
-                val gap = 7.dp.toPx()
+            .pointerInput(range, step) {
+                val gap = (if (fine) 6.dp else 7.dp).toPx()
+                val slow = 2.dp.toPx()
+                val quick = 14.dp.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    val start = latest
-                    var sent = start
+                    var at = latest
+                    var sent = at
+                    var last = down.position.x
+                    var speed = 0f
                     while (true) {
                         val e = awaitPointerEvent()
                         val c = e.changes.firstOrNull { it.id == down.id } ?: break
                         if (!c.pressed) break
-                        val v = (start - (c.position.x - down.position.x) / gap).roundToInt().toFloat().coerceIn(range)
+                        val dx = c.position.x - last
+                        last = c.position.x
+                        // a fine ruler: slowly, one tick to a gap; quickly, up to eight (smoothed, so one jump is not felt)
+                        speed = speed * 0.7f + abs(dx) * 0.3f
+                        val gain = if (fine) 1f + 7f * ((speed - slow) / (quick - slow)).coerceIn(0f, 1f) else 1f
+                        at = (at - dx / gap * step * gain).coerceIn(range)
+                        val v = ((at / step).roundToInt() * step).coerceIn(range)
                         if (v != sent) {
                             sent = v
                             onChange(v)
@@ -469,7 +497,7 @@ fun TickRuler(
                 }
             },
     ) {
-        val gap = 7.dp.toPx()
+        val gap = (if (fine) 6.dp else 7.dp).toPx()
         val mid = size.width / 2
         val cy = size.height / 2
         // a faint band behind the ticks, fading out at either end, as the reference's rulers lie on
@@ -482,13 +510,15 @@ fun TickRuler(
             ),
         )
         val reach = (mid / gap).toInt() + 1
-        val lo = max(ceil(range.start).toInt(), floor(value).toInt() - reach)
-        val hi = min(floor(range.endInclusive).toInt(), ceil(value).toInt() + reach)
+        val place = value / step
+        val lo = max(ceil(range.start / step).toInt(), floor(place).toInt() - reach)
+        val hi = min(floor(range.endInclusive / step).toInt(), ceil(place).toInt() + reach)
+        val every = if (fine) 10 else 5
         for (k in lo..hi) {
-            val x = mid + (k - value) * gap
+            val x = mid + (k - place) * gap
             if (x < 0f || x > size.width) continue
             val fade = 1f - abs(x - mid) / mid * 0.7f
-            val major = k % 5 == 0
+            val major = k % every == 0
             val h = if (major) 13.dp.toPx() else 8.dp.toPx()
             drawLine(
                 Color.White.copy(alpha = (if (major) 0.85f else 0.4f) * fade),
