@@ -39,10 +39,17 @@ def run(d):
     attempt(d, "done", lambda: d.tap_text("Done", exact=True))
     time.sleep(2)
     dump(d, "text-added")
-    # the text is selected now: tap the preview centre to keep it selected, then look for the Basic panel
-    for label in ("Básico", "Basic"):
-        if d.find(label, exact=True):
-            attempt(d, "basic", lambda: d.tap_text(label, exact=True))
-            break
+    w, h = d.size
+    # the toolbar scrolls sideways: see what is past Duplicar
+    d.swipe(w * 0.9, 2250, w * 0.1, 2250)
+    time.sleep(1)
+    dump(d, "toolbar-end")
+    d.swipe(w * 0.1, 2250, w * 0.9, 2250)
+    attempt(d, "estilo", lambda: d.tap_text("Estilo", exact=True))
     time.sleep(2)
-    dump(d, "basic")
+    dump(d, "estilo")
+    attempt(d, "back", lambda: d.tap_text("Back", exact=True))
+    time.sleep(1)
+    attempt(d, "anim", lambda: d.tap_text("Animaciones", exact=True))
+    time.sleep(2)
+    dump(d, "animaciones")
