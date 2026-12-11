@@ -122,7 +122,36 @@ def run(d):
         time.sleep(1.5)
         d.shot("m1-two-chosen")
         dump(d, "m1-two-chosen")
-        # drag anywhere on the preview: the chosen ones move together
-        d.swipe(540, 1000, 440, 1100, 500)
+        # a third word joins, then all of them are dragged together on the preview
+        lanes = clip_lanes(d)
+        if len(lanes) >= 3:
+            d.press(540, lanes[2], ms=900)
+            time.sleep(1.5)
+        d.shot("m2-three-chosen")
+        dump(d, "m2-three-chosen")
+        d.swipe(540, 1000, 640, 1150, 500)
         time.sleep(1.5)
-        d.shot("m2-moved-together")
+        d.shot("m3-moved-together")
+
+    # ---- leave multi-select and export, to see the words survive it
+    attempt(d, "deselect", lambda: d.tap_text("Deseleccionar todo"))
+    time.sleep(1.5)
+    attempt(d, "export", lambda: d.tap_text("Exportar", exact=True))
+    time.sleep(3)
+    dump(d, "x0-export-sheet")
+    for label in ("Exportar", "Export", "Iniciar"):
+        n = None
+        for cand in d.nodes():
+            if cand.label() == label and cand.box[1] > 1500:
+                n = cand
+                break
+        if n:
+            d.tap(*n.centre)
+            break
+    start = time.time()
+    while time.time() - start < 300:
+        time.sleep(10)
+        texts = d.texts()
+        if any("listo" in t.lower() or "guardad" in t.lower() or "error" in t.lower() or "falló" in t.lower() for t in texts):
+            break
+    dump(d, "x1-export-end")
