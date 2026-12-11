@@ -107,9 +107,29 @@ class Device:
         sh("adb", "shell", "input", "text", text.replace(" ", "%s"))
 
     # --- the app
+    def settle(self):
+        """A freshly booted emulator often shows 'isn't responding' dialogs: wait them out."""
+        for _ in range(6):
+            texts = self.texts()
+            if any("isn't responding" in t or "not responding" in t for t in texts):
+                n = self.find("Wait", exact=True)
+                if n:
+                    self.tap(*n.centre)
+                time.sleep(3)
+            else:
+                return
+
     def launch(self):
-        sh("adb", "shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1")
-        time.sleep(6)
+        time.sleep(10)
+        self.settle()
+        for attempt in range(3):
+            sh("adb", "shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1")
+            time.sleep(6)
+            self.settle()
+            if self.wait_for("Nuevo video", 20):
+                return
+            sh("adb", "shell", "am", "force-stop", PKG)
+        raise RuntimeError("the app never showed its home screen")
 
     def crashes(self):
         log = sh("adb", "logcat", "-d", "-b", "crash", check=False)
