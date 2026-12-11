@@ -170,3 +170,23 @@ def scroll_tap(d, label, y=2250, exact=True, tries=6):
             return n
         d.swipe(w * 0.85, y, w * 0.25, y, 250)
     raise RuntimeError(f"no toolbar item {label!r}: {d.texts()}")
+
+
+def clip_lanes(d, x=540, top=1700, bottom=2140):
+    """Where the playhead crosses a clip: the middle of each run of clip-coloured pixels down the playhead
+    (the timeline is drawn on a canvas, so it is read from the picture)."""
+    from PIL import Image
+
+    path = d.shot("lanes")
+    im = Image.open(path).convert("RGB")
+    runs, start = [], None
+    for y in range(top, bottom):
+        r, g, b = im.getpixel((x + 6, y))  # a little off the playhead line itself
+        orange = r > 190 and 110 < g < 175 and b < 60
+        if orange and start is None:
+            start = y
+        if not orange and start is not None:
+            if y - start > 30:
+                runs.append((start + y) // 2)
+            start = None
+    return runs

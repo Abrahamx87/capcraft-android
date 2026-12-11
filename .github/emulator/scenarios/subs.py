@@ -2,7 +2,7 @@
 import re
 import time
 
-from device import dump, scroll_tap
+from device import clip_lanes, dump, scroll_tap
 from explore import attempt, open_editor
 
 
@@ -85,9 +85,11 @@ def run(d):
     print("CLIPS:", [(t, n.box) for t, n in cl])
 
     # the timeline is drawn, not exposed: words are tapped where they are, in their lanes, at the playhead
-    one = True
+    lanes = clip_lanes(d)
+    print("LANES:", lanes)
+    one = len(lanes) >= 1
     if one:
-        d.tap(540, 1851)
+        d.tap(540, lanes[0])
         time.sleep(1.5)
         d.shot("w1-selected")
         attempt(d, "basic", lambda: scroll_tap(d, "Básico"))
@@ -112,9 +114,11 @@ def run(d):
     attempt(d, "multi", lambda: scroll_tap(d, "Selección múltiple"))
     time.sleep(1.5)
     d.shot("m0-multi-started")
-    other = True
+    lanes = clip_lanes(d)
+    print("LANES (multi):", lanes)
+    other = len(lanes) >= 2
     if other:
-        d.press(540, 1951, ms=900)
+        d.press(540, lanes[1], ms=900)
         time.sleep(1.5)
         d.shot("m1-two-chosen")
         dump(d, "m1-two-chosen")
