@@ -8,6 +8,22 @@ sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent / "scenarios"))
 from device import OUT, PKG, Device, sh  # noqa: E402
 
+class Tee:
+    def __init__(self, *streams):
+        self.streams = streams
+
+    def write(self, text):
+        for st in self.streams:
+            st.write(text)
+            st.flush()
+
+    def flush(self):
+        pass
+
+
+Path("out").mkdir(exist_ok=True)
+sys.stdout = Tee(sys.stdout, open("out/stdout.txt", "a"))
+
 scenario = sys.argv[1] if len(sys.argv) > 1 else "smoke"
 OUT.mkdir(exist_ok=True)
 

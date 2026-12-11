@@ -80,6 +80,7 @@ def run(d):
     time.sleep(2)
     print("CLOCK:", clock())
     d.shot("w0-before")
+    dump(d, "w0-nodes")
     cl = clips_on_timeline()
     print("CLIPS:", [(t, n.box) for t, n in cl])
 
