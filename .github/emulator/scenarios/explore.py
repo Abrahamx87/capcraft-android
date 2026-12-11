@@ -1,4 +1,4 @@
-"""Walks from the home screen into a new project and writes down every screen on the way."""
+"""Walks from the home screen into a new project, adds a text, and writes down every screen on the way."""
 import time
 
 from device import dump
@@ -13,16 +13,23 @@ def attempt(d, name, fn):
         return False
 
 
-def run(d):
+def open_editor(d):
     d.launch()
-    attempt(d, "new video", lambda: d.tap_text("Nuevo video"))
+    d.tap_text("Nuevo video")
     time.sleep(3)
-    dump(d, "picker")
-    # the first video in the grid, then Agregar
     w, h = d.size
     d.tap(w * 0.15, h * 0.2)
     time.sleep(1)
-    dump(d, "picked")
-    attempt(d, "add", lambda: d.tap_text("Agregar"))
-    time.sleep(8)
-    dump(d, "editor")
+    d.tap_text("Agregar")
+    d.wait_for("Exportar", 40)
+    time.sleep(2)
+
+
+def run(d):
+    open_editor(d)
+    attempt(d, "texto tab", lambda: d.tap_text("Texto", exact=True))
+    time.sleep(2)
+    dump(d, "text-menu")
+    attempt(d, "add text row", lambda: d.tap_text("Agregar texto"))
+    time.sleep(2)
+    dump(d, "after-add-text")
