@@ -29,6 +29,7 @@ import io.github.artcraftandroid.capcraft.core.ClipBox
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.editor.panels.captionReach
+import io.github.artcraftandroid.capcraft.ui.editor.panels.keyedProperties
 import io.github.artcraftandroid.capcraft.ui.editor.panels.ownMark
 import io.github.artcraftandroid.capcraft.ui.editor.panels.wordClipIds
 import kotlin.math.abs
@@ -108,24 +109,25 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
     fun push(next: ClipBox) {
         val clip = vm.clip(next.clipId)
         val ops = org.json.JSONArray()
-        if (clip != null && clip.keysUs.isNotEmpty()) {
-            val at = ((vm.playhead - clip.startUs).toDouble() / clip.durationUs.coerceAtLeast(1)).coerceIn(0.0, 1.0)
-            for ((property, value) in listOf(
-                "offsetX" to next.offsetX, "offsetY" to next.offsetY,
-                "scale" to next.scale, "rotation" to normalise(next.rotation),
-            )) {
+        // a property with keys of its own is set at its key under the playhead; the rest where the clip stands.
+        // A title that only fades in has no keys on its place, so moving it moves it for good
+        val keyed = if (clip != null && clip.keysUs.isNotEmpty()) keyedProperties(vm.clipJson(next.clipId)) else emptySet()
+        val at = if (clip != null) ((vm.playhead - clip.startUs).toDouble() / clip.durationUs.coerceAtLeast(1)).coerceIn(0.0, 1.0) else 0.0
+        val plain = JSONObject().put("op", "setClipTransform").put("clipId", next.clipId)
+        for ((property, value) in listOf(
+            "offsetX" to next.offsetX, "offsetY" to next.offsetY,
+            "scale" to next.scale, "rotation" to normalise(next.rotation),
+        )) {
+            if (property in keyed) {
                 ops.put(
                     JSONObject().put("op", "setClipKey").put("clipId", next.clipId).put("property", property)
                         .put("at", at).put("value", value),
                 )
+            } else {
+                plain.put(property, value)
             }
-        } else {
-            ops.put(
-                JSONObject().put("op", "setClipTransform").put("clipId", next.clipId)
-                    .put("offsetX", next.offsetX).put("offsetY", next.offsetY)
-                    .put("scale", next.scale).put("rotation", normalise(next.rotation)),
-            )
         }
+        if (plain.length() > 2) ops.put(plain)
         val others = captionReach(vm, next.clipId, placement = true).filter { it != next.clipId }
         for (other in others) {
             ops.put(

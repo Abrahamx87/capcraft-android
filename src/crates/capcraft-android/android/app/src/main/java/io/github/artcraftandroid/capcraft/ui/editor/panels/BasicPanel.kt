@@ -32,6 +32,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
+ * The properties of a clip that have keys of their own, from its JSON. A title with an In animation has keys on
+ * its opacity only: moving it must set where it stands, not add a key for the place at the playhead, which
+ * would have it glide from one place to another as the video plays. Only a property that is keyed is edited by key.
+ */
+internal fun keyedProperties(json: JSONObject?): Set<String> {
+    val keys = json?.optJSONArray("keys") ?: return emptySet()
+    return (0 until keys.length()).mapNotNull { keys.optJSONObject(it)?.optString("property")?.takeIf { p -> p.isNotEmpty() } }.toSet()
+}
+
+/**
  * Basic, Transform's Advanced: where the selected clip sits on rulers. Position across and up (in
  * hundredths of the frame), Zoom (per cent) and Rotate (degrees); a clip with keyframes is set at
  * its key under the playhead, added there if missing.
@@ -55,7 +65,7 @@ fun BasicPanel(vm: EditorViewModel) {
 
     /** Sets the clip's [property] to [value]: on its key under the playhead when it has keys. */
     fun set(property: String, value: Double, gesture: String?) {
-        if (clip.keysUs.isNotEmpty()) {
+        if (property in keyedProperties(json)) {
             val at = ((vm.playhead - clip.startUs).toDouble() / clip.durationUs.coerceAtLeast(1)).coerceIn(0.0, 1.0)
             vm.command(
                 JSONObject().put("op", "setClipKey").put("clipId", clip.id).put("property", property).put("at", at).put("value", value),
@@ -67,19 +77,20 @@ fun BasicPanel(vm: EditorViewModel) {
     }
 
     fun reset() {
-        if (clip.keysUs.isNotEmpty()) {
-            val batch = JSONArray()
-            listOf("offsetX" to 0.0, "offsetY" to 0.0, "scale" to 1.0, "rotation" to 0.0).forEach { (p, v) ->
-                val at = ((vm.playhead - clip.startUs).toDouble() / clip.durationUs.coerceAtLeast(1)).coerceIn(0.0, 1.0)
+        // a property with keys of its own is set at its key under the playhead; the others where the clip stands
+        val keyed = keyedProperties(json)
+        val batch = JSONArray()
+        val at = ((vm.playhead - clip.startUs).toDouble() / clip.durationUs.coerceAtLeast(1)).coerceIn(0.0, 1.0)
+        val plain = JSONObject().put("op", "setClipTransform").put("clipId", clip.id)
+        listOf("offsetX" to 0.0, "offsetY" to 0.0, "scale" to 1.0, "rotation" to 0.0).forEach { (p, v) ->
+            if (p in keyed) {
                 batch.put(JSONObject().put("op", "setClipKey").put("clipId", clip.id).put("property", p).put("at", at).put("value", v))
+            } else {
+                plain.put(p, v)
             }
-            vm.command(JSONObject().put("op", "batch").put("commands", batch))
-        } else {
-            vm.command(
-                JSONObject().put("op", "setClipTransform").put("clipId", clip.id)
-                    .put("offsetX", 0.0).put("offsetY", 0.0).put("scale", 1.0).put("rotation", 0.0),
-            )
         }
+        if (plain.length() > 2) batch.put(plain)
+        vm.command(JSONObject().put("op", "batch").put("commands", batch))
     }
 
     PanelFrame("Basic", vm, height = 210.dp, left = {
