@@ -58,20 +58,31 @@ def run(d):
         for n in d.nodes():
             x0, y0, x1, y1 = n.box
             t = n.label()
-            if t and 1690 < y0 < 2120 and x0 > 480 and x1 <= w + 5 and t not in ("Mute clip", "Cover"):
+            if t and 1690 < y0 < 2120 and x1 <= w + 5 and t not in ("Mute clip", "Cover"):
                 out.append((t, n))
         return out
 
+    def pick(label_contains=None, crossing=540):
+        for t, n in clips_on_timeline():
+            if n.box[0] < crossing < n.box[2] and (label_contains is None or label_contains in t):
+                return t, n
+        return None
+
+    def clock():
+        return [t for t in d.texts() if len(t) == 5 and t[2] == ":"][:1]
+
     d.swipe(800, 1465, 300, 1465, 600)
     time.sleep(2)
-    print("CLOCK:", [t for t in d.texts() if len(t) == 5 and t[2] == ":"][:1])
+    print("CLOCK:", clock())
     d.shot("w0-before")
     cl = clips_on_timeline()
     print("CLIPS:", [(t, n.box) for t, n in cl])
-    if cl:
-        d.tap(*cl[0][1].centre)
+
+    one = pick("subditu") or pick()
+    print("PICKED:", one and one[0])
+    if one:
+        d.tap(*one[1].centre)
         time.sleep(1.5)
-        dump(d, "w1-selected")
         d.shot("w1-selected")
         attempt(d, "basic", lambda: scroll_tap(d, "Básico"))
         time.sleep(1.5)
@@ -81,8 +92,28 @@ def run(d):
         d.swipe(700, 2119, 950, 2119, 400)
         time.sleep(1)
         d.shot("w3-moved-y")
+        attempt(d, "zoom tab", lambda: d.tap_text("Zoom", exact=True))
+        time.sleep(1)
+        dump(d, "w4-zoom-tab")
+        d.swipe(700, 1998, 900, 1998, 400)
+        time.sleep(1)
+        d.shot("w5-zoomed")
         attempt(d, "done", lambda: d.tap_text("Done", exact=True))
         time.sleep(1.5)
-        d.shot("w4-after")
-        # zoom it: the Zoom tab
-        attempt(d, "undo", lambda: None)
+        d.shot("w6-after")
+
+    # ---- several at once: select all the titles, then move them together on screen
+    attempt(d, "multi", lambda: scroll_tap(d, "Selección múltiple"))
+    time.sleep(1.5)
+    d.shot("m0-multi-started")
+    other = pick("los") or pick("automátic")
+    print("OTHER:", other and other[0])
+    if other:
+        d.press(*other[1].centre, ms=900)
+        time.sleep(1.5)
+        d.shot("m1-two-chosen")
+        dump(d, "m1-two-chosen")
+        # drag anywhere on the preview: the chosen ones move together
+        d.swipe(540, 1000, 440, 1100, 500)
+        time.sleep(1.5)
+        d.shot("m2-moved-together")

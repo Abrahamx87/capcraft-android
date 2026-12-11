@@ -766,7 +766,8 @@ private fun LookChip(l: CaptionLook, selected: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         if (l.name == "Default") {
-            Text("Default", style = Type.Body.copy(color = Palette.Text))
+            // "Predeterminado" is long: one line, a little smaller, so it stays inside its tile
+            Text("Default", style = Type.Body.copy(color = Palette.Text, fontSize = 11.sp), maxLines = 1, softWrap = false)
             return@Box
         }
         if (l.lyrics) {
