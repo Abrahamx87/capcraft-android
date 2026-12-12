@@ -110,6 +110,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
   «Bajar cambios de la nube». El token de GitHub lo pone Abraham dentro de la app; **nunca** lo pidas ni lo guardes.
 
 ### Cómo quiere Abraham sus lyric videos (para la nube y las plantillas)
+- Guía completa de miniaturas y lyric videos: `ESTILO.md` del repo privado https://github.com/Abrahamx87/lyric-render/blob/main/ESTILO.md
 - Letras como **capas de texto editables** (los detalles finos los ajusta él en la app).
 - Fuente Spire para la letra; marca de agua «@ABRAHAM CT» en Ethnocentric debajo del texto; filtros «Tono oscuro» y
   «4K»; animaciones Aparecer/Desaparecer (fundidos) sin subir ni escalar; una sola línea centrada, blanca con brillo.
