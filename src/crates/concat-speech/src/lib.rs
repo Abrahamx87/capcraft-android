@@ -18,6 +18,7 @@
 //! speak.
 
 #[cfg(feature = "chatterbox")]
+pub mod align;
 pub mod chatterbox;
 pub mod transcribe;
 pub mod tts;

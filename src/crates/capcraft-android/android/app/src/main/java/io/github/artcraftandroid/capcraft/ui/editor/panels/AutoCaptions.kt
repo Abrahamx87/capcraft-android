@@ -403,6 +403,8 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
     // a song's words are set in capitals, as Instagram's lyrics are: that look is the one the sheet starts from
     // for lyrics, until another is chosen. A caption for speech starts from the plain one
     var lookChosen by remember { mutableStateOf(false) }
+    // the lyric the person pastes: the words come out as written, timed against what is sung
+    var lyricText by remember { mutableStateOf("") }
     // a glow, opacity, font and animation for the captions about to be made
     val extras = remember { CaptionExtras() }
     // the job in hand lives apart from this sheet (Jobs): it goes on when the sheet is closed
@@ -511,7 +513,9 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
         Jobs.scope.launch(Threads.commands) {
             runCatching {
                 setCaptionLanguage(lang)
-                if (lyrics || voiceOnly) s.autoLyrics(m.id, replace && existing > 0, listener) else s.autoCaptions(m.id, replace && existing > 0, listener)
+                if ((lyrics || voiceOnly) && lyricText.isNotBlank()) s.autoLyricsFrom(m.id, replace && existing > 0, lyricText, listener)
+                else if (lyrics || voiceOnly) s.autoLyrics(m.id, replace && existing > 0, listener)
+                else s.autoCaptions(m.id, replace && existing > 0, listener)
             }
                 .onFailure { e -> launch(Dispatchers.Main) { Jobs.end(run, failure = e.userMessage); vm.message = e.userMessage } }
         }
@@ -625,6 +629,29 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                         }
                     }
                     Spacer(Modifier.height(4.dp))
+                }
+                Spacer(Modifier.height(12.dp))
+                Card {
+                    Text("Lyrics (optional)", style = Type.Small.copy(color = Palette.TextSecondary), modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 2.dp))
+                    Text(
+                        "Paste the lyrics, one verse per line: the words come out just as you wrote them and are timed to the song",
+                        style = Type.Body.copy(fontSize = 12.sp, color = Palette.TextSecondary),
+                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
+                    )
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = lyricText,
+                        onValueChange = { lyricText = it.take(20000) },
+                        textStyle = Type.Body.copy(color = Palette.Text),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Palette.Accent),
+                        decorationBox = { inner ->
+                            Box {
+                                if (lyricText.isEmpty()) Text("Paste the lyrics here", style = Type.Body.copy(color = Palette.TextSecondary))
+                                inner()
+                            }
+                        },
+                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp).fillMaxWidth().height(120.dp)
+                            .clip(RoundedCornerShape(8.dp)).background(Color(0xFF3A3A3A)).padding(12.dp),
+                    )
                 }
             }
             Spacer(Modifier.height(12.dp))

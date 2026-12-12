@@ -981,23 +981,32 @@ const MOST_MOVED_TO_VOICE: f64 = 2.0;
 /// A verse's start drawn to where the voice is heard to begin. Whisper times a
 /// word from where the one before it ended, so a verse after a pause came up
 /// while the singer was still silent; the voice detector knows the onset.
-fn start_on_voice(start: f64, end: f64, words: usize, speech: &[(f64, f64)]) -> f64 {
-    let Some(&(onset, _)) = speech.iter().find(|(_, to)| *to > start + 0.05) else {
+fn start_on_voice(start: f64, end: f64, words: usize, speech: &[(f64, f64)], not_before: f64) -> f64 {
+    let Some(&(onset, to)) = speech.iter().find(|(_, to)| *to > start + 0.05) else {
         return start;
     };
     let room = 0.12 * words as f64;
     if onset > start && onset - start <= MOST_MOVED_TO_VOICE && end - onset >= room {
-        onset
-    } else {
-        start
+        return onset;
     }
+    // The aligner can also come in a little late: a voice heard to begin
+    // just before the verse is where it begins, but never before the verse
+    // before it ended.
+    if onset < start && to > start && start - onset <= MOST_PULLED_EARLIER {
+        return onset.max(not_before).min(start);
+    }
+    start
 }
+
+/// The farthest a verse is moved earlier to start where the voice does.
+const MOST_PULLED_EARLIER: f64 = 0.5;
 
 /// A song's segments recut as verses, each a [`Segment`] of its own with the
 /// words timed inside it: where whisper cut is not where the singer
 /// breathes. Segments with no word times pass through as they are.
 fn into_verses(segments: Vec<Segment>, speech: &[(f64, f64)]) -> Vec<Segment> {
     let mut out = Vec::with_capacity(segments.len());
+    let mut previous_end = 0.0;
     for segment in segments {
         if segment.words.is_empty() {
             out.push(segment);
@@ -1016,9 +1025,9 @@ fn into_verses(segments: Vec<Segment>, speech: &[(f64, f64)]) -> Vec<Segment> {
             verses::spread_if_degenerate(&mut words);
             let first = words[0].0;
             let last = words.last().map_or(first, |word| word.1);
-            let onset = start_on_voice(first, last, words.len(), speech);
-            if onset > first && last > first {
-                // The words keep their proportions in the shorter span.
+            let onset = start_on_voice(first, last, words.len(), speech, previous_end);
+            if onset != first && last > onset {
+                // The words keep their proportions in the new span.
                 let scale = (last - onset) / (last - first);
                 for word in &mut words {
                     word.0 = onset + (word.0 - first) * scale;
@@ -1035,6 +1044,7 @@ fn into_verses(segments: Vec<Segment>, speech: &[(f64, f64)]) -> Vec<Segment> {
             if end <= start {
                 continue;
             }
+            previous_end = end;
             out.push(Segment {
                 start,
                 end,
@@ -1324,6 +1334,29 @@ mod tests {
         // Each starts where its first word is sung, and holds its own words.
         assert!((verses[1].start - 4.2).abs() < 1e-9);
         assert_eq!(verses[1].words.len(), 5);
+    }
+
+    #[test]
+    fn a_verse_that_came_in_a_little_late_starts_where_the_voice_did() {
+        let words: Vec<Word> = ["todos", "vos", "esta", "vez"]
+            .iter()
+            .enumerate()
+            .map(|(i, text)| Word {
+                start: 13.0 + i as f64 * 0.5,
+                end: 13.0 + (i + 1) as f64 * 0.5,
+                text: (*text).to_owned(),
+            })
+            .collect();
+        let segment = Segment {
+            start: 13.0,
+            end: 15.0,
+            text: "todos vos esta vez".to_owned(),
+            words,
+        };
+        // the voice began at 12.6, and the verse before it ended at 11
+        let verses = into_verses(vec![segment], &[(12.6, 15.0)]);
+        assert!((verses[0].start - 12.6).abs() < 1e-9, "{:?}", verses[0]);
+        assert!((verses[0].end - 15.0).abs() < 1e-9);
     }
 
     #[test]

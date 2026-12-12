@@ -399,6 +399,27 @@ pub(crate) struct TimedCaption {
     pub words: Vec<(f64, f64, String)>,
 }
 
+/// One verse of a lyric the person gave, as the caption that holds it: the
+/// words come up at the time each is sung, and the verse goes a moment after
+/// the last (or sooner, where the next one comes up).
+fn timed_verse(words: &[(f64, f64, String)]) -> TimedCaption {
+    let up = words.first().map_or(0.0, |word| word.0);
+    let last_end = words.last().map_or(up, |word| word.1);
+    TimedCaption {
+        from: up,
+        to: last_end + VERSE_LINGERS,
+        text: words
+            .iter()
+            .map(|word| word.2.as_str())
+            .collect::<Vec<_>>()
+            .join(" "),
+        words: words
+            .iter()
+            .map(|word| ((word.0 - up).max(0.0), (word.1 - up).max(0.0), word.2.clone()))
+            .collect(),
+    }
+}
+
 /// A sung phrase cut into captions of a few words each, at the words:
 /// each caption comes up when its first word is sung and stays until the
 /// next one comes up (the last, until `to`). `words` are timeline seconds,
@@ -477,7 +498,7 @@ impl MobileSession {
         replace: bool,
         listener: Arc<dyn SpeechListener>,
     ) -> Result<(), MobileError> {
-        self.caption(model_id, replace, false, listener)
+        self.caption(model_id, replace, false, None, listener)
     }
 
     /// Lyrics: [`MobileSession::auto_captions`] of what is sung, with the
@@ -488,7 +509,28 @@ impl MobileSession {
         replace: bool,
         listener: Arc<dyn SpeechListener>,
     ) -> Result<(), MobileError> {
-        self.caption(model_id, replace, true, listener)
+        self.caption(model_id, replace, true, None, listener)
+    }
+
+    /// [`MobileSession::auto_lyrics`] with the lyric the person gives: what
+    /// is sung is heard only to time it, and the captions say the lyric's own
+    /// words, a verse to a line. When the lyric has nothing in common with
+    /// what is heard, what is heard is captioned as it is.
+    pub fn auto_lyrics_from(
+        self: Arc<Self>,
+        model_id: String,
+        replace: bool,
+        lyric: String,
+        listener: Arc<dyn SpeechListener>,
+    ) -> Result<(), MobileError> {
+        let lyric = lyric.trim().to_owned();
+        self.caption(
+            model_id,
+            replace,
+            true,
+            (!lyric.is_empty()).then_some(lyric),
+            listener,
+        )
     }
 }
 
@@ -500,6 +542,7 @@ impl MobileSession {
         model_id: String,
         replace: bool,
         lyrics: bool,
+        given: Option<String>,
         listener: Arc<dyn SpeechListener>,
     ) -> Result<(), MobileError> {
         let dirs = context()?.dirs.clone();
@@ -530,6 +573,28 @@ impl MobileSession {
                     });
                     match result {
                         Ok(segments) => {
+                            // The lyric the person gave is set to the times
+                            // heard here; where it does not match what was
+                            // heard, what was heard is captioned instead.
+                            if let Some(lyric) = &given {
+                                let sung: Vec<(f64, f64, String)> = segments
+                                    .iter()
+                                    .filter(|segment| !is_sound_tag(segment.text.trim()))
+                                    .flat_map(|segment| segment.words.iter())
+                                    .map(|word| {
+                                        (
+                                            start + word.start / speed.max(1e-6),
+                                            start + word.end / speed.max(1e-6),
+                                            word.text.clone(),
+                                        )
+                                    })
+                                    .collect();
+                                let verses = concat_speech::align::align(lyric, &sung);
+                                if !verses.is_empty() {
+                                    captions.extend(verses.iter().map(|verse| timed_verse(verse)));
+                                    continue;
+                                }
+                            }
                             for segment in segments {
                                 let text = segment.text.trim().to_owned();
                                 if text.is_empty() || is_sound_tag(&text) {
@@ -582,7 +647,7 @@ impl MobileSession {
                 // Whisper sometimes loops, saying one line again and again over
                 // a stretch it cannot make out. A line said a third time in a
                 // row is that loop, not the song, and is dropped.
-                {
+                if given.is_none() {
                     let mut kept: Vec<TimedCaption> = Vec::with_capacity(captions.len());
                     for caption in captions {
                         let same = |other: &TimedCaption| {
