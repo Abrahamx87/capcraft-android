@@ -1,0 +1,128 @@
+# AGENTS.md · Exynos: contexto completo para cualquier IA
+
+## 0. Si eres una IA nueva (ChatGPT, Codex, Kimi, Claude u otra): empieza aquí
+
+Este archivo es el punto de entrada de este repositorio. Abraham trabaja varios proyectos que se conectan entre sí;
+este bloque es igual en todos sus repos para que tengas el mapa completo sin adivinar. Después de este bloque viene
+lo específico de **este** proyecto. _Última actualización: 12 de diciembre de 2026 (hecha por Claude)._
+
+### Quién es Abraham y cómo trabajar con él
+- Abraham (GitHub **Abrahamx87**, marca **Abraham CT**) es el dueño de todo y decide. Estudia Ingeniería en
+  Ciberseguridad, pero en estos proyectos se considera **poco técnico**: explícale con palabras sencillas, paso a
+  paso, y toma tú las decisiones técnicas recomendando la mejor opción.
+- Habla siempre en **español**, con tono alegre y positivo. Cuando le des opciones, ponlas con incisos a), b), c).
+- Cada vez que le pidas entrar a algún lado (GitHub, Actions, una página, una app), dale **el link exacto**.
+- Trabaja casi siempre **desde su celular Samsung Galaxy S25 Ultra** (One UI), a veces desde su laptop
+  (Dell Latitude 5320 con Windows 11 y Kubuntu, sin tarjeta gráfica dedicada). Escucha con la bocina del celular.
+- Prioriza la **calidad sobre la rapidez**: prefiere que tardes más pero que quede profesional. Es muy detallista
+  (nota mini ruidos, desfases, tirones de animación). Que todo se sienta fluido y "de app profesional".
+- Sus apps y webs son **para uso personal**: no se publican en tiendas ni se monetizan.
+- No le gusta entrar a GitHub: prefiere **aprobar desde el chat**. Explícale qué cambia y pregúntale antes de
+  algo que no se pueda deshacer (fusionar, publicar, borrar).
+- Hace música con IA para su canal de YouTube **Abraham CT Music** (corridos tumbados/bélicos, covers con voces
+  clonadas, lyric videos y miniaturas). Artistas confían en él: errores de sincronía o calidad son inaceptables.
+
+### Mapa de proyectos (todos en https://github.com/Abrahamx87)
+| Proyecto | Qué es | Repo | Rama de trabajo |
+|---|---|---|---|
+| **Opsound** | Reproductor de música local para Android (Kotlin + Compose + Media3) | https://github.com/Abrahamx87/mi-reproductor (público) | `main` |
+| **Arcadia** | Estudio multipista estilo BandLab: web (PWA) + APK con Capacitor | https://github.com/Abrahamx87/Arcadia (público) | `main` |
+| **Abraham CT Music** (web, antes "ABRAHAM MUSIC IA") | Plataforma propia tipo Kits AI: aislar voces, convertir/clonar voces (Applio/RVC) en Modal | https://github.com/Abrahamx87/Abraham-CT-IA (**privado**) | ramas + PR a `main` |
+| **Exynos** (antes CapCraft) | Editor de video Android tipo CapCut (fork de capcraft-android, Rust + Kotlin) | https://github.com/Abrahamx87/capcraft-android (público) | **`espanol`** |
+| **lyric-render** | Motor de lyric videos/miniaturas en Python + nube de proyectos de Exynos + "oídos" (`tools/escuchar.py`) | https://github.com/Abrahamx87/lyric-render (**privado**) | `main` |
+
+Cómo se conectan:
+- La web **Abraham CT Music** tiene «✈ Mandar a Arcadia» en cada pista: abre la app Arcadia (`arcadia://recibir`)
+  o la web de Arcadia con `#recibir={u,n,de}`, y Arcadia baja la pista al proyecto que Abraham elija.
+- **Opsound** sirve de selector de canciones: cuando una página (por ejemplo la web) pide un audio, Opsound aparece
+  junto a «Archivos» para elegir desde su biblioteca.
+- **Exynos** sube/baja proyectos a la "nube" (carpeta `proyectos/` del repo privado **lyric-render**, con un token
+  que Abraham pone dentro de la app). Ahí una IA puede editar el `concat.json` y Abraham ve los cambios en la app.
+- Opsound, Arcadia y Exynos se **actualizan solos dentro de la app** desde GitHub Releases (sin desinstalar).
+  Abraham quiere que las actualizaciones lleguen en segundos y descarguen rápido.
+
+### Reglas que aplican en todos los repos
+- **Secretos jamás** en el repo, commits, capturas ni chat (tokens de GitHub/Modal, llaves de firma, API keys).
+  Los pone Abraham en *Settings → Secrets* de GitHub o en el Secret de Modal.
+- **Identidad de commits:** usa la identidad de tu propia herramienta (bot). **Nunca** pongas como autor un correo
+  inventado tipo `abraham@users.noreply.github.com`: GitHub lo asoció a otra persona real y confundió a Abraham.
+- **Documenta al mismo tiempo que trabajas:** al terminar cada cambio, actualiza la sección «Estado y pendientes»
+  de este archivo (y en Abraham-CT-IA, `docs/ESTADO.md` y `docs/BITACORA.md`). Escribe qué se hizo, qué se probó de
+  verdad y qué falta, para que la siguiente IA continúe sin adivinar.
+- Si algo no lo pudiste probar (celular real, GPU, compilación), **dilo claro**; nunca des a entender que se probó.
+- Antes de cada commit revisa que no vayan audios, modelos, videos pesados ni secretos.
+
+
+---
+
+## 1. Exynos (este repo: fork de `capcraft-android`, rama `espanol`)
+
+Editor de video para Android **tipo CapCut**, basado en el proyecto open source CapCraft
+(https://github.com/artcraft-android/capcraft-android, licencia AGPL-3.0). Abraham lo modifica a su gusto y lo
+renombró **Exynos** (en el código y el paquete todavía dice CapCraft: `io.github.artcraftandroid.capcraft`).
+Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor para lyric videos y edits de su canal.
+
+- **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
+- Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
+- Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
+- Versión actual: **0.0.60-beta** (`capcraft.version` y `capcraft.versionCode` en
+  `src/crates/capcraft-android/android/gradle.properties`).
+
+### Cómo se publica
+- `.github/workflows/release.yml`: un push a `espanol` que **cambia la versión** en ese `gradle.properties` arma el
+  APK firmado, crea la etiqueta `v<versión>` y publica la release (las notas son los commits desde la anterior).
+  Un push que deja la versión igual **no publica nada**. La compilación del motor nativo (Rust, FFmpeg,
+  sherpa-onnx) se guarda en caché para que la release tarde ~6 min en vez de ~12.
+- El actualizador de la app (`update/Updater.kt`, `DeltaPatch.java`) encuentra la release en menos de un minuto y
+  baja **solo los bytes que cambiaron** (parches bsdiff) con descargas en varias conexiones. Meta de Abraham: que
+  entre una release y poder actualizar pasen segundos, no minutos.
+- Escribe los mensajes de commit en español y con la versión al final, por ejemplo:
+  `Exportar: tal cosa más rápida (0.0.61)`. Sube la versión en cada cambio que Abraham deba probar.
+- `.github/workflows/emulator.yml` + `.github/emulator/`: escenarios en un emulador para probar toques reales
+  (texto, subtítulos, animaciones, exportar) y sacar capturas.
+- Fallos: Firebase Crashlytics (proyecto de Abraham) + pantalla «Ayuda y diagnóstico» y «Reportar un problema».
+
+### Estructura
+- `src/crates/concat-*`: motor en Rust (proyecto, render, export, efectos, texto, voz/subtítulos con sherpa-onnx
+  y whisper, visión, media).
+- `src/crates/capcraft-android/android/app/src/main/java/io/github/artcraftandroid/capcraft/`:
+  `ui/` (editor, export, home, i18n), `update/` (actualizador), `cloud/ExynosCloud.kt` (nube), `capcut/`
+  (importar proyectos de CapCut de escritorio: `draft_content.json`, carpeta o ZIP).
+- La app está traducida al español.
+
+### Qué tiene hoy (resumen de 0.0.4 → 0.0.60)
+- Traducción al español; favoritos de proyectos (mantener presionado); importar proyectos de CapCut.
+- **Subtítulos automáticos** al hablar/cantar, en español por defecto (se puede elegir otro idioma y borrar modelos
+  descargados), texto editable, estilos (brillo, opacidad, fuente, animación) y «Aplicar a todos» como CapCut
+  (desactivado afecta solo a uno y al reactivarlo no se pierde lo individual). Desde 0.0.59–0.0.60: versos
+  completos, mayúsculas por defecto, y **pegar la letra**: las palabras salen exactas y se tiempan contra el audio
+  por alineación.
+- Edición de palabras: mover/escalar una sola sin mover las demás, selección múltiple de textos, reglas finas en
+  Básico (X, Y, Zoom, Girar).
+- **Texto como ventana** (0.0.46): las letras dejan ver el video de abajo y lo demás se oscurece.
+- Transiciones: catálogo solo con las nuevas estilo CapCut (se borraron las viejas), miniaturas con el shader real.
+- Reproducción fluida (proxies para videos pesados, play/pausa al primer toque, pausa exacta).
+- Exportar en segundo plano con notificación de porcentaje; el codificador en su propio hilo y un reporte de en qué
+  se va el tiempo.
+- Fuente **Spire** incluida (la usa en sus letras).
+- **Nube de Exynos** (0.0.35–0.0.36): en el menú del proyecto «Subir a la nube» guarda `proyectos/<carpeta>/concat.json`
+  (y sus fuentes) en el repo privado **Abrahamx87/lyric-render**; una IA lo edita ahí y Abraham pulsa
+  «Bajar cambios de la nube». El token de GitHub lo pone Abraham dentro de la app; **nunca** lo pidas ni lo guardes.
+
+### Cómo quiere Abraham sus lyric videos (para la nube y las plantillas)
+- Letras como **capas de texto editables** (los detalles finos los ajusta él en la app).
+- Fuente Spire para la letra; marca de agua «@ABRAHAM CT» en Ethnocentric debajo del texto; filtros «Tono oscuro» y
+  «4K»; animaciones Aparecer/Desaparecer (fundidos) sin subir ni escalar; una sola línea centrada, blanca con brillo.
+- Formatos: YouTube (16:9) y TikTok (vertical). Exporta siempre a la máxima calidad (4K 60 fps).
+- No quiere que todos se vean igual: variedad de estilos (cada uno con su fuente y efectos), nada de look "hecho con IA".
+- Cortes perfectos entre frase y frase: usa `tools/escuchar.py` de lyric-render (aísla la voz y marca los valles).
+
+### Estado y pendientes (12 dic 2026)
+- Última versión: 0.0.60 (letra pegada exacta + arreglo del módulo de alineación). Abraham la está probando.
+- **Prioridad:** exportar mucho más rápido con la misma calidad máxima, sobre todo 4K 60 fps (lo dejó a la IA).
+- Investigar: en el video final de «YA LO VES» Abraham dijo que no salió la fuente que eligió en Exynos (los archivos
+  de fuente coincidían; se le pidieron capturas).
+- Plantillas de lyric video muy profesionales y variadas que generen el video sin mover nada a mano.
+- Auditar la app completa para que se sienta fluida y profesional (Abraham ofreció prender la laptop o dar
+  herramientas si hace falta).
+- Más recursos pro de licencia libre (transiciones, efectos, filtros); Abraham deja que la IA elija el catálogo.
