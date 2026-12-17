@@ -11,9 +11,9 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * La nube de Exynos: un repositorio PRIVADO de GitHub donde se guarda el documento de un proyecto
- * (concat.json: cortes, textos, estilos, tiempos). Los videos y audios se quedan en el celular, no
- * viajan. Así Claude (u otra persona) puede editar el documento desde la nube y, al "Bajar cambios",
+ * La nube de Exynos: un repositorio PRIVADO de GitHub donde se guarda el proyecto completo: el
+ * documento (concat.json: cortes, textos, estilos, tiempos), sus fuentes y sus archivos (audios,
+ * imágenes y videos de la carpeta media/, hasta [LARGEST_FILE] cada uno). Así Claude (u otra persona) puede editar el documento desde la nube y, al "Bajar cambios",
  * esos cambios aparecen dentro de la app.
  *
  * En la nube cada proyecto vive en `proyectos/<carpeta>/concat.json`, con las rutas del celular
@@ -27,6 +27,9 @@ object ExynosCloud {
     private const val PREFS = "nube"
     private const val MANIFEST = "concat.json"
     private const val BRANCH = "main"
+
+    /** GitHub no guarda archivos de más de 100 MB; los más grandes se quedan solo en el celular. */
+    const val LARGEST_FILE = 95L * 1024 * 1024
 
     /** Lo que pasó, para decírselo a la persona. */
     class Result(val message: String, val changed: Boolean = true)
@@ -95,6 +98,88 @@ object ExynosCloud {
         }
     }
 
+    /** Sube un archivo grande sin cargarlo entero en memoria: el base64 se escribe directo a la conexión. */
+    private fun putFile(c: Credentials, path: String, message: String, file: File, sha: String?): Reply {
+        val url = URL("https://api.github.com/repos/${c.repo}/contents/" + path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") })
+        val head = "{\"message\":" + JSONObject.quote(message) + ",\"branch\":\"$BRANCH\"" +
+            (if (!sha.isNullOrEmpty()) ",\"sha\":\"$sha\"" else "") + ",\"content\":\""
+        val tail = "\"}"
+        val encoded = (file.length() + 2) / 3 * 4
+        val conn = url.openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "PUT"
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 300_000
+            conn.setRequestProperty("Accept", "application/vnd.github+json")
+            conn.setRequestProperty("Authorization", "Bearer ${c.token}")
+            conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            conn.setRequestProperty("User-Agent", "Exynos-nube")
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.doOutput = true
+            val headBytes = head.toByteArray(Charsets.UTF_8)
+            val tailBytes = tail.toByteArray(Charsets.UTF_8)
+            conn.setFixedLengthStreamingMode(headBytes.size + encoded + tailBytes.size)
+            val out = conn.outputStream
+            out.write(headBytes)
+            val keepOpen = object : java.io.FilterOutputStream(out) {
+                override fun write(b: ByteArray, off: Int, len: Int) = out.write(b, off, len)
+                override fun close() = flush()
+            }
+            android.util.Base64OutputStream(keepOpen, Base64.NO_WRAP).use { b64 -> file.inputStream().use { it.copyTo(b64, 64 * 1024) } }
+            out.write(tailBytes)
+            out.flush()
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            return Reply(code, stream?.use { it.readBytes() } ?: ByteArray(0))
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** Baja un archivo de la nube directo a disco (sin pasar todo por la memoria). */
+    private fun getFile(c: Credentials, path: String, into: File): Int {
+        val url = URL("https://api.github.com/repos/${c.repo}/contents/" + path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") } + "?ref=$BRANCH")
+        val conn = url.openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 300_000
+            conn.setRequestProperty("Accept", "application/vnd.github.raw+json")
+            conn.setRequestProperty("Authorization", "Bearer ${c.token}")
+            conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            conn.setRequestProperty("User-Agent", "Exynos-nube")
+            val code = conn.responseCode
+            if (code != 200) return code
+            into.parentFile?.mkdirs()
+            val tmp = File(into.parentFile, into.name + ".bajando")
+            conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it, 64 * 1024) } }
+            if (!tmp.renameTo(into)) { tmp.copyTo(into, overwrite = true); tmp.delete() }
+            return code
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /**
+     * Sube los archivos de una subcarpeta del proyecto (fonts/, media/) que falten o hayan cambiado
+     * de tamaño. Devuelve los nombres que no subieron por ser demasiado grandes.
+     */
+    private fun uploadFolder(c: Credentials, project: String, sub: String, onProgress: (String) -> Unit): List<String> {
+        val files = File(project, sub).listFiles { f -> f.isFile && !f.name.endsWith(".bajando") }?.sortedBy { it.name } ?: return emptyList()
+        val skipped = mutableListOf<String>()
+        files.forEachIndexed { i, f ->
+            if (f.length() > LARGEST_FILE) { skipped += f.name; return@forEachIndexed }
+            val remote = "proyectos/${folderName(project)}/$sub/${f.name}"
+            val there = call(c, "GET", remote)
+            if (there.code == 200 && JSONObject(there.body).optLong("size", -1) == f.length()) return@forEachIndexed
+            if (there.code != 200 && there.code != 404) explain(there, c)
+            onProgress("Subiendo ${f.name} (${i + 1} de ${files.size}, ${"%.1f".format(f.length() / 1048576.0)} MB)…")
+            val sha = if (there.code == 200) JSONObject(there.body).optString("sha") else null
+            val sent = putFile(c, remote, "Exynos: archivo ${f.name}", f, sha)
+            if (sent.code !in 200..201) explain(sent, c)
+        }
+        return skipped
+    }
+
     private fun explain(r: Reply, c: Credentials): Nothing = throw Refused(
         when (r.code) {
             401 -> "GitHub no aceptó el token. Revisa que lo hayas copiado completo y que no haya caducado."
@@ -113,7 +198,7 @@ object ExynosCloud {
     // ── Subir y bajar ──
 
     /** Sube el documento del proyecto. Corre fuera del hilo principal. */
-    suspend fun upload(context: Context, project: String, name: String): Result = withContext(Dispatchers.IO) {
+    suspend fun upload(context: Context, project: String, name: String, onProgress: (String) -> Unit = {}): Result = withContext(Dispatchers.IO) {
         val c = credentials(context) ?: throw Refused("Falta configurar la nube (token de GitHub).")
         val file = manifestFile(project)
         if (!file.isFile) throw Refused("Ese proyecto no tiene documento.")
@@ -144,19 +229,15 @@ object ExynosCloud {
             if (old.code == 200) m.put("sha", JSONObject(old.body).optString("sha"))
             call(c, "PUT", metaPath, body = m.toString())
         }
-        // las fuentes del proyecto (carpeta fonts/) viajan también, para que el texto se vea igual en la nube
-        File(project, "fonts").listFiles { f -> f.isFile }?.forEach { font ->
-            val fontPath = "proyectos/${folderName(project)}/fonts/${font.name}"
-            val there = call(c, "GET", fontPath)
-            if (there.code == 200 && JSONObject(there.body).optLong("size", -1) == font.length()) return@forEach
-            val body = JSONObject().put("message", "Exynos: fuente ${font.name}").put("branch", BRANCH)
-                .put("content", Base64.encodeToString(font.readBytes(), Base64.NO_WRAP))
-            if (there.code == 200) body.put("sha", JSONObject(there.body).optString("sha"))
-            val put2 = call(c, "PUT", fontPath, body = body.toString())
-            if (put2.code !in 200..201) explain(put2, c)
-        }
+        // las fuentes y los archivos (audio, imágenes, videos) viajan también, para que el proyecto
+        // se pueda armar completo en la nube
+        uploadFolder(c, project, "fonts", onProgress)
+        val tooBig = uploadFolder(c, project, "media", onProgress)
         remember(context, project, JSONObject(sent.body).getJSONObject("content").getString("sha"))
-        Result("Listo: \"$name\" está en la nube (${c.repo}).")
+        Result(
+            "Listo: \"$name\" está en la nube completo (${c.repo})." +
+                if (tooBig.isEmpty()) "" else " Estos archivos pesan más de 95 MB y se quedaron solo en el celular: ${tooBig.joinToString()}.",
+        )
     }
 
     /** Baja el documento de la nube y lo pone en el proyecto (guarda una copia de lo anterior). */
@@ -183,19 +264,18 @@ object ExynosCloud {
             file.writeText(text, Charsets.UTF_8)
             tmp.delete()
         }
-        // las fuentes que el documento pide y que aún no están en el celular
-        val listing = call(c, "GET", "proyectos/${folderName(project)}/fonts")
-        if (listing.code == 200) {
+        // las fuentes y archivos que aún no están en el celular (por ejemplo, en otro teléfono)
+        for (sub in listOf("fonts", "media")) {
+            val listing = call(c, "GET", "proyectos/${folderName(project)}/$sub")
+            if (listing.code != 200) continue
             val items = org.json.JSONArray(listing.body)
             for (i in 0 until items.length()) {
                 val item = items.getJSONObject(i)
                 if (item.optString("type") != "file") continue
-                val local = File(project, "fonts/" + File(item.getString("name")).name)
+                val local = File(project, sub + "/" + File(item.getString("name")).name)
                 if (local.isFile && local.length() == item.optLong("size", -1)) continue
-                val got = call(c, "GET", item.getString("path"), accept = "application/vnd.github.raw+json")
-                if (got.code != 200) explain(got, c)
-                local.parentFile?.mkdirs()
-                local.writeBytes(got.bytes)
+                val code = getFile(c, item.getString("path"), local)
+                if (code != 200) explain(Reply(code, ByteArray(0)), c)
             }
         }
         remember(context, project, sha)

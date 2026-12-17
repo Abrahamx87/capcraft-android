@@ -506,7 +506,7 @@ fun HomeScreen(
             cloudBusy = if (up) "Subiendo \"${p.name}\" a la nube…" else "Buscando cambios en la nube…"
             scope.launch {
                 runCatching {
-                    if (up) io.github.artcraftandroid.capcraft.cloud.ExynosCloud.upload(context, p.path, p.name)
+                    if (up) io.github.artcraftandroid.capcraft.cloud.ExynosCloud.upload(context, p.path, p.name) { cloudBusy = it }
                     else io.github.artcraftandroid.capcraft.cloud.ExynosCloud.download(context, p.path, force)
                 }.onSuccess {
                     cloudBusy = null
