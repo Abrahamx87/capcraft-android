@@ -50,9 +50,18 @@ object ExynosCloud {
 
     fun repo(context: Context): String = prefs(context).getString("repo", DEFAULT_REPO).orEmpty().ifBlank { DEFAULT_REPO }
 
+    /** Guarda el repositorio y el token. Un token vacío deja el que ya estaba guardado. */
     fun save(context: Context, repo: String, token: String) {
-        prefs(context).edit().putString("repo", repo.trim().ifEmpty { DEFAULT_REPO }).putString("token", token.trim()).apply()
+        val edit = prefs(context).edit().putString("repo", repo.trim().ifEmpty { DEFAULT_REPO })
+        if (token.isNotBlank()) edit.putString("token", token.trim())
+        edit.apply()
     }
+
+    /** Si ya hay un token guardado. */
+    fun configured(context: Context): Boolean = credentials(context) != null
+
+    /** Una pista del token guardado que no lo revela: solo sus últimos 4 caracteres. */
+    fun tokenHint(context: Context): String? = credentials(context)?.token?.let { "••••" + it.takeLast(4) }
 
     fun forget(context: Context) {
         prefs(context).edit().remove("token").apply()
@@ -241,7 +250,7 @@ object ExynosCloud {
     }
 
     /** Baja el documento de la nube y lo pone en el proyecto (guarda una copia de lo anterior). */
-    suspend fun download(context: Context, project: String, force: Boolean = false): Result = withContext(Dispatchers.IO) {
+    suspend fun download(context: Context, project: String, force: Boolean = false, onProgress: (String) -> Unit = {}): Result = withContext(Dispatchers.IO) {
         val c = credentials(context) ?: throw Refused("Falta configurar la nube (token de GitHub).")
         val path = remotePath(project)
         val info = call(c, "GET", path)
@@ -274,11 +283,75 @@ object ExynosCloud {
                 if (item.optString("type") != "file") continue
                 val local = File(project, sub + "/" + File(item.getString("name")).name)
                 if (local.isFile && local.length() == item.optLong("size", -1)) continue
+                onProgress("Bajando ${local.name} (${i + 1} de ${items.length()}, ${"%.1f".format(item.optLong("size", 0) / 1048576.0)} MB)…")
                 val code = getFile(c, item.getString("path"), local)
                 if (code != 200) explain(Reply(code, ByteArray(0)), c)
             }
         }
         remember(context, project, sha)
         Result("Listo: bajé los cambios de la nube. Ábrelo para verlos.")
+    }
+
+    // ── Traer un proyecto que todavía no está en este aparato ──
+
+    /** Un proyecto guardado en la nube: su carpeta, su nombre y si ya está en este aparato. */
+    class RemoteProject(val folder: String, val name: String, val local: Boolean)
+
+    /** Donde viven los proyectos de la app (la misma carpeta que lista el motor). */
+    private fun projectsRoot(context: Context) = File(context.filesDir, "projects")
+
+    /** La carpeta local que le toca a un proyecto de la nube (la misma carpeta, para que queden enlazados). */
+    fun localFolder(context: Context, folder: String): File = File(projectsRoot(context), folder)
+
+    /** Una carpeta de la nube que se puede usar tal cual como carpeta local. */
+    private fun safeFolder(folder: String) =
+        folder.isNotBlank() && folder != "." && folder != ".." && folder.none { it == '/' || it == '\\' || it.isISOControl() }
+
+    /** Los proyectos que hay en `proyectos/` del repositorio de la nube. */
+    suspend fun listRemote(context: Context): List<RemoteProject> = withContext(Dispatchers.IO) {
+        val c = credentials(context) ?: throw Refused("Falta configurar la nube (token de GitHub).")
+        val listing = call(c, "GET", "proyectos")
+        if (listing.code == 404) return@withContext emptyList()
+        if (listing.code != 200) explain(listing, c)
+        val items = runCatching { org.json.JSONArray(listing.body) }.getOrElse { throw Refused("La carpeta proyectos/ de la nube no se pudo leer.") }
+        (0 until items.length()).map { items.getJSONObject(it) }
+            .filter { it.optString("type") == "dir" && safeFolder(it.optString("name")) }
+            .map { item ->
+                val folder = item.getString("name")
+                RemoteProject(folder, remoteName(c, folder) ?: folder, File(localFolder(context, folder), MANIFEST).isFile || File(localFolder(context, folder), "wolfcut.json").isFile)
+            }
+            .sortedBy { it.name.lowercase() }
+    }
+
+    /** El nombre de un proyecto de la nube: de su proyecto.json o, si no hay, de su concat.json. */
+    private fun remoteName(c: Credentials, folder: String): String? {
+        runCatching {
+            val meta = call(c, "GET", "proyectos/$folder/proyecto.json", accept = "application/vnd.github.raw+json")
+            if (meta.code == 200) JSONObject(meta.body).optString("nombre").takeIf { it.isNotBlank() }?.let { return it }
+        }
+        return runCatching {
+            val doc = call(c, "GET", "proyectos/$folder/$MANIFEST", accept = "application/vnd.github.raw+json")
+            if (doc.code == 200) JSONObject(doc.body).optString("name").takeIf { it.isNotBlank() } else null
+        }.getOrNull()
+    }
+
+    /**
+     * Trae a este aparato un proyecto de la nube: crea su carpeta (con el mismo nombre que en la
+     * nube, así "Subir" y "Bajar cambios" siguen enlazados) y baja documento, fuentes y archivos.
+     * Devuelve la carpeta local.
+     */
+    suspend fun fetch(context: Context, folder: String, onProgress: (String) -> Unit = {}): String = withContext(Dispatchers.IO) {
+        if (!safeFolder(folder)) throw Refused("Ese nombre de carpeta no es válido.")
+        val local = localFolder(context, folder)
+        val existed = local.isDirectory
+        local.mkdirs()
+        try {
+            download(context, local.absolutePath, force = true, onProgress = onProgress)
+        } catch (e: Throwable) {
+            // si la carpeta la hice yo y no llegó nada útil, no dejo un proyecto a medias
+            if (!existed && !File(local, MANIFEST).isFile) local.deleteRecursively()
+            throw e
+        }
+        local.absolutePath
     }
 }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -79,6 +80,7 @@ import io.github.artcraftandroid.capcraft.core.restoreProject
 import io.github.artcraftandroid.capcraft.core.trashProject
 import io.github.artcraftandroid.capcraft.core.duplicateProject
 import io.github.artcraftandroid.capcraft.core.listProjects
+import io.github.artcraftandroid.capcraft.cloud.ExynosCloud as ExynosCloudRef
 import io.github.artcraftandroid.capcraft.core.renameProject
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.clock
@@ -231,6 +233,12 @@ fun HomeScreen(
     var cloudSetup by remember { mutableStateOf<Pair<ProjectSummary, Boolean>?>(null) } // proyecto y si al guardar sube (true) o baja (false)
     var cloudBusy by remember { mutableStateOf<String?>(null) }
     var cloudAsk by remember { mutableStateOf<ProjectSummary?>(null) }
+    // la hoja de la nube abierta desde Configuración ("settings") o antes de traer un proyecto ("pick")
+    var cloudSettings by remember { mutableStateOf<String?>(null) }
+    // los proyectos que hay en la nube, para elegir cuál traer a este aparato
+    var cloudList by remember { mutableStateOf<List<io.github.artcraftandroid.capcraft.cloud.ExynosCloud.RemoteProject>?>(null) }
+    // cambia cuando se guardan u olvidan los datos de la nube, para que Configuración lo muestre
+    var cloudVersion by remember { mutableIntStateOf(0) }
     var deleting by remember { mutableStateOf<ProjectSummary?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var licences by remember { mutableStateOf(false) }
@@ -447,7 +455,14 @@ fun HomeScreen(
                         onShowTrash = { showingTrash = it; managing = null },
                         onTrashMenu = { trashMenu = it },
                     )
-                    else -> MeTab(onLicences = { licences = true }, onAbout = { about = true }, onHelp = { help = true }, onCleared = { message = it })
+                    else -> MeTab(
+                        cloudVersion = cloudVersion,
+                        onCloud = { cloudSettings = "settings" },
+                        onLicences = { licences = true },
+                        onAbout = { about = true },
+                        onHelp = { help = true },
+                        onCleared = { message = it },
+                    )
                 }
             }
             val picked = managing
@@ -524,12 +539,74 @@ fun HomeScreen(
             else if (up) cloudRun(p, true)
             else cloudAsk = p
         }
+        fun cloudLoadList() {
+            cloudBusy = "Buscando proyectos en la nube…"
+            scope.launch {
+                runCatching { ExynosCloudRef.listRemote(context) }
+                    .onSuccess {
+                        cloudBusy = null
+                        if (it.isEmpty()) message = "Todavía no hay proyectos en la nube (${ExynosCloudRef.repo(context)}). Sube uno desde el menú de un proyecto."
+                        else cloudList = it
+                    }
+                    .onFailure {
+                        cloudBusy = null
+                        message = (it as? ExynosCloudRef.Refused)?.message ?: "No pude hablar con la nube: ${it.message ?: it.javaClass.simpleName}"
+                    }
+            }
+        }
+        fun cloudFetch(r: ExynosCloudRef.RemoteProject) {
+            cloudBusy = "Trayendo \"${r.name}\" de la nube…"
+            scope.launch {
+                runCatching { ExynosCloudRef.fetch(context, r.folder) { cloudBusy = it } }
+                    .onSuccess {
+                        cloudBusy = null
+                        message = "Listo: \"${r.name}\" llegó de la nube y quedó enlazado."
+                        tab = 1
+                        refresh++
+                    }
+                    .onFailure {
+                        cloudBusy = null
+                        message = (it as? ExynosCloudRef.Refused)?.message ?: "No pude traer el proyecto: ${it.message ?: it.javaClass.simpleName}"
+                        refresh++
+                    }
+            }
+        }
+        fun cloudPick() {
+            if (ExynosCloudRef.configured(context)) cloudLoadList() else cloudSettings = "pick"
+        }
+        cloudSettings?.let { why ->
+            CloudSetupSheet(
+                repo = ExynosCloudRef.repo(context),
+                saved = ExynosCloudRef.tokenHint(context),
+                onDismiss = { cloudSettings = null },
+                onForget = {
+                    ExynosCloudRef.forget(context)
+                    cloudVersion++
+                    cloudSettings = null
+                    message = "Listo: olvidé el token de la nube en este aparato."
+                },
+            ) { repo, token ->
+                ExynosCloudRef.save(context, repo, token)
+                cloudVersion++
+                cloudSettings = null
+                if (why == "pick") cloudLoadList() else message = "Listo: la nube quedó guardada (${ExynosCloudRef.repo(context)})."
+            }
+        }
+        cloudList?.let { list ->
+            CloudPickSheet(list, onDismiss = { cloudList = null }) { r ->
+                cloudList = null
+                val here = projects.orEmpty().firstOrNull { java.io.File(it.path).name == r.folder }
+                if (r.local && here != null) cloudAsk = here else cloudFetch(r)
+            }
+        }
         cloudSetup?.let { (p, up) ->
             CloudSetupSheet(
                 repo = io.github.artcraftandroid.capcraft.cloud.ExynosCloud.repo(context),
+                saved = ExynosCloudRef.tokenHint(context),
                 onDismiss = { cloudSetup = null },
             ) { repo, token ->
                 io.github.artcraftandroid.capcraft.cloud.ExynosCloud.save(context, repo, token)
+                cloudVersion++
                 cloudSetup = null
                 if (up) cloudRun(p, true) else cloudAsk = p
             }
@@ -592,7 +669,7 @@ fun HomeScreen(
                     Text("Importar proyecto", style = ink(16f, FontWeight.SemiBold))
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Elige un ZIP de proyecto de Exynos, o la carpeta (o el ZIP) de un proyecto de CapCut con su video y audio.",
+                        "Elige un ZIP de proyecto de Exynos, la carpeta (o el ZIP) de un proyecto de CapCut con su video y audio, o trae un proyecto guardado en tu nube.",
                         style = ink(13f, color = Home.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
                     )
                     Spacer(Modifier.height(16.dp))
@@ -607,6 +684,12 @@ fun HomeScreen(
                             .clickable { chooseImport = false; importFolder.launch(null) },
                         contentAlignment = Alignment.Center,
                     ) { Text("Elegir una carpeta", style = ink(15f, FontWeight.Medium)) }
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(6.dp)).background(Home.Field)
+                            .clickable { chooseImport = false; cloudPick() },
+                        contentAlignment = Alignment.Center,
+                    ) { Text("Traer de la nube", style = ink(15f, FontWeight.Medium)) }
                 }
             }
         }
@@ -1227,18 +1310,20 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
 
 /** The app's settings: one tall row a setting, its value or a chevron at the right. */
 @Composable
-private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onHelp: () -> Unit, onCleared: (String) -> Unit) {
+private fun MeTab(cloudVersion: Int, onCloud: () -> Unit, onLicences: () -> Unit, onAbout: () -> Unit, onHelp: () -> Unit, onCleared: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val version = remember { appVersion(context) }
     var cache by remember { mutableStateOf<Long?>(null) }
     var clearing by remember { mutableStateOf(false) }
+    val cloud = remember(cloudVersion) { if (ExynosCloudRef.configured(context)) ExynosCloudRef.repo(context) else "Sin configurar" }
     LaunchedEffect(Unit) { cache = withContext(Threads.commands) { cacheSize(context) } }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Settings", style = ink(22f, FontWeight.Bold))
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            SettingRow("Nube", cloud, onCloud)
             SettingRow("Clear cache", cache?.let(::size) ?: "") { clearing = true }
             SettingRow("Help and diagnostics", null, onHelp)
             SettingRow("Licences", null, onLicences)
@@ -1619,7 +1704,7 @@ private fun RenameSheet(current: String, onDismiss: () -> Unit, onDone: (String)
 
 /** La nube de Exynos, la primera vez: el repositorio privado y el token de GitHub que puede escribir en él. */
 @Composable
-private fun CloudSetupSheet(repo: String, onDismiss: () -> Unit, onDone: (String, String) -> Unit) {
+private fun CloudSetupSheet(repo: String, saved: String? = null, onDismiss: () -> Unit, onForget: (() -> Unit)? = null, onDone: (String, String) -> Unit) {
     var repoText by remember { mutableStateOf(repo) }
     var token by remember { mutableStateOf("") }
     Scrim(onDismiss, Alignment.BottomCenter) {
@@ -1634,7 +1719,7 @@ private fun CloudSetupSheet(repo: String, onDismiss: () -> Unit, onDone: (String
                 }
             }
             Text(
-                "Guarda el documento del proyecto (cortes, textos, estilos) en un repositorio PRIVADO tuyo de GitHub. Los videos no se suben. Pega un token con permiso Contents: lectura y escritura sobre ese repositorio.",
+                "Guarda tus proyectos completos (documento, fuentes, audios, imágenes y videos de hasta 95 MB) en un repositorio PRIVADO tuyo de GitHub. Pega un token con permiso Contents: lectura y escritura sobre ese repositorio.",
                 style = ink(13f, color = Home.Muted),
             )
             Spacer(Modifier.height(12.dp))
@@ -1644,7 +1729,7 @@ private fun CloudSetupSheet(repo: String, onDismiss: () -> Unit, onDone: (String
                 BasicTextField(value = repoText, onValueChange = { repoText = it.take(100) }, singleLine = true, textStyle = ink(15f), cursorBrush = SolidColor(Palette.Accent), modifier = Modifier.fillMaxWidth())
             }
             Spacer(Modifier.height(10.dp))
-            Text("Token de GitHub", style = ink(12f, color = Home.Muted))
+            Text(if (saved != null) "Token de GitHub (guardado: $saved · déjalo vacío para conservarlo)" else "Token de GitHub", style = ink(12f, color = Home.Muted))
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(6.dp)).background(Home.Field).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicTextField(
@@ -1658,13 +1743,64 @@ private fun CloudSetupSheet(repo: String, onDismiss: () -> Unit, onDone: (String
                 )
             }
             Spacer(Modifier.height(16.dp))
-            val ok = token.length >= 20 && repoText.contains('/')
+            val ok = (token.length >= 20 || (saved != null && token.isEmpty())) && repoText.contains('/')
             Box(
                 Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(6.dp))
                     .background(if (ok) Palette.Accent else Palette.Accent.copy(alpha = 0.4f))
                     .clickable(enabled = ok) { onDone(repoText.trim(), token.trim()) },
                 contentAlignment = Alignment.Center,
             ) { Text("Guardar y continuar", style = ink(15f, FontWeight.Medium, Color.White)) }
+            if (saved != null && onForget != null) {
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(6.dp)).background(Home.Field).clickable(onClick = onForget),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Olvidar los datos de la nube", style = ink(15f, FontWeight.Medium)) }
+            }
+        }
+    }
+}
+
+/** Los proyectos que hay en la nube: tocar uno lo trae a este aparato (o baja sus cambios si ya está). */
+@Composable
+private fun CloudPickSheet(list: List<ExynosCloudRef.RemoteProject>, onDismiss: () -> Unit, onPick: (ExynosCloudRef.RemoteProject) -> Unit) {
+    Scrim(onDismiss, Alignment.BottomCenter) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(Home.Sheet)
+                .navigationBarsPadding().padding(bottom = 12.dp),
+        ) {
+            Box(Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                Text("Traer de la nube", style = ink(16f, FontWeight.Bold))
+                Box(Modifier.align(Alignment.CenterEnd).size(40.dp).clickable(onClick = onDismiss), contentAlignment = Alignment.CenterEnd) {
+                    Glyph(LucideIcons.X, Home.Ink, size = 22.dp, description = "Close")
+                }
+            }
+            Text(
+                "Elige un proyecto para bajarlo completo a este aparato. Queda enlazado, así que \"Subir a la nube\" y \"Bajar cambios\" siguen funcionando.",
+                style = ink(13f, color = Home.Muted),
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                list.forEach { r ->
+                    Row(
+                        Modifier.fillMaxWidth().height(60.dp).clickable { onPick(r) }.padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Glyph(LucideIcons.Download, Home.Ink, size = 22.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(r.name, style = ink(16f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                if (r.local) "${r.folder} · ya está aquí: bajar cambios" else r.folder,
+                                style = ink(12f, color = Home.Muted),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
