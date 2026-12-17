@@ -65,7 +65,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
 - Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
 - Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
-- Versión actual: **0.0.60-beta** (`capcraft.version` y `capcraft.versionCode` en
+- Versión actual: **0.0.62-beta** (`capcraft.version` y `capcraft.versionCode` en
   `src/crates/capcraft-android/android/gradle.properties`).
 
 ### Cómo se publica
@@ -117,6 +117,20 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - Formatos: YouTube (16:9) y TikTok (vertical). Exporta siempre a la máxima calidad (4K 60 fps).
 - No quiere que todos se vean igual: variedad de estilos (cada uno con su fuente y efectos), nada de look "hecho con IA".
 - Cortes perfectos entre frase y frase: usa `tools/escuchar.py` de lyric-render (aísla la voz y marca los valles).
+
+### Exynos Web (etapa 1, 17 dic 2026)
+- Carpeta `web/` (HTML/JS sin dependencias) + crate `src/crates/concat-web` (puente wasm-bindgen 0.2.108 con
+  concat-project y concat-text: dibuja títulos idénticos a la app, calcula keyframes con `Clip::value_at`, y
+  `check_document` comprueba que la app abriría el proyecto).
+- Abre los proyectos de la nube (`proyectos/<id>`, mismas fuentes y medios), vista previa con audio, línea de
+  tiempo (mover, bordes, imán, Alt sin imán), panel de texto (fuente, tamaño, color, contorno, sombra, mayúsculas,
+  posición, aparecer/desaparecer), arrastrar textos en la vista previa, deshacer/rehacer, «Revisar», guardar.
+- Keyframes: `keys[].at` es fracción 0..1 del clip; al cambiar la duración se conservan los segundos.
+- `.github/workflows/web.yml`: compila, prueba con Chrome real contra una nube falsa (`web/test/mock.py`,
+  `e2e.py`, proyecto `web/test/fixture`) y publica en GitHub Pages (requiere Pages con fuente «GitHub Actions»).
+- Probado de verdad: las 10 comprobaciones de `e2e.py` y la vista previa del proyecto real «YA LO VEZ INSTA
+  COPIA» sale igual que el video entregado. Falta: que Abraham la use con su llave real.
+- Etapa 2 (pendiente): cortes de clips, efectos y transiciones. Etapa 3: exportar.
 
 ### Estado y pendientes (12 dic 2026)
 - Última versión: 0.0.60 (letra pegada exacta + arreglo del módulo de alineación). Abraham la está probando.

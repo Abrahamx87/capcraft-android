@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Exynos Web</title>
+  <meta name="theme-color" content="#0e0f13">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23ff3d7f'/><text x='16' y='23' font-size='18' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='800'>E</text></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- conexión con la nube -->
+  <section id="connect" class="screen">
+    <div class="card narrow">
+      <h1><span class="logo">E</span> Exynos Web</h1>
+      <p class="muted">Edita en la computadora los proyectos que subes desde la app con «Subir a la nube».</p>
+      <label>Llave de GitHub (token)
+        <input id="c-token" type="password" autocomplete="off" placeholder="github_pat_…">
+      </label>
+      <label>Repositorio de la nube
+        <input id="c-repo" type="text" value="Abrahamx87/lyric-render">
+      </label>
+      <details>
+        <summary>Avanzado</summary>
+        <label>Rama <input id="c-branch" type="text" value="main"></label>
+        <label>Servidor <input id="c-api" type="text" value="https://api.github.com"></label>
+      </details>
+      <label class="row"><input id="c-remember" type="checkbox" checked> Recordar en este navegador</label>
+      <button id="c-go" class="primary">Conectar</button>
+      <p id="c-msg" class="msg"></p>
+      <p class="muted small">La llave se queda solo en este navegador y viaja solo a GitHub. Usa la misma que pusiste en la app
+        (permiso <b>Contents: Read and write</b> sobre el repositorio de la nube).</p>
+    </div>
+  </section>
+
+  <!-- lista de proyectos -->
+  <section id="projects" class="screen hidden">
+    <header class="bar">
+      <h2><span class="logo">E</span> Tus proyectos en la nube</h2>
+      <span class="grow"></span>
+      <button id="p-reload">Actualizar</button>
+      <button id="p-logout" class="ghost">Salir</button>
+    </header>
+    <div id="p-list" class="grid"></div>
+    <p id="p-msg" class="msg pad"></p>
+  </section>
+
+  <!-- editor -->
+  <section id="editor" class="screen hidden">
+    <header class="bar">
+      <button id="e-back" class="ghost" title="Volver a los proyectos">←</button>
+      <h2 id="e-name">Proyecto</h2>
+      <span id="e-dirty" class="pill hidden">sin guardar</span>
+      <span class="grow"></span>
+      <button id="e-undo" title="Deshacer (Ctrl+Z)">↶</button>
+      <button id="e-redo" title="Rehacer (Ctrl+Shift+Z)">↷</button>
+      <button id="e-check" title="Revisar el proyecto">Revisar</button>
+      <button id="e-save" class="primary" title="Guardar en la nube (Ctrl+S)">Guardar en la nube</button>
+    </header>
+    <div class="workspace">
+      <div class="stage-wrap">
+        <div id="stage" class="stage"><canvas id="preview"></canvas></div>
+        <div class="transport">
+          <button id="t-start" title="Al inicio (Inicio)">⏮</button>
+          <button id="t-play" class="primary round" title="Reproducir / pausar (Espacio)">▶</button>
+          <span id="t-time" class="mono">0:00.00</span><span class="muted mono"> / </span><span id="t-total" class="mono muted">0:00.00</span>
+          <span class="grow"></span>
+          <label class="row small">Zoom <input id="t-zoom" type="range" min="20" max="600" value="120"></label>
+        </div>
+      </div>
+      <aside id="panel" class="panel">
+        <p class="muted">Toca un clip de la línea de tiempo (o una palabra en la vista previa) para editarlo.</p>
+      </aside>
+    </div>
+    <div id="timeline" class="timeline">
+      <div id="tl-ruler" class="ruler"></div>
+      <div id="tl-lanes" class="lanes"></div>
+      <div id="tl-head" class="playhead"></div>
+    </div>
+    <div id="log" class="log hidden"></div>
+  </section>
+
+  <div id="busy" class="busy hidden"><div class="spinner"></div><p id="busy-msg">Cargando…</p></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

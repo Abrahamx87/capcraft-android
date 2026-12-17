@@ -1,0 +1,17 @@
+[package]
+name = "concat-web"
+description = "El motor de Exynos para el navegador: lee proyectos, dibuja títulos y calcula animaciones (WebAssembly)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+concat-project.workspace = true
+concat-text.workspace = true
+serde_json.workspace = true
+wasm-bindgen = "=0.2.108"

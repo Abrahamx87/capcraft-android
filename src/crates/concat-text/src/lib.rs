@@ -730,6 +730,22 @@ impl Fonts {
         added
     }
 
+    /// Adds one font from its bytes, the way [`Fonts::add_file`] adds a file: what a browser has,
+    /// which has no files to point at. Returns whether a face was found in it.
+    pub fn add_data(&mut self, data: Vec<u8>) -> bool {
+        let before = self.db.len();
+        self.db.load_font_data(data);
+        let added = self.db.len() > before;
+        if added {
+            self.cache
+                .get_mut()
+                .unwrap_or_else(|e| e.into_inner())
+                .covers
+                .clear();
+        }
+        added
+    }
+
     /// Every family the database knows, once each, in alphabetical order
     /// without regard to case: what a font picker offers. The bundled face
     /// is among them.

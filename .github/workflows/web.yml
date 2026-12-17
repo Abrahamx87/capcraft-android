@@ -1,0 +1,107 @@
+# Exynos Web (carpeta web/): compila el motor a WebAssembly (crate concat-web), prueba la página con un
+# navegador real contra una nube falsa (web/test) y, si todo pasa, la publica en GitHub Pages.
+# La página no guarda nada en el repo: los proyectos se leen con la llave que Abraham escribe en su navegador.
+name: Web
+
+on:
+  push:
+    branches: [espanol]
+    paths:
+      - 'web/**'
+      - 'src/crates/concat-web/**'
+      - 'src/crates/concat-text/**'
+      - 'src/crates/concat-project/**'
+      - 'src/crates/concat-core/**'
+      - '.github/workflows/web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  WASM_BINDGEN: 0.2.108
+
+jobs:
+  build:
+    name: Motor (WebAssembly) y prueba
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust con destino web
+        working-directory: src
+        run: |
+          rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+          key: web
+
+      - name: wasm-bindgen (cached)
+        id: wb
+        uses: actions/cache@v5
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-${{ env.WASM_BINDGEN }}
+      - name: wasm-bindgen (install)
+        if: steps.wb.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --version ${{ env.WASM_BINDGEN }} --locked
+
+      - name: Compilar el motor
+        working-directory: src
+        run: |
+          cargo build --release --target wasm32-unknown-unknown -p concat-web
+          wasm-bindgen --target web --out-dir ../web/pkg --no-typescript target/wasm32-unknown-unknown/release/concat_web.wasm
+          ls -la ../web/pkg
+
+      - name: Prueba con un navegador real
+        run: |
+          sudo apt-get update >/dev/null && sudo apt-get install -y ffmpeg >/dev/null
+          pip install --quiet playwright
+          python -m playwright install --with-deps chromium >/dev/null
+          web/test/make_fixture.sh
+          cp -r web/test/fixture /tmp/fx
+          python3 web/test/mock.py web /tmp/fx &
+          sleep 2
+          EXYNOS_TEST_DATA=/tmp/fx EXYNOS_TEST_OUT=web-test python3 web/test/e2e.py
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: web-test
+          path: web-test/*
+          if-no-files-found: ignore
+
+      - name: Preparar la página
+        run: |
+          mkdir -p site
+          cp web/index.html web/style.css web/app.js web/cloud.js site/
+          cp -r web/pkg site/pkg
+          touch site/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+  deploy:
+    name: Publicar en GitHub Pages
+    needs: build
+    if: github.ref == 'refs/heads/espanol'
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v4

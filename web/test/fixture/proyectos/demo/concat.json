@@ -1,0 +1,743 @@
+{
+ "activeTimelineId": "TL1",
+ "clips": [
+  {
+   "duration": 8.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "filters": [],
+   "id": "c6",
+   "kind": "image",
+   "mediaId": "m5",
+   "name": "1796918773186.jpg",
+   "offsetX": 0.0,
+   "offsetY": 0.0,
+   "opacity": 1.0,
+   "preservePitch": true,
+   "rotation": 0.0,
+   "scale": 1.0,
+   "sourceStart": 0.0,
+   "speed": 1.0,
+   "start": 0.0,
+   "trackId": "T1",
+   "videoEffects": [],
+   "volume": 1.0,
+   "keys": [
+    {
+     "at": 0.0,
+     "ease": [
+      0.42,
+      0,
+      0.58,
+      1
+     ],
+     "property": "scale",
+     "value": 1.0
+    },
+    {
+     "at": 1.0,
+     "ease": [
+      0.42,
+      0,
+      0.58,
+      1
+     ],
+     "property": "scale",
+     "value": 1.035
+    }
+   ]
+  },
+  {
+   "duration": 8.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "filters": [],
+   "id": "c12",
+   "kind": "audio",
+   "mediaId": "m7",
+   "name": "YA LO VEZ - NV X TMB.wav",
+   "offsetX": 0.0,
+   "offsetY": 0.0,
+   "opacity": 1.0,
+   "preservePitch": true,
+   "rotation": 0.0,
+   "scale": 1.0,
+   "sourceStart": 0.0,
+   "speed": 1.0,
+   "start": 0.0,
+   "trackId": "T2",
+   "videoEffects": [],
+   "volume": 1.0
+  },
+  {
+   "duration": 2.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "filters": [],
+   "id": "ig1",
+   "keys": [
+    {
+     "at": 0.0,
+     "ease": [
+      0,
+      0,
+      0.58,
+      1
+     ],
+     "property": "opacity",
+     "value": 0.35
+    },
+    {
+     "at": 0.038732,
+     "ease": [
+      0,
+      0,
+      0.58,
+      1
+     ],
+     "property": "opacity",
+     "value": 1.0
+    }
+   ],
+   "kind": "text",
+   "mediaId": "",
+   "name": "PRUEBA",
+   "offsetX": -0.355556,
+   "offsetY": -0.290104,
+   "opacity": 1.0,
+   "preservePitch": true,
+   "rotation": 0.0,
+   "scale": 1.0,
+   "sourceStart": 0.0,
+   "speed": 1.0,
+   "start": 0.5,
+   "text": {
+    "align": "center",
+    "background": "",
+    "backgroundOutline": "",
+    "backgroundPaddingX": 0.0315,
+    "backgroundPaddingY": 0.018,
+    "backgroundRadius": 0.0135,
+    "backgroundShape": "",
+    "color": "#ffffff",
+    "content": "PRUEBA",
+    "fontFamily": "Roboto Instagram",
+    "fontSize": 0.032292,
+    "fontWeight": 800.0,
+    "italic": false,
+    "lineHeight": 1.0,
+    "maxHeight": 0.0,
+    "maxWidth": 0.0,
+    "opacity": 1.0,
+    "shadow": false,
+    "strikethrough": false,
+    "strokeColor": "#000000",
+    "strokeWidth": 0.0,
+    "textCase": "upper",
+    "tracking": 0.0,
+    "underline": false,
+    "vertical": false,
+    "windowDim": 0.7,
+    "windowSoften": 0.0,
+    "windowTint": "#000000"
+   },
+   "trackId": "tig1",
+   "videoEffects": [],
+   "volume": 1.0
+  },
+  {
+   "duration": 1.5,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "filters": [],
+   "id": "ig2",
+   "keys": [
+    {
+     "at": 0.0,
+     "ease": [
+      0,
+      0,
+      0.58,
+      1
+     ],
+     "property": "opacity",
+     "value": 0.35
+    },
+    {
+     "at": 0.042308,
+     "ease": [
+      0,
+      0,
+      0.58,
+      1
+     ],
+     "property": "opacity",
+     "value": 1.0
+    }
+   ],
+   "kind": "text",
+   "mediaId": "",
+   "name": "UNO",
+   "offsetX": -0.202387,
+   "offsetY": -0.290104,
+   "opacity": 1.0,
+   "preservePitch": true,
+   "rotation": 0.0,
+   "scale": 1.0,
+   "sourceStart": 0.0,
+   "speed": 1.0,
+   "start": 1.0,
+   "text": {
+    "align": "center",
+    "background": "",
+    "backgroundOutline": "",
+    "backgroundPaddingX": 0.0315,
+    "backgroundPaddingY": 0.018,
+    "backgroundRadius": 0.0135,
+    "backgroundShape": "",
+    "color": "#ffffff",
+    "content": "UNO",
+    "fontFamily": "Roboto Instagram",
+    "fontSize": 0.032292,
+    "fontWeight": 800.0,
+    "italic": false,
+    "lineHeight": 1.0,
+    "maxHeight": 0.0,
+    "maxWidth": 0.0,
+    "opacity": 1.0,
+    "shadow": false,
+    "strikethrough": false,
+    "strokeColor": "#000000",
+    "strokeWidth": 0.0,
+    "textCase": "upper",
+    "tracking": 0.0,
+    "underline": false,
+    "vertical": false,
+    "windowDim": 0.7,
+    "windowSoften": 0.0,
+    "windowTint": "#000000"
+   },
+   "trackId": "tig2",
+   "videoEffects": [],
+   "volume": 1.0
+  },
+  {
+   "duration": 1.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "filters": [],
+   "id": "ig3",
+   "keys": [
+    {
+     "at": 0.0,
+     "ease": [
+      0,
+      0,
+      0.58,
+      1
+     ],
+     "property": "opacity",
+     "value": 0.35
+    },
+    {
+     "at": 0.045267,
+     "ease": [
+      0,
+      0,
+      0.58,
+      1
+     ],
+     "property": "opacity",
+     "value": 1.0
+    }
+   ],
+   "kind": "text",
+   "mediaId": "",
+   "name": "DOS",
+   "offsetX": -0.055353,
+   "offsetY": -0.290104,
+   "opacity": 1.0,
+   "preservePitch": true,
+   "rotation": 0.0,
+   "scale": 1.0,
+   "sourceStart": 0.0,
+   "speed": 1.0,
+   "start": 1.5,
+   "text": {
+    "align": "center",
+    "background": "",
+    "backgroundOutline": "",
+    "backgroundPaddingX": 0.0315,
+    "backgroundPaddingY": 0.018,
+    "backgroundRadius": 0.0135,
+    "backgroundShape": "",
+    "color": "#ffffff",
+    "content": "DOS",
+    "fontFamily": "Roboto Instagram",
+    "fontSize": 0.032292,
+    "fontWeight": 800.0,
+    "italic": false,
+    "lineHeight": 1.0,
+    "maxHeight": 0.0,
+    "maxWidth": 0.0,
+    "opacity": 1.0,
+    "shadow": false,
+    "strikethrough": false,
+    "strokeColor": "#000000",
+    "strokeWidth": 0.0,
+    "textCase": "upper",
+    "tracking": 0.0,
+    "underline": false,
+    "vertical": false,
+    "windowDim": 0.7,
+    "windowSoften": 0.0,
+    "windowTint": "#000000"
+   },
+   "trackId": "tig3",
+   "videoEffects": [],
+   "volume": 1.0
+  }
+ ],
+ "concat": "0.1.0",
+ "fonts": [],
+ "media": [
+  {
+   "audioCodec": null,
+   "duration": 0.04,
+   "frameRate": 25.0,
+   "frameRateFraction": "25/1",
+   "hasAudio": false,
+   "height": 1920,
+   "id": "m5",
+   "kind": "image",
+   "name": "fondo.jpg",
+   "path": "@PROYECTO@/media/fondo.jpg",
+   "videoCodec": "mjpeg",
+   "width": 1080
+  },
+  {
+   "audioCodec": "pcm_s16le",
+   "audioTracks": [
+    {
+     "channels": 2,
+     "codec": "pcm_s16le",
+     "index": 0,
+     "sampleRate": 44100
+    }
+   ],
+   "duration": 8.0,
+   "frameRate": null,
+   "frameRateFraction": null,
+   "hasAudio": true,
+   "height": null,
+   "id": "m7",
+   "kind": "audio",
+   "name": "tono.wav",
+   "path": "@PROYECTO@/media/tono.wav",
+   "videoCodec": null,
+   "width": null
+  }
+ ],
+ "name": "Proyecto de prueba",
+ "timelines": [
+  {
+   "capcraftAnimations": {
+    "ig1": {
+     "in": {
+      "name": "Fade in",
+      "seconds": 0.22
+     }
+    },
+    "ig2": {
+     "in": {
+      "name": "Fade in",
+      "seconds": 0.22
+     }
+    },
+    "ig3": {
+     "in": {
+      "name": "Fade in",
+      "seconds": 0.22
+     }
+    }
+   },
+   "capcraftCaptions": [
+    "ig1",
+    "ig2",
+    "ig3"
+   ],
+   "capcraftWordCaptions": [
+    "ig1",
+    "ig2",
+    "ig3"
+   ],
+   "clips": [
+    {
+     "duration": 8.0,
+     "fadeIn": 0.0,
+     "fadeOut": 0.0,
+     "filters": [],
+     "id": "c6",
+     "kind": "image",
+     "mediaId": "m5",
+     "name": "1796918773186.jpg",
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "opacity": 1.0,
+     "preservePitch": true,
+     "rotation": 0.0,
+     "scale": 1.0,
+     "sourceStart": 0.0,
+     "speed": 1.0,
+     "start": 0.0,
+     "trackId": "T1",
+     "videoEffects": [],
+     "volume": 1.0,
+     "keys": [
+      {
+       "at": 0.0,
+       "ease": [
+        0.42,
+        0,
+        0.58,
+        1
+       ],
+       "property": "scale",
+       "value": 1.0
+      },
+      {
+       "at": 1.0,
+       "ease": [
+        0.42,
+        0,
+        0.58,
+        1
+       ],
+       "property": "scale",
+       "value": 1.035
+      }
+     ]
+    },
+    {
+     "duration": 8.0,
+     "fadeIn": 0.0,
+     "fadeOut": 0.0,
+     "filters": [],
+     "id": "c12",
+     "kind": "audio",
+     "mediaId": "m7",
+     "name": "YA LO VEZ - NV X TMB.wav",
+     "offsetX": 0.0,
+     "offsetY": 0.0,
+     "opacity": 1.0,
+     "preservePitch": true,
+     "rotation": 0.0,
+     "scale": 1.0,
+     "sourceStart": 0.0,
+     "speed": 1.0,
+     "start": 0.0,
+     "trackId": "T2",
+     "videoEffects": [],
+     "volume": 1.0
+    },
+    {
+     "duration": 2.0,
+     "fadeIn": 0.0,
+     "fadeOut": 0.0,
+     "filters": [],
+     "id": "ig1",
+     "keys": [
+      {
+       "at": 0.0,
+       "ease": [
+        0,
+        0,
+        0.58,
+        1
+       ],
+       "property": "opacity",
+       "value": 0.35
+      },
+      {
+       "at": 0.038732,
+       "ease": [
+        0,
+        0,
+        0.58,
+        1
+       ],
+       "property": "opacity",
+       "value": 1.0
+      }
+     ],
+     "kind": "text",
+     "mediaId": "",
+     "name": "PRUEBA",
+     "offsetX": -0.355556,
+     "offsetY": -0.290104,
+     "opacity": 1.0,
+     "preservePitch": true,
+     "rotation": 0.0,
+     "scale": 1.0,
+     "sourceStart": 0.0,
+     "speed": 1.0,
+     "start": 0.5,
+     "text": {
+      "align": "center",
+      "background": "",
+      "backgroundOutline": "",
+      "backgroundPaddingX": 0.0315,
+      "backgroundPaddingY": 0.018,
+      "backgroundRadius": 0.0135,
+      "backgroundShape": "",
+      "color": "#ffffff",
+      "content": "PRUEBA",
+      "fontFamily": "Roboto Instagram",
+      "fontSize": 0.032292,
+      "fontWeight": 800.0,
+      "italic": false,
+      "lineHeight": 1.0,
+      "maxHeight": 0.0,
+      "maxWidth": 0.0,
+      "opacity": 1.0,
+      "shadow": false,
+      "strikethrough": false,
+      "strokeColor": "#000000",
+      "strokeWidth": 0.0,
+      "textCase": "upper",
+      "tracking": 0.0,
+      "underline": false,
+      "vertical": false,
+      "windowDim": 0.7,
+      "windowSoften": 0.0,
+      "windowTint": "#000000"
+     },
+     "trackId": "tig1",
+     "videoEffects": [],
+     "volume": 1.0
+    },
+    {
+     "duration": 1.5,
+     "fadeIn": 0.0,
+     "fadeOut": 0.0,
+     "filters": [],
+     "id": "ig2",
+     "keys": [
+      {
+       "at": 0.0,
+       "ease": [
+        0,
+        0,
+        0.58,
+        1
+       ],
+       "property": "opacity",
+       "value": 0.35
+      },
+      {
+       "at": 0.042308,
+       "ease": [
+        0,
+        0,
+        0.58,
+        1
+       ],
+       "property": "opacity",
+       "value": 1.0
+      }
+     ],
+     "kind": "text",
+     "mediaId": "",
+     "name": "UNO",
+     "offsetX": -0.202387,
+     "offsetY": -0.290104,
+     "opacity": 1.0,
+     "preservePitch": true,
+     "rotation": 0.0,
+     "scale": 1.0,
+     "sourceStart": 0.0,
+     "speed": 1.0,
+     "start": 1.0,
+     "text": {
+      "align": "center",
+      "background": "",
+      "backgroundOutline": "",
+      "backgroundPaddingX": 0.0315,
+      "backgroundPaddingY": 0.018,
+      "backgroundRadius": 0.0135,
+      "backgroundShape": "",
+      "color": "#ffffff",
+      "content": "UNO",
+      "fontFamily": "Roboto Instagram",
+      "fontSize": 0.032292,
+      "fontWeight": 800.0,
+      "italic": false,
+      "lineHeight": 1.0,
+      "maxHeight": 0.0,
+      "maxWidth": 0.0,
+      "opacity": 1.0,
+      "shadow": false,
+      "strikethrough": false,
+      "strokeColor": "#000000",
+      "strokeWidth": 0.0,
+      "textCase": "upper",
+      "tracking": 0.0,
+      "underline": false,
+      "vertical": false,
+      "windowDim": 0.7,
+      "windowSoften": 0.0,
+      "windowTint": "#000000"
+     },
+     "trackId": "tig2",
+     "videoEffects": [],
+     "volume": 1.0
+    },
+    {
+     "duration": 1.0,
+     "fadeIn": 0.0,
+     "fadeOut": 0.0,
+     "filters": [],
+     "id": "ig3",
+     "keys": [
+      {
+       "at": 0.0,
+       "ease": [
+        0,
+        0,
+        0.58,
+        1
+       ],
+       "property": "opacity",
+       "value": 0.35
+      },
+      {
+       "at": 0.045267,
+       "ease": [
+        0,
+        0,
+        0.58,
+        1
+       ],
+       "property": "opacity",
+       "value": 1.0
+      }
+     ],
+     "kind": "text",
+     "mediaId": "",
+     "name": "DOS",
+     "offsetX": -0.055353,
+     "offsetY": -0.290104,
+     "opacity": 1.0,
+     "preservePitch": true,
+     "rotation": 0.0,
+     "scale": 1.0,
+     "sourceStart": 0.0,
+     "speed": 1.0,
+     "start": 1.5,
+     "text": {
+      "align": "center",
+      "background": "",
+      "backgroundOutline": "",
+      "backgroundPaddingX": 0.0315,
+      "backgroundPaddingY": 0.018,
+      "backgroundRadius": 0.0135,
+      "backgroundShape": "",
+      "color": "#ffffff",
+      "content": "DOS",
+      "fontFamily": "Roboto Instagram",
+      "fontSize": 0.032292,
+      "fontWeight": 800.0,
+      "italic": false,
+      "lineHeight": 1.0,
+      "maxHeight": 0.0,
+      "maxWidth": 0.0,
+      "opacity": 1.0,
+      "shadow": false,
+      "strikethrough": false,
+      "strokeColor": "#000000",
+      "strokeWidth": 0.0,
+      "textCase": "upper",
+      "tracking": 0.0,
+      "underline": false,
+      "vertical": false,
+      "windowDim": 0.7,
+      "windowSoften": 0.0,
+      "windowTint": "#000000"
+     },
+     "trackId": "tig3",
+     "videoEffects": [],
+     "volume": 1.0
+    }
+   ],
+   "id": "TL1",
+   "name": "Timeline 1",
+   "tracks": [
+    {
+     "id": "T1",
+     "muted": false,
+     "visible": true
+    },
+    {
+     "id": "tig1",
+     "muted": false,
+     "visible": true
+    },
+    {
+     "id": "tig2",
+     "muted": false,
+     "visible": true
+    },
+    {
+     "id": "tig3",
+     "muted": false,
+     "visible": true
+    },
+    {
+     "id": "T2",
+     "muted": false,
+     "visible": true
+    }
+   ],
+   "video": {
+    "height": 1920,
+    "rateDen": 1,
+    "rateNum": 60,
+    "width": 1080
+   }
+  }
+ ],
+ "tracks": [
+  {
+   "id": "T1",
+   "muted": false,
+   "visible": true
+  },
+  {
+   "id": "tig1",
+   "muted": false,
+   "visible": true
+  },
+  {
+   "id": "tig2",
+   "muted": false,
+   "visible": true
+  },
+  {
+   "id": "tig3",
+   "muted": false,
+   "visible": true
+  },
+  {
+   "id": "T2",
+   "muted": false,
+   "visible": true
+  }
+ ],
+ "version": 1,
+ "video": {
+  "height": 1920,
+  "rateDen": 1,
+  "rateNum": 60,
+  "width": 1080
+ }
+}
