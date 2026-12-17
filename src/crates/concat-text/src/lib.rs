@@ -564,7 +564,7 @@ const BUNDLED: [&[u8]; 5] = [
 /// (regular) weight: fontdb sets no variation axes. Kosugi Maru carries
 /// Japanese, Secular One and Rubik Scribble Hebrew. The window registers the
 /// same bytes for its preset cards (concat's fonts.rs).
-pub const BASE_FONTS: [&[u8]; 42] = [
+pub const BASE_FONTS: [&[u8]; 43] = [
     include_bytes!("../fonts/Inter-Regular.ttf"),
     include_bytes!("../fonts/Inter-SemiBold.ttf"),
     include_bytes!("../fonts/Inter-Bold.ttf"),
@@ -607,6 +607,8 @@ pub const BASE_FONTS: [&[u8]; 42] = [
     include_bytes!("../fonts/MysteryQuest-Regular.ttf"),
     include_bytes!("../fonts/ZenTokyoZoo-Regular.ttf"),
     include_bytes!("../fonts/Spire-Regular.otf"),
+    // Roboto 3 fijada a peso 860: como el sticker de letras de Instagram dibuja la Roboto Bold.
+    include_bytes!("../fonts/RobotoInstagram.ttf"),
 ];
 
 /// Noto Sans CJK SC, cut to GB 2312, Big5 level 1, JIS X 0208, KS X 1001's
