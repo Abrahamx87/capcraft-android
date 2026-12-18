@@ -170,6 +170,7 @@ impl MobileSession {
             cuts.push(clip.start + clip.duration * so_far / total);
         }
         let gesture = self.gesture();
+        let before = state.session.project().active().clone();
         let result = (|| {
             // the last cut first, so each split is of the piece still holding the rest
             for time in cuts.iter().rev() {
@@ -209,6 +210,9 @@ impl MobileSession {
                 );
             }
             Self::apply_all(&mut state, patches, Some(&gesture))?;
+            // each piece of a caption stays a caption
+            let born = crate::session::pieces_of(&before, state.session.project().active(), &[clip_id.clone()]);
+            crate::session::inherit_marks(&mut state, &gesture, &born, false)?;
             Ok::<_, MobileError>(())
         })();
         state.session.end_gesture();

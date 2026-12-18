@@ -18,6 +18,7 @@ const S = {
   zoom: 120, sel: new Set(),
   undo: [], redo: [], dirty: false,
   families: [], issues: new Map(),
+  toAll: localStorage.getItem('exynos.toAll') !== 'no', // «Aplicar a todos los subtítulos», como en la app
 };
 window.__exynos = S; // para las pruebas automáticas y para depurar
 
@@ -138,6 +139,33 @@ const clipById = (id) => clips().find((c) => c.id === id);
 const W = () => S.tl.video?.width || S.project.doc.video.width;
 const H = () => S.tl.video?.height || S.project.doc.video.height;
 const end = () => Math.max(0, ...clips().map((c) => c.start + c.duration));
+
+// ── subtítulos: las mismas reglas que la app (CaptionScope.kt) ──
+const CAPTIONS = 'capcraftCaptions', WORDS = 'capcraftWordCaptions', OWN = 'capcraftCaptionOwn';
+const listOf = (key) => new Set((Array.isArray(S.tl[key]) ? S.tl[key] : []).filter((id) => clipById(id)));
+const isCaption = (id) => listOf(CAPTIONS).has(id);
+/** A qué clips llega un cambio hecho en `id`: con «Aplicar a todos» a todos los subtítulos menos los de estilo
+ *  propio; al mover, escalar o girar (`placement`) las palabras sueltas se quedan aparte. */
+function reach(id, placement = false) {
+  if (!isCaption(id) || !S.toAll) return [id];
+  const own = listOf(OWN), words = listOf(WORDS), caps = [...listOf(CAPTIONS)];
+  if (own.has(id)) return [id];
+  if (placement) return words.has(id) ? [id] : caps.filter((k) => (!own.has(k) && !words.has(k)) || k === id);
+  return caps.filter((k) => !own.has(k) || k === id);
+}
+function targets(placement = false) {
+  const out = new Set();
+  for (const id of S.sel) for (const k of reach(id, placement)) out.add(k);
+  return [...out];
+}
+/** Con «Aplicar a todos» apagado, un subtítulo editado queda con estilo propio (como en la app). */
+function markOwn() {
+  if (S.toAll) return;
+  const own = listOf(OWN);
+  let grew = false;
+  for (const id of S.sel) if (isCaption(id) && !own.has(id)) { own.add(id); grew = true; }
+  if (grew) S.tl[OWN] = [...own];
+}
 
 function snapshot() {
   S.undo.push(JSON.stringify(S.tl));
@@ -335,6 +363,7 @@ const px = (t) => t * S.zoom;
 function renderTimeline() {
   const total = Math.max(end() + 5, 10);
   const lanes = $('tl-lanes');
+  const caps = listOf(CAPTIONS);
   lanes.innerHTML = '';
   lanes.style.width = `${px(total) + 40}px`;
   // los carriles de arriba se dibujan encima: la lista va de abajo (primero) a arriba (último)
@@ -343,7 +372,7 @@ function renderTimeline() {
     lane.className = 'lane'; lane.dataset.track = track.id;
     for (const c of clips().filter((c) => c.trackId === track.id)) {
       const b = document.createElement('div');
-      b.className = `clip ${c.kind}${S.sel.has(c.id) ? ' sel' : ''}${S.issues.has(c.id) ? ' warn' : ''}`;
+      b.className = `clip ${c.kind}${caps.has(c.id) ? ' cap' : ''}${S.sel.has(c.id) ? ' sel' : ''}${S.issues.has(c.id) ? ' warn' : ''}`;
       b.dataset.id = c.id;
       b.style.left = `${px(c.start)}px`; b.style.width = `${Math.max(4, px(c.duration))}px`;
       b.title = `${c.kind === 'text' ? c.text?.content : c.name} · ${c.start.toFixed(2)}s → ${(c.start + c.duration).toFixed(2)}s`;
@@ -460,7 +489,8 @@ function previewDown(e) {
   }
   if (!hit) { S.sel.clear(); renderTimeline(); renderPanel(); draw(); return; }
   if (!S.sel.has(hit.id)) { if (!e.shiftKey) S.sel.clear(); S.sel.add(hit.id); }
-  pdrag = { p0: p, before: JSON.stringify(S.tl), orig: [...S.sel].map((id) => { const c = clipById(id); return { c, ox: c.offsetX || 0, oy: c.offsetY || 0, keys: JSON.parse(JSON.stringify(c.keys || [])) }; }) };
+  markOwn();
+  pdrag = { p0: p, before: JSON.stringify(S.tl), orig: targets(true).map((id) => { const c = clipById(id); return { c, ox: c.offsetX || 0, oy: c.offsetY || 0, keys: JSON.parse(JSON.stringify(c.keys || [])) }; }) };
   $('preview').setPointerCapture(e.pointerId);
   renderTimeline(); renderPanel(); draw();
 }
@@ -488,9 +518,10 @@ function h4(t) { const h = document.createElement('h4'); h.textContent = t; retu
 
 // cambia algo en los clips elegidos, con deshacer (un paso por gesto)
 let editKey = null;
-function edit(key, fn, { live = false } = {}) {
+function edit(key, fn, { live = false, placement = false, alone = false } = {}) {
   if (editKey !== key) { snapshot(); editKey = key; }
-  for (const id of S.sel) { const c = clipById(id); if (c) fn(c); }
+  markOwn();
+  for (const id of alone ? [...S.sel] : targets(placement)) { const c = clipById(id); if (c) fn(c); }
   setDirty(true); renderTimeline(); draw();
   if (!live) { editKey = null; renderPanel(); }
 }
@@ -510,26 +541,37 @@ function renderPanel() {
   const c = sel[0];
   const texts = sel.filter((k) => k.kind === 'text');
   const h3 = document.createElement('h3');
-  h3.textContent = sel.length > 1 ? `${sel.length} clips elegidos` : c.kind === 'text' ? `Texto «${c.text.content}»` : `${c.kind === 'audio' ? 'Audio' : c.kind === 'image' ? 'Imagen' : 'Video'}: ${c.name}`;
+  h3.textContent = sel.length > 1 ? `${sel.length} clips elegidos` : c.kind === 'text' ? `${isCaption(c.id) ? 'Subtítulo' : 'Texto'} «${c.text.content}»` : `${c.kind === 'audio' ? 'Audio' : c.kind === 'image' ? 'Imagen' : 'Video'}: ${c.name}`;
   panel.append(h3);
   if (sel.length > 1) panel.append(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'Lo que cambies abajo se aplica a todos los elegidos. Arrástralos juntos en la línea de tiempo o en la vista previa.' }));
+  if (sel.some((k) => isCaption(k.id))) {
+    const row = document.createElement('label'); row.className = 'row toall';
+    const box = document.createElement('input'); box.type = 'checkbox'; box.checked = S.toAll;
+    box.onchange = () => { S.toAll = box.checked; localStorage.setItem('exynos.toAll', box.checked ? 'si' : 'no'); renderPanel(); };
+    row.append(box, document.createTextNode(' Aplicar a todos los subtítulos'));
+    panel.append(row);
+    const own = listOf(OWN).has(c.id);
+    panel.append(Object.assign(document.createElement('p'), { className: 'hint', textContent: S.toAll
+      ? (own ? 'Este subtítulo tiene estilo propio: los cambios solo le llegan a él.' : `Fuente, color, tamaño y animación le llegan a ${reach(c.id).length} subtítulos; moverlo mueve ${reach(c.id, true).length}.`)
+      : 'Apagado: lo que cambies solo le llega a este subtítulo y queda con estilo propio.' }));
+  }
 
   if (sel.length === 1) {
     if (c.kind === 'text') {
       const ta = document.createElement('textarea'); ta.value = c.text.content;
-      ta.oninput = () => edit('content', (k) => { k.text.content = ta.value; k.name = ta.value; }, { live: true });
+      ta.oninput = () => edit('content', (k) => { k.text.content = ta.value; k.name = ta.value; }, { live: true, alone: true });
       ta.onchange = () => { editKey = null; renderPanel(); };
       panel.append(field('Texto', ta));
     }
     panel.append(h4('Tiempo'));
     const two = document.createElement('div'); two.className = 'two';
-    const st = num(c.start, { min: 0 }); st.onchange = () => edit('start', (k) => { k.start = Math.max(0, +st.value); });
-    const du = num(c.duration, { min: FRAME }); du.onchange = () => edit('dur', (k) => { const old = k.duration; k.duration = Math.max(FRAME, +du.value); rescaleKeys(k, old); });
+    const st = num(c.start, { min: 0 }); st.onchange = () => edit('start', (k) => { k.start = Math.max(0, +st.value); }, { alone: true });
+    const du = num(c.duration, { min: FRAME }); du.onchange = () => edit('dur', (k) => { const old = k.duration; k.duration = Math.max(FRAME, +du.value); rescaleKeys(k, old); }, { alone: true });
     two.append(field('Inicio (s)', st), field('Duración (s)', du));
     panel.append(two);
     if (c.kind === 'audio' || c.kind === 'video') {
-      const ss = num(c.sourceStart || 0, { min: 0 }); ss.onchange = () => edit('ss', (k) => { k.sourceStart = Math.max(0, +ss.value); });
-      const vol = range(c.volume ?? 1, 0, 2, 0.01); vol.oninput = () => edit('vol', (k) => { k.volume = +vol.value; }, { live: true }); vol.onchange = () => { editKey = null; };
+      const ss = num(c.sourceStart || 0, { min: 0 }); ss.onchange = () => edit('ss', (k) => { k.sourceStart = Math.max(0, +ss.value); }, { alone: true });
+      const vol = range(c.volume ?? 1, 0, 2, 0.01); vol.oninput = () => edit('vol', (k) => { k.volume = +vol.value; }, { live: true, alone: true }); vol.onchange = () => { editKey = null; };
       panel.append(field('Empieza en el archivo (s)', ss), field('Volumen', vol));
     }
   }
@@ -579,10 +621,10 @@ function renderPanel() {
 
   panel.append(h4('Posición'));
   const two = document.createElement('div'); two.className = 'two';
-  const ox = num((c.offsetX || 0) * 100, { step: 0.1 }); ox.onchange = () => edit('ox', (k) => { k.offsetX = +ox.value / 100; });
-  const oy = num((c.offsetY || 0) * 100, { step: 0.1 }); oy.onchange = () => edit('oy', (k) => { k.offsetY = +oy.value / 100; });
-  const scl = num(c.scale ?? 1, { step: 0.01, min: 0.05 }); scl.onchange = () => edit('scale', (k) => { k.scale = Math.max(0.05, +scl.value); });
-  const rot = num(c.rotation || 0, { step: 1 }); rot.onchange = () => edit('rot', (k) => { k.rotation = +rot.value; });
+  const ox = num((c.offsetX || 0) * 100, { step: 0.1 }); ox.onchange = () => edit('ox', (k) => { k.offsetX = +ox.value / 100; }, { placement: true });
+  const oy = num((c.offsetY || 0) * 100, { step: 0.1 }); oy.onchange = () => edit('oy', (k) => { k.offsetY = +oy.value / 100; }, { placement: true });
+  const scl = num(c.scale ?? 1, { step: 0.01, min: 0.05 }); scl.onchange = () => edit('scale', (k) => { k.scale = Math.max(0.05, +scl.value); }, { placement: true });
+  const rot = num(c.rotation || 0, { step: 1 }); rot.onchange = () => edit('rot', (k) => { k.rotation = +rot.value; }, { placement: true });
   two.append(field('X (% ancho)', ox), field('Y (% alto)', oy), field('Escala', scl), field('Giro (°)', rot));
   panel.append(two);
   const opa = range(c.opacity ?? 1, 0, 1, 0.01);
@@ -649,7 +691,7 @@ function removeSelected() {
   if (!S.sel.size) return;
   snapshot();
   S.tl.clips = clips().filter((c) => !S.sel.has(c.id));
-  for (const key of ['capcraftCaptions', 'capcraftWordCaptions']) if (Array.isArray(S.tl[key])) S.tl[key] = S.tl[key].filter((id) => !S.sel.has(id));
+  for (const key of [CAPTIONS, WORDS, OWN]) if (Array.isArray(S.tl[key])) S.tl[key] = S.tl[key].filter((id) => !S.sel.has(id));
   if (S.tl.capcraftAnimations) for (const id of S.sel) delete S.tl.capcraftAnimations[id];
   S.sel.clear();
   changed();

@@ -65,7 +65,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
 - Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
 - Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
-- Versión actual: **0.0.62-beta** (`capcraft.version` y `capcraft.versionCode` en
+- Versión actual: **0.0.63-beta** (`capcraft.version` y `capcraft.versionCode` en
   `src/crates/capcraft-android/android/gradle.properties`).
 
 ### Cómo se publica
@@ -130,7 +130,15 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
   `e2e.py`, proyecto `web/test/fixture`) y publica en GitHub Pages (requiere Pages con fuente «GitHub Actions»).
 - Probado de verdad: las 10 comprobaciones de `e2e.py` y la vista previa del proyecto real «YA LO VEZ INSTA
   COPIA» sale igual que el video entregado. Falta: que Abraham la use con su llave real.
+- «Aplicar a todos los subtítulos» con las mismas reglas que la app (`CaptionScope.kt`): estilo y animación a
+  todos menos los de estilo propio (`capcraftCaptionOwn`); mover/escalar deja aparte las palabras sueltas.
 - Etapa 2 (pendiente): cortes de clips, efectos y transiciones. Etapa 3: exportar.
+
+### Subtítulos al dividir/duplicar (0.0.63)
+- Antes, al dividir un subtítulo la pieza nueva quedaba como texto normal (no estaba en `capcraftCaptions`).
+  Ahora `session::inherit_marks` hace que toda pieza de un split (`split`, dividir texto en `text_tools.rs`) y toda
+  copia (`duplicate`) herede: subtítulo, palabra suelta (`capcraftWordCaptions`), estilo propio
+  (`capcraftCaptionOwn`) y, en copias, su nota de animación. Mismo paso de deshacer. Solo compila en CI.
 
 ### Estado y pendientes (12 dic 2026)
 - Última versión: 0.0.60 (letra pegada exacta + arreglo del módulo de alineación). Abraham la está probando.

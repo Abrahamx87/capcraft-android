@@ -823,12 +823,28 @@ impl MobileSession {
         self.run(commands)
     }
 
-    /// Splits clips at `at_us`.
+    /// Splits clips at `at_us`. A piece of a caption stays a caption (and a
+    /// one-word caption stays one), as in CapCut: «Apply to all» keeps reaching
+    /// both halves.
     pub fn split(&self, clip_ids: Vec<String>, at_us: i64) -> Result<TimelineView, MobileError> {
-        self.run(vec![Command::SplitClips {
-            clip_ids,
-            time: seconds(at_us),
-        }])
+        let gesture = self.gesture();
+        let mut state = self.lock();
+        let made = (|| {
+            let before = state.session.project().active().clone();
+            Self::apply_all(
+                &mut state,
+                vec![Command::SplitClips {
+                    clip_ids: clip_ids.clone(),
+                    time: seconds(at_us),
+                }],
+                Some(&gesture),
+            )?;
+            let born = pieces_of(&before, state.session.project().active(), &clip_ids);
+            inherit_marks(&mut state, &gesture, &born, false)
+        })();
+        state.session.end_gesture();
+        made?;
+        Ok(Self::changed(&mut state, None))
     }
 
     /// Takes `start_us..end_us` out of the main track and closes the gap
@@ -1034,6 +1050,7 @@ impl MobileSession {
             )?;
             if let Some(id) = &created {
                 let _ = copy_look(&mut state, &clip, id, &gesture);
+                let _ = inherit_marks(&mut state, &gesture, &[(id.clone(), clip.id.clone())], true);
             }
             state.session.end_gesture();
             return Ok(Self::changed(&mut state, created));
@@ -1093,6 +1110,7 @@ impl MobileSession {
         let created = Self::apply_all(&mut state, vec![add], Some(&gesture))?;
         if let Some(id) = &created {
             let _ = copy_look(&mut state, &clip, id, &gesture);
+            let _ = inherit_marks(&mut state, &gesture, &[(id.clone(), clip.id.clone())], true);
         }
         state.session.end_gesture();
         Ok(Self::changed(&mut state, created))
@@ -2138,5 +2156,85 @@ pub(crate) fn copy_look(
             Some(gesture),
         )?;
     }
+    Ok(())
+}
+
+/// The pieces a split of `parents` left on `after` that `before` did not have,
+/// each with the clip it came from: `(piece, parent)`.
+pub(crate) fn pieces_of(before: &Timeline, after: &Timeline, parents: &[String]) -> Vec<(String, String)> {
+    let known: std::collections::HashSet<&str> = before.clips.iter().map(|clip| clip.id.as_str()).collect();
+    let parents: Vec<_> = before.clips.iter().filter(|clip| parents.contains(&clip.id)).collect();
+    after
+        .clips
+        .iter()
+        .filter(|piece| !known.contains(piece.id.as_str()))
+        .filter_map(|piece| {
+            parents
+                .iter()
+                .find(|parent| {
+                    parent.track_id == piece.track_id
+                        && piece.start > parent.start - 1e-6
+                        && piece.start < parent.start + parent.duration + 1e-6
+                })
+                .map(|parent| (piece.id.clone(), parent.id.clone()))
+        })
+        .collect()
+}
+
+/// Clips born from others (pieces of a split, copies) keep what their parent
+/// was: a caption, a one-word caption, a caption styled alone and, with `notes`,
+/// its animation note.
+/// Runs under `gesture`, so it is part of the same undo step.
+pub(crate) fn inherit_marks(
+    state: &mut State,
+    gesture: &str,
+    born: &[(String, String)],
+    notes: bool,
+) -> Result<(), MobileError> {
+    if born.is_empty() {
+        return Ok(());
+    }
+    let timeline = state.session.project().active().clone();
+    let mut commands = Vec::new();
+    // the captions, the one-word captions, and the captions styled alone (Apply to all off)
+    for key in [crate::speech::CAPTIONS, crate::speech::WORD_CLIPS, "capcraftCaptionOwn"] {
+        let Some(Value::Array(ids)) = timeline.extra.get(key) else {
+            continue;
+        };
+        let mut ids = ids.clone();
+        let mut grew = false;
+        for (child, parent) in born {
+            let has = |list: &Vec<Value>, id: &str| list.iter().any(|v| v.as_str() == Some(id));
+            if has(&ids, parent) && !has(&ids, child) {
+                ids.push(json!(child));
+                grew = true;
+            }
+        }
+        if grew {
+            commands.push(Command::SetTimelineExtra {
+                key: key.to_owned(),
+                value: Some(Value::Array(ids)),
+            });
+        }
+    }
+    if notes && let Some(Value::Object(all)) = timeline.extra.get("capcraftAnimations") {
+        let mut all = all.clone();
+        let mut grew = false;
+        for (child, parent) in born {
+            if let Some(note) = all.get(parent).cloned()
+                && !all.contains_key(child)
+            {
+                all.insert(child.clone(), note);
+                grew = true;
+            }
+        }
+        if grew {
+            commands.push(Command::SetTimelineExtra {
+                key: "capcraftAnimations".to_owned(),
+                value: Some(Value::Object(all)),
+            });
+        }
+    }
+    MobileSession::apply_all(state, commands, Some(gesture))?;
     Ok(())
 }

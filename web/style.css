@@ -64,6 +64,9 @@ details summary { cursor: pointer; color: var(--muted); margin-top: 10px; }
 .clip { position: absolute; top: 3px; height: calc(var(--lane) - 6px); border-radius: 6px; padding: 0 6px; font-size: 11px;
   line-height: calc(var(--lane) - 6px); white-space: nowrap; overflow: hidden; text-overflow: clip; cursor: grab; border: 1px solid transparent; }
 .clip.text { background: #3b2a5e; color: #e7dcff; }
+.clip.text.cap { background: #5a2a4a; color: #ffdcef; }
+.clip.text.cap::before { content: 'CC '; font-size: 9px; opacity: .7; }
+.toall { margin-top: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
 .clip.image, .clip.video { background: #1d3b54; color: #cde8ff; }
 .clip.audio { background: #1f4a3a; color: #c8f5e2; }
 .clip.sel { border-color: #fff; box-shadow: 0 0 0 1px var(--accent); }
