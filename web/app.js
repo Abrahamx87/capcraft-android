@@ -107,9 +107,11 @@ async function openProject(id) {
     }
     S.families = S.engine.families();
     // medios (audio, imágenes, videos)
-    const there = new Set((await S.cloud.list(`proyectos/${id}/media`)).map((f) => f.name));
+    const listing = await S.cloud.list(`proyectos/${id}/media`);
+    const there = new Set(listing.map((f) => f.name));
     // copias ligeras (H.264) que sube la app: se reproducen en cualquier navegador y bajan más rápido
-    const copies = new Set((await S.cloud.list(`proyectos/${id}/media/proxy`)).map((f) => f.name));
+    const copies = listing.some((f) => f.name === 'proxy' && f.type === 'dir')
+      ? new Set((await S.cloud.list(`proyectos/${id}/media/proxy`)).map((f) => f.name)) : new Set();
     for (const m of doc.media || []) {
       const name = (m.path || '').startsWith(PROJECT_DIR + 'media/') ? m.path.slice((PROJECT_DIR + 'media/').length) : null;
       if (!name || !there.has(name)) { S.media.set(m.id, { kind: m.kind, missing: true, name: m.name }); continue; }
