@@ -177,16 +177,35 @@ object ExynosCloud {
         val skipped = mutableListOf<String>()
         files.forEachIndexed { i, f ->
             if (f.length() > LARGEST_FILE) { skipped += f.name; return@forEachIndexed }
-            val remote = "proyectos/${folderName(project)}/$sub/${f.name}"
-            val there = call(c, "GET", remote)
-            if (there.code == 200 && JSONObject(there.body).optLong("size", -1) == f.length()) return@forEachIndexed
-            if (there.code != 200 && there.code != 404) explain(there, c)
-            onProgress("Subiendo ${f.name} (${i + 1} de ${files.size}, ${"%.1f".format(f.length() / 1048576.0)} MB)…")
-            val sha = if (there.code == 200) JSONObject(there.body).optString("sha") else null
-            val sent = putFile(c, remote, "Exynos: archivo ${f.name}", f, sha)
-            if (sent.code !in 200..201) explain(sent, c)
+            uploadOne(c, "proyectos/${folderName(project)}/$sub/${f.name}", f, f.name, "${i + 1} de ${files.size}", onProgress)
         }
         return skipped
+    }
+
+    /** Sube un archivo si en la nube falta o tiene otro tamaño. */
+    private fun uploadOne(c: Credentials, remote: String, f: File, label: String, count: String, onProgress: (String) -> Unit) {
+        val there = call(c, "GET", remote)
+        if (there.code == 200 && JSONObject(there.body).optLong("size", -1) == f.length()) return
+        if (there.code != 200 && there.code != 404) explain(there, c)
+        onProgress("Subiendo $label ($count, ${"%.1f".format(f.length() / 1048576.0)} MB)…")
+        val sha = if (there.code == 200) JSONObject(there.body).optString("sha") else null
+        val sent = putFile(c, remote, "Exynos: archivo ${f.name}", f, sha)
+        if (sent.code !in 200..201) explain(sent, c)
+    }
+
+    /**
+     * Las copias ligeras (H.264) que Exynos ya hizo de cada video, en media/proxy/<nombre del video>:
+     * Exynos Web las reproduce cuando el navegador no puede con el original (HEVC de celular).
+     */
+    private fun uploadPlaybackCopies(c: Credentials, project: String, onProgress: (String) -> Unit) {
+        val copies = runCatching { io.github.artcraftandroid.capcraft.core.playbackCopies(project) }.getOrDefault(emptyList())
+            .filter { File(it.copyPath).isFile && File(it.copyPath).length() <= LARGEST_FILE }
+        copies.forEachIndexed { i, copy ->
+            runCatching {
+                uploadOne(c, "proyectos/${folderName(project)}/media/proxy/${copy.fileName}", File(copy.copyPath),
+                    "copia ligera de ${copy.fileName}", "${i + 1} de ${copies.size}", onProgress)
+            }
+        }
     }
 
     private fun explain(r: Reply, c: Credentials): Nothing = throw Refused(
@@ -242,6 +261,7 @@ object ExynosCloud {
         // se pueda armar completo en la nube
         uploadFolder(c, project, "fonts", onProgress)
         val tooBig = uploadFolder(c, project, "media", onProgress)
+        uploadPlaybackCopies(c, project, onProgress)
         remember(context, project, JSONObject(sent.body).getJSONObject("content").getString("sha"))
         Result(
             "Listo: \"$name\" está en la nube completo (${c.repo})." +

@@ -96,19 +96,30 @@ async function openProject(id) {
     for (const m of S.media.values()) if (m.url) URL.revokeObjectURL(m.url);
     S.media.clear();
     // fuentes del proyecto
-    for (const f of (await S.cloud.list(`proyectos/${id}/fonts`)).filter((f) => f.type === 'file')) {
-      busy(`Cargando la fuente ${f.name}…`);
-      try { S.engine.add_font(await S.cloud.bytes(f.path)); } catch (e) { log('warn', `No pude cargar la fuente ${f.name}: ${e.message}`); }
+    // las fuentes que el proyecto registra (pueden estar en fonts/ o en media/) y las de su carpeta fonts/
+    const fontPaths = new Set();
+    for (const f of doc.fonts || []) if ((f.path || '').startsWith(PROJECT_DIR)) fontPaths.add(`proyectos/${id}/${f.path.slice(PROJECT_DIR.length)}`);
+    for (const f of await S.cloud.list(`proyectos/${id}/fonts`)) if (f.type === 'file') fontPaths.add(f.path);
+    for (const path of fontPaths) {
+      const name = path.split('/').pop();
+      busy(`Cargando la fuente ${name}…`);
+      try { S.engine.add_font(await S.cloud.bytes(path)); } catch (e) { log('warn', `No pude cargar la fuente ${name}: ${e.message}`); }
     }
     S.families = S.engine.families();
     // medios (audio, imágenes, videos)
     const there = new Set((await S.cloud.list(`proyectos/${id}/media`)).map((f) => f.name));
+    // copias ligeras (H.264) que sube la app: se reproducen en cualquier navegador y bajan más rápido
+    const copies = new Set((await S.cloud.list(`proyectos/${id}/media/proxy`)).map((f) => f.name));
     for (const m of doc.media || []) {
       const name = (m.path || '').startsWith(PROJECT_DIR + 'media/') ? m.path.slice((PROJECT_DIR + 'media/').length) : null;
       if (!name || !there.has(name)) { S.media.set(m.id, { kind: m.kind, missing: true, name: m.name }); continue; }
-      busy(`Bajando ${m.name}…`);
-      const url = URL.createObjectURL(await S.cloud.blob(`proyectos/${id}/media/${name}`));
-      S.media.set(m.id, { kind: m.kind, url, duration: m.duration, el: await mediaElement(m.kind, url), name: m.name });
+      const light = m.kind === 'video' && copies.has(name);
+      busy(`Bajando ${light ? 'la copia ligera de ' : ''}${m.name}…`);
+      const url = URL.createObjectURL(await S.cloud.blob(`proyectos/${id}/media/${light ? 'proxy/' : ''}${name}`));
+      const el = await mediaElement(m.kind, url);
+      // un video que el navegador no sabe abrir (HEVC de celular en Chrome de Linux, por ejemplo)
+      const unplayable = m.kind === 'video' && (!el || !el.videoWidth);
+      S.media.set(m.id, { kind: m.kind, url, duration: m.duration, el: unplayable ? null : el, name: m.name, unplayable, light });
     }
     show('editor');
     $('e-name').textContent = doc.name || id;
@@ -130,6 +141,7 @@ function mediaElement(kind, url) {
     el.preload = 'auto'; el.muted = kind === 'video'; el.playsInline = true; el.src = url;
     el.onloadeddata = () => ok(el); el.onerror = () => ok(null);
     if (kind === 'audio') el.oncanplay = () => ok(el);
+    setTimeout(() => ok(el.readyState >= 2 ? el : null), 15000); // un archivo que nunca termina de abrir
   });
 }
 
@@ -290,7 +302,8 @@ function draw() {
         } else {
           ctx.fillStyle = '#331'; ctx.fillRect(-w / 2, -h / 2, w, h);
           ctx.fillStyle = '#fbbd23'; ctx.font = `${Math.round(h / 30)}px sans-serif`; ctx.textAlign = 'center';
-          ctx.fillText(`Falta: ${m?.name || c.name}`, 0, 0);
+          ctx.fillText(m?.unplayable ? 'Este navegador no reproduce este video (HEVC)' : `Falta: ${m?.name || c.name}`, 0, -h / 40);
+          if (m?.unplayable) ctx.fillText('Súbelo otra vez desde Exynos 0.0.63+ para traer su copia ligera', 0, h / 40);
         }
       }
       ctx.restore();
@@ -729,6 +742,8 @@ function review(quiet = false) {
       if (!fam.has(c.text.fontFamily)) found.push(['warn', `«${c.text.content}» usa la fuente «${c.text.fontFamily}», que no está ni en Exynos ni en el proyecto: saldría otra`, c.id]);
     } else if (c.kind !== 'text' && S.media.get(c.mediaId)?.missing) {
       found.push(['warn', `Falta el archivo de «${c.name}» en la nube (súbelo de nuevo desde la app)`, c.id]);
+    } else if (S.media.get(c.mediaId)?.unplayable) {
+      found.push(['warn', `Tu navegador no reproduce «${c.name}» (HEVC). En Exynos 0.0.63+ toca «Subir a la nube» y se sube su copia ligera`, c.id]);
     }
   }
   for (const track of S.tl.tracks) {

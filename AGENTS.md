@@ -65,7 +65,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
 - Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
 - Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
-- Versión actual: **0.0.63-beta** (`capcraft.version` y `capcraft.versionCode` en
+- Versión actual: **0.0.64-beta** (`capcraft.version` y `capcraft.versionCode` en
   `src/crates/capcraft-android/android/gradle.properties`).
 
 ### Cómo se publica
@@ -133,6 +133,13 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - «Aplicar a todos los subtítulos» con las mismas reglas que la app (`CaptionScope.kt`): estilo y animación a
   todos menos los de estilo propio (`capcraftCaptionOwn`); mover/escalar deja aparte las palabras sueltas.
 - Etapa 2 (pendiente): cortes de clips, efectos y transiciones. Etapa 3: exportar.
+
+### Copias ligeras en la nube (0.0.64)
+- Los videos de celular son HEVC y Chrome en Linux no los reproduce. «Subir a la nube» ahora sube también la copia
+  de reproducción (proxy H.264 que Exynos ya escribe en `cache/proxy`) a `media/proxy/<nombre del video>`;
+  `scrubs::playback_copies(project_dir)` (uniffi) dice cuál es de cada video sin abrir sesión.
+- Exynos Web usa la copia ligera si existe; si no y el navegador no puede, lo dice (vista previa y «Revisar»).
+- La web carga las fuentes donde el proyecto las registre (`doc.fonts`, p. ej. Ethnocentric en `media/`).
 
 ### Subtítulos al dividir/duplicar (0.0.63)
 - Antes, al dividir un subtítulo la pieza nueva quedaba como texto normal (no estaba en `capcraftCaptions`).

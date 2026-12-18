@@ -104,3 +104,39 @@ pub(crate) fn sweep(session: &Session) {
         );
     }
 }
+
+/// A video of a project and the light playback copy Exynos already wrote of it.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PlaybackCopy {
+    /// The video's file name, as it sits in the project's media folder.
+    pub file_name: String,
+    /// Where its copy is (H.264, long side 960 or more): what a browser plays.
+    pub copy_path: String,
+}
+
+/// The playback copies of the videos of the project at `project_dir`, those
+/// written already, read from its document with no session open: what «Subir
+/// a la nube» sends along so Exynos Web can play videos a browser cannot
+/// (HEVC from a phone, which Chrome on Linux does not decode).
+#[uniffi::export]
+pub fn playback_copies(project_dir: String) -> Vec<PlaybackCopy> {
+    let project = Path::new(&project_dir);
+    let Ok(text) = std::fs::read_to_string(project.join("concat.json")) else {
+        return Vec::new();
+    };
+    let Some(doc) = serde_json::from_str(&text).ok().and_then(|v| concat_project::doc::from_document(&v)) else {
+        return Vec::new();
+    };
+    doc.media
+        .iter()
+        .filter(|item| item.kind == MediaKind::Video && !item.placeholder)
+        .filter_map(|item| {
+            let range = item.color_range.map(concat_export::engine_range);
+            let copy = concat_host::proxy::existing(project, &item.path, range)?;
+            Some(PlaybackCopy {
+                file_name: Path::new(&item.path).file_name()?.to_string_lossy().into_owned(),
+                copy_path: copy.to_string_lossy().into_owned(),
+            })
+        })
+        .collect()
+}
