@@ -223,7 +223,7 @@ Abraham reportó que se trababa o brincaba al moverla, y que a veces no respond�
 - Se prueba con el escenario `guia` del emulador. Falta: probarla en el celular de Abraham.
 
 ### Estado y pendientes (27 dic 2026)
-- Última versión: 0.0.69 (paneles). Falta que Abraham la pruebe en su S25 Ultra.
+- Última versión: 0.0.70 (estilo lyric, Cine Pro, textos sin congelar ni recortar). Falta que Abraham la pruebe en su S25 Ultra.
 - **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**
   0.0.66 línea de tiempo (hecha) →
   0.0.67 Guía de letra (hecha, de otro chat) → 0.0.68 paneles (texto, animaciones y efectos con menos toques y miniaturas en movimiento) → velocidad de exportación.
