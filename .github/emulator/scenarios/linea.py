@@ -42,16 +42,22 @@ def white(d, tag, x, y=LANE - 27):
 
 def touch_device():
     """El aparato táctil del emulador, para tocar con dos dedos de verdad."""
+    # hay uno por pantalla posible: el de la pantalla principal se llama multi_touch_1
     out = sh("adb", "shell", "getevent", "-lp", check=False)
-    dev = None
+    found, dev, name = [], None, ""
     for line in out.splitlines():
         m = re.match(r"add device \d+: (\S+)", line)
         if m:
             dev = m.group(1)
+        m = re.search(r'name:\s+"(.*)"', line)
+        if m:
+            name = m.group(1)
         m = re.search(r"ABS_MT_POSITION_X.*max (\d+)", line)
-        if m and dev:
-            return dev, int(m.group(1))
-    return None, 0
+        if m:
+            found.append((name, dev, int(m.group(1))))
+    print("TACTILES", found)
+    main = [f for f in found if f[0].endswith("multi_touch_1")] or found[-1:]
+    return main[0][1], main[0][2]
 
 
 def pinch(d, y, half0, half1, then=0):
