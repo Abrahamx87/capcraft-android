@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.gestures.draggable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -203,7 +204,31 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     // on a tab the sheet towers over the lower part of the preview; while typing the keyboard has the room
-    val body = maxOf(300.dp, vm.areaHeight + EditorMetrics.DockHeight - 277.dp - 120.dp)
+    val tallest = maxOf(300.dp, vm.areaHeight + EditorMetrics.DockHeight - 277.dp - 120.dp)
+    // the styles and the animations fit over the timeline, and leave the whole picture in sight; the libraries stand
+    // tall. The handle drags the sheet to any height between.
+    val lowest = minOf(tallest, maxOf(190.dp, vm.timelineHeight + EditorMetrics.DockHeight - 118.dp))
+    var pulled by remember { mutableStateOf<androidx.compose.ui.unit.Dp?>(null) }
+    val settled by androidx.compose.animation.core.animateDpAsState(if (tab == 3 || tab == 5) lowest else tallest, label = "sheet")
+    val body = pulled ?: settled
+    val dense = androidx.compose.ui.platform.LocalDensity.current
+    val pull = androidx.compose.foundation.gestures.rememberDraggableState { dy ->
+        pulled = ((pulled ?: settled) - with(dense) { dy.toDp() }).coerceIn(minOf(160.dp, lowest), tallest)
+    }
+
+    // Changed where it can be seen: with the playhead on a title that is still fading in, or off it, its style was
+    // chosen blind.
+    LaunchedEffect(Unit) {
+        val c = clipId?.let(vm::clip) ?: return@LaunchedEffect
+        val (into, out) = storedAnimations(animationNotes(vm), c.id)
+        // a fade laid down as keys by an import says nothing of itself: its keys do
+        val keys = vm.clipJson(c.id)?.optJSONArray("keys")
+        val fade = (0 until (keys?.length() ?: 0)).map { keys!!.getJSONObject(it) }.filter { it.optString("property") == "opacity" }.sortedBy { it.optDouble("at") }
+        val faded = if ((fade.firstOrNull()?.optDouble("value") ?: 1.0) < 0.3) fade.firstOrNull { it.optDouble("value") > 0.9 }?.optDouble("at") ?: 0.0 else 0.0
+        val from = c.startUs + maxOf(((into?.seconds ?: 0f) * 1e6).toLong(), (faded * c.durationUs).toLong())
+        val until = c.startUs + c.durationUs - ((out?.seconds ?: 0f) * 1e6).toLong() - 20_000L
+        if (vm.playhead < from || vm.playhead > until) vm.scrub(if (from < until) from + minOf(40_000L, (until - from) / 2) else c.startUs + c.durationUs / 2)
+    }
 
     // A new title is made once, with the first letter; what is typed while it is being made
     // goes on it as soon as its id comes back.
@@ -344,7 +369,10 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
             ) { Glyph(LucideIcons.Check, Palette.DockText, size = 26.dp, description = "Done") }
         }
         // the sheet's handle
-        Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF555555)))
+        Box(
+            Modifier.fillMaxWidth().height(18.dp).draggable(pull, androidx.compose.foundation.gestures.Orientation.Vertical, enabled = tab != 0),
+            contentAlignment = Alignment.Center,
+        ) { Box(Modifier.size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF555555))) }
         Tabs(listOf("Templates", "Fonts", "Styles", "Effects", "Animations", "Bubbles"), tab - 1) {
             tab = it + 1
             keyboard?.hide()
