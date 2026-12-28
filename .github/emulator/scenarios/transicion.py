@@ -53,7 +53,7 @@ def install():
     def words(cid, track, text, start, length, y):
         c = {**copy.deepcopy(title), "id": cid, "trackId": track, "name": text, "start": start, "duration": length, "offsetX": 0.0,
              "offsetY": y, "keys": [], "videoEffects": []}
-        c["text"].update(content=text, color="#ffffff")
+        c["text"].update(content=text, color="#ffffff", fontSize=0.034)
         return c
 
     clips.append(words("firma", "T3", "@EJEMPLO", 0.0, 15.0, 0.3))
@@ -88,11 +88,11 @@ def move(d, seconds):
 
 
 def lanes(d, tag):
-    """Los carriles: el color de cada franja a la derecha del cabezal, de arriba a abajo."""
+    """Los carriles: el color de cada franja lejos de las letras, de arriba a abajo."""
     im = Image.open(d.shot(tag)).convert("RGB")
     out, last = [], None
     for y in range(1690, 2080):
-        r, g, b = im.getpixel((556, y))
+        r, g, b = im.getpixel((900, y))
         kind = "audio" if b > r + 40 and g > r + 40 else "texto" if r > 180 and g < 175 and b < 70 else None
         if kind and kind != last:
             out.append((kind, y))
