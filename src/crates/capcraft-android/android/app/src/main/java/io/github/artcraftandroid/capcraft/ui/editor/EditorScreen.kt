@@ -381,9 +381,39 @@ private class ScrubMeter {
     }
 }
 
+/** How many frames are made ahead of the playhead while it plays: a sixth of a second at 24 a second. */
+private const val FRAMES_AHEAD = 4
+
 /**
- * Three bitmaps the engine draws into in turn: the one on screen, the one made ahead of it while playing, and one
- * more, so the one on screen is never written mid-frame.
+ * How sharp the monitor plays: the size of the screen while the phone keeps up, and a step or two less where a
+ * project asks more than it can give, as every phone editor does. The picture at rest and the export are always
+ * whole. It belongs to the project open, so it is learnt once.
+ */
+class PreviewLoad {
+    private val steps = floatArrayOf(1f, 0.78f, 0.6f)
+    private var step = 0
+    private var ease = 1.0
+    val scale: Float get() = steps[step]
+
+    /** A play begins: back up a step if the last one had half its time to spare. */
+    fun begin() {
+        if (step > 0 && ease < 0.5) step--
+        ease = 1.0
+    }
+
+    /** Two seconds of play: [load] is the part of its time a frame took to make. Whether the size changed. */
+    fun settle(load: Double, skipped: Long, made: Int): Boolean {
+        if (made == 0) return false
+        ease = load
+        if (load < 0.92 || skipped < made / 8 + 2 || step == steps.size - 1) return false
+        step++
+        return true
+    }
+}
+
+/**
+ * Three bitmaps the engine draws into in turn while the playhead rests or is dragged, so the one on screen is
+ * never written mid-frame.
  */
 private class FrameBuffers {
     private val bitmaps = arrayOfNulls<Bitmap>(3)
@@ -412,47 +442,101 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
             val den = (vm.timeline?.fpsDen ?: 1L).coerceAtLeast(1L)
             fun frameAt(us: Long) = us * num / (den * 1_000_000L)
             fun timeOf(frame: Long) = (4 * frame + 1) * den * 1_000_000L / (4 * num)
+            val period = den * 1_000_000_000.0 / num
+            val end = vm.timeline?.durationUs ?: 0L
+            // a play that ran with time to spare lets the next one try a step sharper
+            vm.previewLoad.begin()
+            var w = width
+            var h = height
+            fun resize() {
+                w = ((width * vm.previewLoad.scale).roundToInt() / 2 * 2).coerceAtLeast(2)
+                h = ((height * vm.previewLoad.scale).roundToInt() / 2 * 2).coerceAtLeast(2)
+            }
+            resize()
+            // bitmaps nobody is looking at, to draw the next frames into
+            val free = ArrayDeque<Bitmap>()
+            // the frames made and not shown yet, in order
+            val ahead = ArrayDeque<Pair<Long, Bitmap>>()
+            var spent = 0L
             suspend fun make(frame: Long): Bitmap? {
-                val pic = withContext(Threads.preview) {
-                    runCatching { s.frame(timeOf(frame), width.toUInt(), height.toUInt(), Motion.PLAYING) }.getOrNull()
-                } ?: return null
-                val b = pic.intoBitmap(buffers.take()) ?: return null
-                buffers.put(b)
-                return b
+                val into = free.removeLastOrNull()
+                return withContext(Threads.preview) {
+                    val started = System.nanoTime()
+                    val b = runCatching { s.frame(timeOf(frame), w.toUInt(), h.toUInt(), Motion.PLAYING) }.getOrNull()?.intoBitmap(into)
+                    spent = System.nanoTime() - started
+                    b
+                }
             }
             val pressedAt = System.nanoTime()
-            var shown = -1L
-            var ready: Bitmap? = null
-            var readyFrame = -1L
-            var frames = 0
             var skipped = 0L
-            var since = System.nanoTime()
+            var made = 0
+            var busy = 0L
             withContext(AndroidUiDispatcher.Main) {
+                // One hand makes the frames, a few ahead of the playhead, and the other shows each when its time
+                // comes: a frame dear to make - a cut, a word slamming in - is paid for with the time the easy
+                // ones before it left over, and is not seen. When the engine cannot keep up at all, the frames it
+                // will be late for are skipped and not caught up on, so the picture keeps time with the sound.
+                val maker = launch {
+                    var last = -1L
+                    var usual = 0.0
+                    while (isActive && vm.playing) {
+                        val now = frameAt(vm.playhead)
+                        if (last > now + FRAMES_AHEAD + 1) {
+                            // the playhead went back: what is waiting is from another place
+                            while (ahead.isNotEmpty()) free.addLast(ahead.removeFirst().second)
+                            last = now - 1
+                        }
+                        val late = if (last < 0) 0L else (usual / period).toLong().coerceIn(0L, 4L)
+                        val next = if (last >= now) last + 1 else maxOf(last + 1, now + late)
+                        if (ahead.size >= FRAMES_AHEAD || (end > 0 && timeOf(next) >= end)) {
+                            androidx.compose.runtime.withFrameNanos { }
+                            continue
+                        }
+                        val b = make(next) ?: break
+                        if (last >= 0) skipped += next - last - 1
+                        last = next
+                        ahead.addLast(next to b)
+                        made++
+                        busy += spent
+                        usual = if (usual == 0.0) spent.toDouble() else usual * 0.8 + spent * 0.2
+                    }
+                }
+                val seen = ArrayDeque<Bitmap>()
+                var shown = 0
+                var since = System.nanoTime()
                 while (isActive && vm.playing) {
-                    // each frame of the timeline is made once, while the one before it is on screen, and shown on the
-                    // display frame the playhead reaches it; one the engine was too slow for is skipped, not caught up
-                    // on, so the picture keeps time with the sound
                     androidx.compose.runtime.withFrameNanos { }
-                    val frame = frameAt(vm.playhead)
-                    if (frame == shown) continue
-                    if (shown >= 0 && frame > shown + 1) skipped += frame - shown - 1
-                    val b = (if (frame == readyFrame) ready else null) ?: make(frame) ?: break
-                    image = b.asImageBitmap()
-                    if (shown < 0) io.github.artcraftandroid.capcraft.engine.Diagnostics.note("play: first frame after %.0f ms".format((System.nanoTime() - pressedAt) / 1e6))
-                    shown = frame
-                    frames++
-                    val now = System.nanoTime()
-                    if (now - since >= 2_000_000_000L) {
-                        val line = "preview %.1f fps at %dx%d, %d frames skipped".format(frames * 1e9 / (now - since), width, height, skipped)
+                    val now = frameAt(vm.playhead)
+                    var due: Bitmap? = null
+                    while (ahead.isNotEmpty() && ahead.first().first <= now) {
+                        due?.let(free::addLast)
+                        due = ahead.removeFirst().second
+                    }
+                    if (due != null) {
+                        image = due.asImageBitmap()
+                        if (shown == 0 && seen.isEmpty()) io.github.artcraftandroid.capcraft.engine.Diagnostics.note("play: first frame after %.0f ms".format((System.nanoTime() - pressedAt) / 1e6))
+                        shown++
+                        // the one it takes the place of may still be on its way to the glass
+                        seen.addLast(due)
+                        if (seen.size > 3) free.addLast(seen.removeFirst())
+                    } else if (maker.isCompleted) {
+                        break
+                    }
+                    val at = System.nanoTime()
+                    if (at - since >= 2_000_000_000L) {
+                        val each = if (made > 0) busy / 1e6 / made else 0.0
+                        val line = "preview %.1f fps at %dx%d, %d frames skipped, %.1f ms a frame".format(shown * 1e9 / (at - since), w, h, skipped, each)
                         android.util.Log.d("CapCraft", line)
                         io.github.artcraftandroid.capcraft.engine.Diagnostics.note(line)
-                        frames = 0
+                        if (vm.previewLoad.settle(each * 1e6 / period, skipped, made)) resize()
+                        shown = 0
                         skipped = 0
-                        since = now
+                        made = 0
+                        busy = 0
+                        since = at
                     }
-                    readyFrame = frame + 1
-                    ready = make(readyFrame) ?: break
                 }
+                maker.cancel()
             }
         } else {
             suspend fun show(at: Long, motion: Motion) {

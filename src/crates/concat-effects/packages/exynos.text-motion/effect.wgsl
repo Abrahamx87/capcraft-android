@@ -102,11 +102,33 @@ fn shutter(kind: i32) -> f32 {
     }
 }
 
+/// Whether a short way in, which is soft while it is under way, could read
+/// any ink from about `uv`: every other pixel of the stretch its taps reach
+/// and this picture's own pixels cover. Nearly all of the canvas has none,
+/// and is not gathered over. One once the title has arrived, when nothing
+/// asks.
+fn ink_near(uv: vec2<f32>) -> f32 {
+    let arriving = params.enter > 13.5 && params.enter < 17.5 && frame.clip_time < params.enter_span;
+    if (!arriving) { return 1.0; }
+    let r = clamp(1.0 - clamp((frame.clip_time + 0.012) / max(params.enter_span, 0.02), 0.0, 1.0) * 1.5, 0.0, 1.0) * params.blur / 60.0;
+    // two of this picture's pixels, for the reading between them, and the reach of the taps
+    let reach = vec2<f32>(17.0) + vec2<f32>(0.0150, 0.0118) * r * vec2<f32>(frame.size.x, frame.size.y);
+    let n = vec2<i32>(ceil(reach / 2.0));
+    for (var y = -n.y; y <= n.y; y++) {
+        for (var x = -n.x; x <= n.x; x++) {
+            let at = uv + vec2<f32>(f32(x), f32(y)) * 2.0 / frame.size;
+            if (textureSampleLevel(source, source_sampler, clamp(at, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).a > 0.0) { return 1.0; }
+        }
+    }
+    return 0.0;
+}
+
 /// Where the ink begins and ends across the canvas, in one corner of the
 /// picture and nothing elsewhere: a scan too dear to make at every pixel.
 fn ends(uv: vec2<f32>) -> vec4<f32> {
+    let near = ink_near(uv);
     let wanted = i32(round(params.enter)) == 18 || i32(round(params.leave)) == 18;
-    if (!wanted || uv.x > 0.03 || uv.y > 0.05) { return vec4<f32>(0.0, 1.0, 0.0, 1.0); }
+    if (!wanted || uv.x > 0.03 || uv.y > 0.05) { return vec4<f32>(0.0, 1.0, near, 1.0); }
     var first = 1.0;
     var last = 0.0;
     for (var i = 0; i < 160; i++) {
@@ -120,7 +142,7 @@ fn ends(uv: vec2<f32>) -> vec4<f32> {
             last = max(last, x);
         }
     }
-    return vec4<f32>(first, last, 0.0, 1.0);
+    return vec4<f32>(first, last, near, 1.0);
 }
 
 fn effect(uv_in: vec2<f32>) -> vec4<f32> {
@@ -164,7 +186,10 @@ fn effect(uv_in: vec2<f32>) -> vec4<f32> {
         if (kind == 15) { at.x += (1.0 - e) * 0.135; }
         if (kind == 16) { at.x -= (1.0 - e) * 0.135; }
         if (kind == 17) { at = vec2<f32>(0.5) + (uv - vec2<f32>(0.5)) / (0.8 + 0.2 * e); }
-        if (kind == 15 || kind == 16) {
+        let empty = ends_at(clamp(at, vec2<f32>(0.0), vec2<f32>(1.0))).b < 0.001;
+        if (empty) {
+            c = vec4<f32>(0.0);
+        } else if (kind == 15 || kind == 16) {
             for (var i = 0; i < 16; i++) {
                 c += ink(at + vec2<f32>((f32(i) - 7.5) / 7.5 * 0.0145 * r, 0.0));
             }

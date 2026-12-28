@@ -133,6 +133,11 @@ pub(crate) struct State {
     revision: u64,
     /// The flattened clip list for the monitor, kept per revision and size.
     flat: Option<(u64, u32, u32, Arc<Vec<ExportClip>>)>,
+    /// The list as it stood while titles are still being painted, and the
+    /// time of the timeline it was made for: good for the frames just after
+    /// it, so a play begun meanwhile does not make it, and the plan behind
+    /// it, again for every frame.
+    partial: Option<(u64, u32, u32, f64, Arc<Vec<ExportClip>>)>,
     /// What each undo step is called, for the notice an undo shows.
     names: crate::history::Names,
     /// The videos whose scrub copies have been seen to.
@@ -343,6 +348,7 @@ impl MobileSession {
         let mut state = self.lock();
         state.revision += 1;
         state.flat = None;
+        state.partial = None;
         Self::view_of(&state)
     }
 
@@ -361,6 +367,15 @@ impl MobileSession {
             if let Some((at, w, h, kept)) = &state.flat
                 && *at == state.revision
                 && (*w, *h) == (settings.width, settings.height)
+            {
+                return (Arc::clone(kept), settings, color);
+            }
+            // it holds every title of the second after the time it was made for
+            if let Some((at, w, h, from, kept)) = &state.partial
+                && *at == state.revision
+                && (*w, *h) == (settings.width, settings.height)
+                && (*from..*from + 0.8).contains(&time)
+                && self.painted.load(Ordering::Acquire) != state.revision
             {
                 return (Arc::clone(kept), settings, color);
             }
@@ -398,7 +413,13 @@ impl MobileSession {
             if state.revision == revision {
                 state.flat = Some((revision, width, height, Arc::clone(&clips)));
             }
-        } else if self.painting.swap(revision, Ordering::AcqRel) != revision {
+        } else {
+            let mut state = self.lock();
+            if state.revision == revision {
+                state.partial = Some((revision, width, height, time, Arc::clone(&clips)));
+            }
+        }
+        if !whole && self.painting.swap(revision, Ordering::AcqRel) != revision {
             let (painting, painted) = (Arc::clone(&self.painting), Arc::clone(&self.painted));
             std::thread::spawn(move || {
                 let Ok(context) = context() else { return };
@@ -530,6 +551,7 @@ impl MobileSession {
             session,
             revision: 1,
             flat: None,
+            partial: None,
             names,
             scrubbed: std::collections::HashSet::new(),
         };

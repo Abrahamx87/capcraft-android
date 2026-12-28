@@ -8,6 +8,12 @@ struct Params { color: vec4<f32>, strength: f32, range: f32, shade: f32, pulse: 
 
 const TAPS: i32 = 14;
 
+/// Less far light than this is none: where there is no more, no letter is
+/// near enough for the close light to reach, and the pixel is not worked
+/// out. Most of a frame has no letter near it, and three lit titles cost a
+/// phone more than all the rest of a frame before this was asked.
+const DARK: f32 = 0.0002;
+
 fn weight(d: f32) -> f32 { return exp(-0.5 * d * d); }
 
 /// The far blur's sigma, as a part of the frame's height.
@@ -34,8 +40,29 @@ fn along(uv: vec2<f32>, sigma: f32) -> vec4<f32> {
     return vec4<f32>(a, a, a, 1.0);
 }
 
+/// How many taps each side the close blur takes: one every two pixels, which
+/// the sampler averages into it, so every pixel is read once and none twice.
+fn close_taps() -> i32 {
+    return clamp(i32(ceil(close() * 2.7 * frame.size.y / 2.0)), 3, 28);
+}
+
 fn across(uv: vec2<f32>) -> vec4<f32> { return along(uv, far()); }
-fn near_across(uv: vec2<f32>) -> vec4<f32> { return along(uv, close()); }
+fn near_across(uv: vec2<f32>) -> vec4<f32> {
+    if (down_at(uv).r < DARK) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+    let ratio = frame.size.x / max(frame.size.y, 1.0);
+    let reach = close() * 2.7;
+    let taps = close_taps();
+    var sum = 0.0;
+    var total = 0.0;
+    for (var i = -taps; i <= taps; i++) {
+        let d = f32(i) / f32(taps);
+        let w = weight(d * 2.7);
+        sum += w * coverage(uv + vec2<f32>(d * reach / ratio, 0.0));
+        total += w;
+    }
+    let a = sum / total;
+    return vec4<f32>(a, a, a, 1.0);
+}
 
 fn down(uv: vec2<f32>) -> vec4<f32> {
     var sum = 0.0;
@@ -51,12 +78,15 @@ fn down(uv: vec2<f32>) -> vec4<f32> {
 }
 
 fn near_down(uv: vec2<f32>) -> vec4<f32> {
+    if (down_at(uv).r < DARK) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+    let reach = close() * 2.7;
+    let taps = close_taps();
     var sum = 0.0;
     var total = 0.0;
-    for (var i = -TAPS; i <= TAPS; i++) {
-        let d = f32(i) / f32(TAPS) * 2.7;
-        let w = weight(d);
-        sum += w * near_across_at(uv + vec2<f32>(0.0, d * close())).r;
+    for (var i = -taps; i <= taps; i++) {
+        let d = f32(i) / f32(taps);
+        let w = weight(d * 2.7);
+        sum += w * near_across_at(uv + vec2<f32>(0.0, d * reach)).r;
         total += w;
     }
     let a = sum / total;
@@ -64,8 +94,9 @@ fn near_down(uv: vec2<f32>) -> vec4<f32> {
 }
 
 fn effect(uv: vec2<f32>) -> vec4<f32> {
-    let c = sample(uv);
     let wide = down_at(uv).r;
+    if (wide < DARK && textureSampleLevel(source, source_sampler, uv, 0.0).a < 0.0005) { return vec4<f32>(0.0); }
+    let c = sample(uv);
     let tight = near_down_at(uv).r;
     let t = frame.time;
     let strike = exp(-fract(t * params.bpm / 60.0 + 0.01) * 60.0 / params.bpm * 8.0) * params.pulse / 100.0;

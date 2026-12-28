@@ -266,8 +266,10 @@ impl Monitor {
     }
 
     /// The plan for this clip list at this size and rate: the kept one
-    /// when it was built for the same list - the same allocation, or an
-    /// equal one - and a fresh one otherwise, kept in its place.
+    /// when it was built for the same list, the same allocation, and a
+    /// fresh one otherwise, kept in its place. Two lists are not read
+    /// through to see whether they are equal: for a lyric video's hundreds
+    /// of titles that took seven times what building the plan does.
     fn plan_for(
         &self,
         clips: Arc<Vec<ExportClip>>,
@@ -285,7 +287,7 @@ impl Monitor {
             && entry.rate == rate
             && entry.color_space == spec.color_space
             && entry.canvas == spec.canvas
-            && (Arc::ptr_eq(&entry.clips, &clips) || *entry.clips == *clips)
+            && Arc::ptr_eq(&entry.clips, &clips)
         {
             return Arc::clone(&entry.plan);
         }

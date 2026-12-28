@@ -126,6 +126,9 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         private set
     var timeline: TimelineView? by mutableStateOf(null)
         private set
+    /** How sharp the monitor plays this project. */
+    val previewLoad = PreviewLoad()
+
     /** The time under the playhead, in microseconds. */
     var playhead by mutableLongStateOf(0L)
     var playing by mutableStateOf(false)

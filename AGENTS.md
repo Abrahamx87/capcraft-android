@@ -65,7 +65,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
 - Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
 - Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
-- Versión actual: **0.0.72-beta** (`capcraft.version` y `capcraft.versionCode` en
+- Versión actual: **0.0.73-beta** (`capcraft.version` y `capcraft.versionCode` en
   `src/crates/capcraft-android/android/gradle.properties`).
 
 ### Cómo se publica
@@ -235,8 +235,18 @@ Abraham no es programador y pidió interfaces "más amigables con el usuario, o 
 - Portadas: si un proyecto no tiene o la tiene negra (un lyric empieza en negro), `Media.mendCover` le pone el momento con más que ver (`project_picture` en `session.rs`, que lee el proyecto sin tocar el reproductor). La que la persona eligió no se cambia.
 - Probado: escenario `amigable` del emulador con una nube de mentira (`.github/emulator/fakecloud.py`), 19 comprobaciones, tema claro y oscuro. `menus` recorre todos los menús del editor. Falta: la nube real y el celular de Abraham.
 
+### Reproducción de lyrics pesados (0.0.73)
+Abraham grabó «Lyric PRO» trabándose. Medido en su video: la línea de tiempo a 120, la imagen a 24 (los cuadros del proyecto) pero cayendo a 11-13 solo con letras de luz en pantalla.
+- **`exynos.text-light` era hasta el 64 % de cada cuadro.** Ahora mira primero el desenfoque lejano (1/8 de tamaño) y no trabaja donde no hay letra cerca; el cercano toma una lectura cada dos puntos. Diferencia máxima: 1 de 255, en 1080x608, 1080p y 4K. También acelera exportar.
+- `exynos.text-motion`: las entradas cortas (14 a 17) no juntan 25 lecturas donde no hay tinta (`ink_near`).
+- Mientras se pintan los textos al abrir, `monitor_list` guarda la lista parcial 0.8 s y `plan_for` ya no compara listas enteras (28 ms por cuadro con 668 piezas).
+- La vista prepara `FRAMES_AHEAD` cuadros por adelantado y, si aun así no alcanza, `PreviewLoad` baja un escalón la nitidez **solo al reproducir**. En pausa y al exportar es completa.
+- **Regla para efectos nuevos de texto:** el lienzo del texto es el cuadro entero y casi todo está vacío. Sal temprano donde no hay tinta.
+- Para medir sin teléfono: un ejemplo en `concat-host` con `Monitor::frame` sobre el proyecto real y Vulkan por software (lavapipe) da los costos relativos. Con FFmpeg 6 hay que quitar el bloque `if pq` de `encode.rs` en una copia.
+- Probado: comparación punto por punto, pruebas de efectos y escenario `fluido`. Falta: medirlo en su S25 Ultra (las líneas «preview … ms a frame» van en el reporte).
+
 ### Estado y pendientes (28 dic 2026)
-- Última versión: 0.0.72 (nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
+- Última versión: 0.0.73 (reproducción de lyrics con muchas letras de luz; antes, 0.0.72: nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
 - **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**
   0.0.66 línea de tiempo (hecha) →
   0.0.67 Guía de letra (hecha, de otro chat) → 0.0.68 paneles (texto, animaciones y efectos con menos toques y miniaturas en movimiento) → velocidad de exportación.
