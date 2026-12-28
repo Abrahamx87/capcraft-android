@@ -234,3 +234,11 @@ Abraham reportó que se trababa o brincaba al moverla, y que a veces no respond�
 - Auditar la app completa para que se sienta fluida y profesional (Abraham ofreció prender la laptop o dar
   herramientas si hace falta).
 - Más recursos pro de licencia libre (transiciones, efectos, filtros); Abraham deja que la IA elija el catálogo.
+
+**Estilo "lyric seco"** (el que más le gustó a Abraham: su primera prueba más su video de referencia). La letra es
+luz, no objeto: `exynos.text-light` (sin borde ni sombra) y entradas de 6 cuadros de `exynos.text-motion`
+(14 Golpe, 15 izquierda, 16 derecha, 17 Crecer, 18 Letra por letra). Los cortes son secos y el golpe lo ponen dos
+capas de efecto, una por toma: `exynos.pro-cut` debajo de los textos (zoom, barrido) y `exynos.pro-light` encima
+(fuga ámbar, grano y `plate`, la película quemada con filo recto que baña también la letra). En `PRO`
+(`OtherPanels.kt`) el orden de la lista es el número del shader: lo nuevo va al final. En Texto > Brillo hay dos
+luces y solo una a la vez: la suave (`GLOW`) y Letras de luz (`LIGHT`).

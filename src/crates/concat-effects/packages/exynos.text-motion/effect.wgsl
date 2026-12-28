@@ -102,6 +102,27 @@ fn shutter(kind: i32) -> f32 {
     }
 }
 
+/// Where the ink begins and ends across the canvas, in one corner of the
+/// picture and nothing elsewhere: a scan too dear to make at every pixel.
+fn ends(uv: vec2<f32>) -> vec4<f32> {
+    let wanted = i32(round(params.enter)) == 18 || i32(round(params.leave)) == 18;
+    if (!wanted || uv.x > 0.03 || uv.y > 0.05) { return vec4<f32>(0.0, 1.0, 0.0, 1.0); }
+    var first = 1.0;
+    var last = 0.0;
+    for (var i = 0; i < 160; i++) {
+        let x = (f32(i) + 0.5) / 160.0;
+        var some = 0.0;
+        for (var j = 0; j < 24; j++) {
+            some = max(some, textureSampleLevel(source, source_sampler, vec2<f32>(x, (f32(j) + 0.5) / 24.0), 0.0).a);
+        }
+        if (some > 0.3) {
+            first = min(first, x);
+            last = max(last, x);
+        }
+    }
+    return vec4<f32>(first, last, 0.0, 1.0);
+}
+
 fn effect(uv_in: vec2<f32>) -> vec4<f32> {
     let ratio = frame.size.x / max(frame.size.y, 1.0);
     let t = frame.clip_time;
@@ -125,12 +146,36 @@ fn effect(uv_in: vec2<f32>) -> vec4<f32> {
         }
     }
     if (kind == 0) { x = 1.0; }
+    let leaving = kind > 0 && kind == going && frame.clip_length > 0.0
+        && frame.clip_length - t < params.leave_span;
 
     var c = vec4<f32>(0.0);
     var glow = vec3<f32>(0.0);
     let open = shutter(kind) * params.blur / 60.0 * (1.0 - x);
-    if (x >= 0.999) {
+    if (x >= 0.999 || kind == 18 || (kind >= 14 && leaving)) {
         c = ink(uv);
+    } else if (kind >= 14) {
+        // the short ones: there in six frames, soft for the first four, and
+        // not a colour out of place
+        let e = settle(x);
+        let r = clamp(1.0 - x * 1.5, 0.0, 1.0) * params.blur / 60.0;
+        var at = uv;
+        if (kind == 14) { at = vec2<f32>(0.5) + (uv - vec2<f32>(0.5)) / (1.45 - 0.45 * e); }
+        if (kind == 15) { at.x += (1.0 - e) * 0.135; }
+        if (kind == 16) { at.x -= (1.0 - e) * 0.135; }
+        if (kind == 17) { at = vec2<f32>(0.5) + (uv - vec2<f32>(0.5)) / (0.8 + 0.2 * e); }
+        if (kind == 15 || kind == 16) {
+            for (var i = 0; i < 16; i++) {
+                c += ink(at + vec2<f32>((f32(i) - 7.5) / 7.5 * 0.0145 * r, 0.0));
+            }
+            c = c / 16.0;
+        } else {
+            for (var i = 0; i < 25; i++) {
+                let g = vec2<f32>(f32(i % 5) - 2.0, f32(i / 5) - 2.0) / 2.0;
+                c += ink(at + vec2<f32>(g.x / ratio, g.y) * 0.0115 * r);
+            }
+            c = c / 25.0;
+        }
     } else if (kind == 7 || kind == 11) {
         // out of focus, coming sharp: two rings of taps
         let r = (1.0 - settle(x)) * select(0.030, 0.045, kind == 11);
@@ -209,6 +254,22 @@ fn effect(uv_in: vec2<f32>) -> vec4<f32> {
             let line = (uv.x + (uv.y - 0.5) * 0.35) - (settle(x) * 1.5 - 0.25);
             shown = 1.0 - smoothstep(-0.05, 0.0, line);
             glow = (params.accent.rgb * 0.9 + vec3<f32>(0.6)) * exp(-pow(line * 11.0 + 0.5, 2.0));
+        }
+        case 18: {
+            // written: each stretch comes up a moment after the one before
+            let span = ends_at(vec2<f32>(0.008, 0.012)).rg;
+            let along = clamp((uv.x - span.x) / max(span.y - span.x, 0.01), 0.0, 1.0);
+            shown = clamp((x * 1.16 - along) / 0.16, 0.0, 1.0);
+            shown = shown * shown;
+        }
+        case 14, 15, 16, 17: {
+            if (leaving) {
+                shown = 0.3 + 0.7 * x;
+            } else {
+                // in within three frames, one of them blinking
+                shown = clamp(x * 2.4 + 0.25, 0.0, 1.0);
+                if (x > 0.5 && x < 0.70) { shown *= 0.55; }
+            }
         }
         default: {}
     }

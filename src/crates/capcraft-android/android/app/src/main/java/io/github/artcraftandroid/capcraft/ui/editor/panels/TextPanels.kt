@@ -846,6 +846,7 @@ private fun WordArtTab(vm: EditorViewModel, clipId: String?, style: JSONObject, 
             mapOf(
                 OUTLINE to look?.outline?.let { JSONObject().put("color", packedColour(it)).put("width", 35) },
                 GLOW to look?.glow?.let { JSONObject().put("color", packedColour(it)).put("strength", 75).put("range", 45) },
+                LIGHT to null,
                 SHADOW to look?.shadow?.let { JSONObject().put("color", packedColour(it)).put("opacity", 80).put("blur", 10).put("distance", 25).put("angle", 45) },
             ),
             "word-art",
@@ -1180,11 +1181,14 @@ private const val MAX_PAD_Y = 0.06
 private const val WORDS = "capcraft.word-reveal"
 internal const val CURVE = "capcraft.text-curve"
 internal const val GLOW = "capcraft.text-glow"
+
+/** The other glow: letters that are the light, theirs added to the picture. One or the other. */
+internal const val LIGHT = "exynos.text-light"
 internal const val SHADOW = "capcraft.text-shadow"
 internal const val OUTLINE = "capcraft.text-outline"
 
 /** The letters bent first, then lined, lit and shadowed. */
-internal val STYLE_ORDER = listOf(WORDS, CURVE, OUTLINE, GLOW, SHADOW)
+internal val STYLE_ORDER = listOf(WORDS, CURVE, OUTLINE, GLOW, LIGHT, SHADOW)
 
 /** The params on the title's [pkg] link, or null when it has none. */
 private fun styleParams(vm: EditorViewModel, clipId: String?, pkg: String): JSONObject? {
@@ -1518,27 +1522,31 @@ private fun WindowPart(vm: EditorViewModel, style: JSONObject, change: (String?,
     }
 }
 
-/** The Glow part: none or a soft light, then its colour, how strong and how far it spreads. */
+/** The Glow part: none, a soft light or letters made of light, then its colour, how strong and how far it spreads. */
 @Composable
 private fun GlowPart(vm: EditorViewModel, clipId: String) {
-    val glow = styleParams(vm, clipId, GLOW)
+    val light = styleParams(vm, clipId, LIGHT)
+    val soft = styleParams(vm, clipId, GLOW)
+    val glow = light ?: soft
     fun glowWith(gesture: String?, edit: JSONObject.() -> Unit) {
         val next = JSONObject((glow ?: JSONObject().put("color", packedColour("#ffffff")).put("strength", 60).put("range", 50)).toString())
         next.edit()
-        setStyle(vm, clipId, GLOW, next, gesture)
+        setStyle(vm, clipId, if (light != null) LIGHT else GLOW, next, gesture)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        StyleTile(glow == null, { setStyle(vm, clipId, GLOW, null) }) { Glyph(LucideIcons.CircleSlash, Palette.TextSecondary, size = 20.dp) }
-        StyleTile(glow != null, { if (glow == null) glowWith(null) {} }) {
-            Text(
-                "Aa",
-                style = Type.BodyStrong.copy(
-                    fontSize = 20.sp,
-                    color = Color.White,
-                    shadow = androidx.compose.ui.graphics.Shadow(Color.White, androidx.compose.ui.geometry.Offset.Zero, 18f),
-                ),
-            )
-        }
+        StyleTile(glow == null, { setStyles(vm, clipId, mapOf(GLOW to null, LIGHT to null)) }) { Glyph(LucideIcons.CircleSlash, Palette.TextSecondary, size = 20.dp) }
+        StyleTile(light == null && soft != null, {
+            if (light != null || soft == null) {
+                val params = JSONObject().put("color", packedColour("#ffffff")).put("strength", 60).put("range", 50)
+                setStyles(vm, clipId, mapOf(LIGHT to null, GLOW to params))
+            }
+        }) { GlowSample(Color.White, Color.White) }
+        StyleTile(light != null, {
+            if (light == null) {
+                val params = JSONObject().put("color", packedColour("#ffb861")).put("strength", 50).put("range", 50)
+                setStyles(vm, clipId, mapOf(GLOW to null, LIGHT to params))
+            }
+        }) { GlowSample(Color(0xFFFFF3D6), Color(0xFFFFB861)) }
     }
     if (glow == null) return
     SwatchRow(hexColour(glow.optDouble("color", packedColour("#ffffff"))), vm = vm) { c -> glowWith(null) { put("color", packedColour(c ?: "#ffffff")) } }
@@ -1559,6 +1567,17 @@ private fun GlowPart(vm: EditorViewModel, clipId: String) {
         title = "Range",
     )
 }
+
+/** A glow tile's letters. */
+@Composable
+private fun GlowSample(ink: Color, glow: Color) = Text(
+    "Aa",
+    style = Type.BodyStrong.copy(
+        fontSize = 20.sp,
+        color = ink,
+        shadow = androidx.compose.ui.graphics.Shadow(glow, androidx.compose.ui.geometry.Offset.Zero, 18f),
+    ),
+)
 
 /**
  * The Shadow part: none or a colour, then how dark, soft, far and which way. The engine's own

@@ -221,7 +221,19 @@ private val PRO = listOf(
     pro("Focus pull") { run("scale", 0.0 to 1.28, 1.0 to 1.0) + run("opacity", 0.0 to 0.0, 0.6 to 1.0) },
     pro("Neon strike") { run("opacity", 0.0 to 0.1, 0.2 to 0.1, 0.22 to 1.0, 0.3 to 1.0, 0.32 to 0.1, 0.55 to 0.1, 0.57 to 1.0) },
     pro("Blade of light") { run("opacity", 0.0 to 0.0, 0.7 to 1.0) + run("offsetX", 0.0 to -0.1, 0.7 to 0.0) },
+    pro("Beat punch") { run("scale", 0.0 to 1.45, 0.4 to 1.0) + run("opacity", 0.0 to 0.0, 0.15 to 1.0) },
+    pro("Snap left") { run("offsetX", 0.0 to -0.5, 0.4 to 0.0) + run("opacity", 0.0 to 0.0, 0.15 to 1.0) },
+    pro("Snap right") { run("offsetX", 0.0 to 0.5, 0.4 to 0.0) + run("opacity", 0.0 to 0.0, 0.15 to 1.0) },
+    pro("Swell") { run("scale", 0.0 to 0.9, 1.0 to 1.0) + run("opacity", 0.0 to 0.0, 0.8 to 1.0) },
+    pro("Letter by letter") { run("opacity", 0.0 to 0.0, 0.1 to 0.3, 1.0 to 1.0) },
 )
+
+/** The short, dry ones a lyric video is cut with, first on the shelf; the order above is the package's numbering. */
+private val PRO_LYRIC = setOf("Beat punch", "Letter by letter", "Snap left", "Snap right", "Swell")
+private val PRO_INS = PRO.filter { it.name in PRO_LYRIC } + PRO.filter { it.name !in PRO_LYRIC }
+
+/** Of those only the written one has a way out of its own: the rest end on the cut. */
+private val PRO_OUTS = PRO.filter { it.name == "Letter by letter" || it.name !in PRO_LYRIC }
 private val PRO_KIND = PRO.withIndex().associate { (i, a) -> a.name to i + 1 }
 
 /** The [MOTION] package's loops: the beat, whose Speed is one count of the song. */
@@ -502,8 +514,8 @@ fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null,
         }
         // word by word only for a title: a sticker loops like one but has no words
         val shelf = when (tab) {
-            0 -> if (clip.kind == "text") PRO + IN + WORD_INS else PRO + IN
-            1 -> PRO + OUT
+            0 -> if (clip.kind == "text") PRO_INS + IN + WORD_INS else PRO_INS + IN
+            1 -> PRO_OUTS + OUT
             else -> if (looping) PRO_LOOPS + LOOP else COMBO
         }
         val categories = remember(tab) { listOf("All") + shelf.map { it.category }.distinct() }

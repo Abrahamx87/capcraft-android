@@ -1,0 +1,84 @@
+format = 2
+
+[effect]
+id = "exynos.pro-light"
+name = "Cut Light"
+version = 1
+kind = "effect"
+category = "Light"
+order = -23
+intensity = "leak"
+description = "Light gets in at the cut and washes over everything, the words too, and is gone in half a second."
+
+[[param]]
+key = "leak"
+label = "Light leak"
+type = "int"
+min = 0
+max = 200
+default = 55
+step = 1
+unit = "%"
+
+[[param]]
+key = "flash"
+label = "Flash"
+type = "int"
+min = 0
+max = 100
+default = 0
+step = 1
+unit = "%"
+
+[[param]]
+key = "split"
+label = "Colour split"
+type = "int"
+min = 0
+max = 100
+default = 50
+step = 1
+unit = "%"
+
+[[param]]
+key = "grain"
+label = "Grain"
+type = "int"
+min = 0
+max = 100
+default = 45
+step = 1
+unit = "%"
+
+[[param]]
+key = "before"
+label = "Before the next"
+type = "int"
+min = 0
+max = 100
+default = 0
+step = 1
+unit = "%"
+
+[[param]]
+key = "plate"
+label = "Burnt plate"
+type = "int"
+min = 0
+max = 100
+default = 0
+step = 1
+unit = "%"
+
+[[param]]
+key = "seed"
+label = "Variation"
+type = "int"
+min = 0
+max = 40
+default = 1
+step = 1
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"

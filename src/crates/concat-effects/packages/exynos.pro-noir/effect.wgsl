@@ -1,4 +1,4 @@
-struct Params { amount: f32, dark: f32, bloom: f32, vignette: f32, grain: f32, negative: f32 }
+struct Params { amount: f32, dark: f32, level: f32, bloom: f32, vignette: f32, grain: f32, negative: f32, strike: f32 }
 
 // Gothic Noir: written for Exynos (AGPL-3.0-or-later).
 // Teal in the shadows, candlelight above: a dark print, vignetted and grained, that can turn to a sepia negative.
@@ -6,8 +6,11 @@ struct Params { amount: f32, dark: f32, bloom: f32, vignette: f32, grain: f32, n
 fn effect(uv: vec2<f32>) -> vec4<f32> {
     let src = sample(uv);
     let x = pow(clamp(luma(src.rgb), 0.0, 1.0), 0.35 + params.dark / 100.0 * 0.9);
+    // struck: the other way round for the clip's first three frames
+    var negative = params.negative;
+    if (params.strike > 0.5 && frame.clip_time < 0.13) { negative = 1.0 - negative; }
     var c: vec3<f32>;
-    if (params.negative < 0.5) {
+    if (negative < 0.5) {
         c = mix(vec3<f32>(0.008, 0.027, 0.035), vec3<f32>(0.055, 0.133, 0.149), clamp(x / 0.157, 0.0, 1.0));
         c = mix(c, vec3<f32>(0.243, 0.361, 0.353), clamp((x - 0.157) / 0.274, 0.0, 1.0));
         c = mix(c, vec3<f32>(0.659, 0.682, 0.549), clamp((x - 0.431) / 0.275, 0.0, 1.0));
@@ -32,10 +35,10 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
             let l = luma(sample(clamp(uv + vec2<f32>(cos(a) / ratio, sin(a)) * r, vec2<f32>(0.0), vec2<f32>(1.0))).rgb);
             sum += clamp(l - 0.55, 0.0, 0.6);
         }
-        c += vec3<f32>(1.0, 0.72, 0.42) * sum / 12.0 * 1.1 * params.bloom / 100.0 * (1.0 - params.negative);
+        c += vec3<f32>(1.0, 0.72, 0.42) * sum / 12.0 * 1.1 * params.bloom / 100.0 * (1.0 - negative);
     }
     let d = (uv - vec2<f32>(0.5)) * 2.0;
-    c *= 1.0 - clamp(dot(d, d) * 0.62 * params.vignette / 100.0, 0.0, 0.92);
+    c *= (1.0 - clamp(dot(d, d) * 0.62 * params.vignette / 100.0, 0.0, 0.92)) * params.level / 100.0;
     let tick = floor(frame.time * 24.0);
     let cell = floor(uv * frame.size * 1080.0 / max(frame.size.y, 1.0) / 1.6);
     c += (hash(cell, tick + 1.0) + hash(cell, tick + 57.0) - 1.0) * 0.13 * params.grain / 100.0;
