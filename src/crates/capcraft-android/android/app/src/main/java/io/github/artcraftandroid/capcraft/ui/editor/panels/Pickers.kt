@@ -116,7 +116,7 @@ fun PackagesPanel(vm: EditorViewModel, kind: String, target: Panel.Target) {
     // one bar for it all, as the transitions': the magnifier, the bookmark and the shelves
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
-    val shelf = remember { Shelf() }
+    val shelf = remember { PackageShelf() }
     PanelFrame("Effects", vm, tall = true, titleOnTop = true, header = {
         if (searching) {
             SearchField(query, { query = it }, "Search effects", autoFocus = true)
@@ -138,7 +138,7 @@ fun PackagesPanel(vm: EditorViewModel, kind: String, target: Panel.Target) {
 }
 
 /** Where a shelf of packages stands: its categories, the one open, or the kept ones. */
-private class Shelf {
+private class PackageShelf {
     var categories by mutableStateOf(listOf("All"))
     var category by mutableIntStateOf(0)
     var kept by mutableStateOf(false)
@@ -174,7 +174,7 @@ private val LOOK_TABS = listOf("Presets", "Filters", "Adjust", "Video quality")
 
 /** A shelf of the engine's packages of [kind], with its categories and a strength slider. */
 @Composable
-private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, target: Panel.Target, outerQuery: String, shelf: Shelf = remember { Shelf() }) {
+private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, target: Panel.Target, outerQuery: String, shelf: PackageShelf = remember { PackageShelf() }) {
     // filters search from a round button at the head of their categories; effects from the bar
     var ownQuery by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }

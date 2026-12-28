@@ -1,5 +1,5 @@
 """Los paneles de texto, animaciones y efectos, uno por uno, con las miniaturas en movimiento."""
-import time
+import time  # las miniaturas tardan en dibujarse
 
 from PIL import Image, ImageChops
 
