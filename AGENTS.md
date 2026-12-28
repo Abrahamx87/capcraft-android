@@ -197,6 +197,19 @@ Abraham reportó que se trababa o brincaba al moverla, y que a veces no respond�
   copia (`duplicate`) herede: subtítulo, palabra suelta (`capcraftWordCaptions`), estilo propio
   (`capcraftCaptionOwn`) y, en copias, su nota de animación. Mismo paso de deshacer. Solo compila en CI.
 
+### Muchos textos sin congelar, y animaciones pro (rama `animaciones-pro`, 28 dic 2026)
+- Reporte de Abraham (S25 Ultra, 0.0.67): al abrir un lyric video de 229 textos la app «dejó de responder». Causa: los
+  textos se pintaban todos con el proyecto tomado (`MobileSession::lock`) y la pantalla esperaba en `extra()`.
+- Arreglo: `MobileSession::monitor_list` copia el proyecto, pinta solo lo que está en pantalla y deja el resto a
+  `Titles::paint_all` (varios hilos). **No pintes textos con `self.lock()` tomado.** La sombra se difumina solo donde hay
+  tinta (`concat-text::blur`, mismo resultado, prueba incluida). 229 textos: 31.6 s → 11.7 s en 2 núcleos.
+- `exynos.text-motion`: un solo efecto con 13 entradas/salidas, latido, empuje, desgaste y metal. En el panel es la
+  pestaña «Pro» (`PRO` en `OtherPanels.kt`; el orden de la lista es el número de cada una en el efecto).
+- Transiciones `exynos.pro-*` (pestaña «Cine Pro») y efectos `pro-camera`, `pro-noir`, `pro-dust`. El brillo del texto
+  puede latir (`pulse`, `bpm`).
+- Probado: escenarios `muchos` y `paneles` del emulador, valores fijados de cada efecto y render con el motor en Linux.
+  **Sin probar:** su celular (fluidez con todo encendido y compilación de los efectos en Adreno).
+
 ### Guía de letra (0.0.67)
 - Botón **Guía** en la barra: carga el .lrc de la canción y dice qué palabras van en cada texto del proyecto. «Poner»
   llena una caja, «Poner todo» la frase, «Siguiente» mueve el cabezal, «Poner toda la letra» llena todo en un solo
