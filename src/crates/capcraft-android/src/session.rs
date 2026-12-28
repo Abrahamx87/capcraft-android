@@ -197,7 +197,17 @@ impl MobileSession {
         if result.is_ok()
             && let Some(tied) = &tied
         {
-            let moves = crate::linkage::follow(tied, state.session.project().active());
+            let following = crate::linkage::follow(tied, state.session.project().active());
+            let mut moves = following.moves;
+            for (stand_in, over) in following.lanes {
+                let Some(lane) = Self::lane_over(state, &over, name) else {
+                    moves.retain(|wanted| wanted.track_id != stand_in);
+                    continue;
+                };
+                for wanted in moves.iter_mut().filter(|m| m.track_id == stand_in) {
+                    wanted.track_id.clone_from(&lane);
+                }
+            }
             if !moves.is_empty() {
                 let _ = state
                     .session
@@ -209,6 +219,30 @@ impl MobileSession {
         }
         state.names.after(&state.session, &label);
         Ok(result?.created_id)
+    }
+
+    /// A new empty lane just above lane `over`, treating the same pictures as
+    /// it when it is an effect's.
+    fn lane_over(state: &mut State, over: &str, name: Option<&str>) -> Option<String> {
+        let timeline = state.session.project().active();
+        let index = timeline.tracks.iter().position(|track| track.id == over)?;
+        let mut listed = lanes::all_videos(timeline);
+        let lane = state
+            .session
+            .apply_within(name, Command::InsertTrack { index: index + 1 })
+            .ok()?
+            .created_id?;
+        if listed.iter().any(|id| id == over) {
+            listed.push(lane.clone());
+            let _ = state.session.apply_within(
+                name,
+                Command::SetTimelineExtra {
+                    key: lanes::ALL_VIDEOS.to_owned(),
+                    value: Some(json!(listed)),
+                },
+            );
+        }
+        Some(lane)
     }
 
     /// After an edit: a new revision, the sound handed to playback, the view.

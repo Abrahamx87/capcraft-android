@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use concat_project::commands::ClipMove;
 use concat_project::model::{Clip, ClipKind, Timeline};
+use concat_project::placement::TOUCH;
 use serde_json::Value;
 
 use crate::lanes;
@@ -97,54 +98,145 @@ pub(crate) fn before(timeline: &Timeline) -> Option<Before> {
     Some(Before { owners, followers })
 }
 
+/// How far a main clip may have gone, and how far two clips may run into each
+/// other, without it meaning anything: closing the main track up nudges its
+/// clips by rounding, a few millionths of a second. Following those pushed
+/// titles into the ones they touch.
+const HAIR: f64 = 2e-3;
+
+/// Where the followers go after an edit.
+#[derive(Default)]
+pub(crate) struct Following {
+    /// The moves. A track id of [`Following::lanes`] stands for a lane that
+    /// is still to be made.
+    pub moves: Vec<ClipMove>,
+    /// The lanes to make: the stand-in id, and the lane it goes just above.
+    pub lanes: Vec<(String, String)>,
+}
+
+/// What each lane holds while the followers are being placed.
+type Held = HashMap<String, Vec<(f64, f64)>>;
+
+/// `start` on `lane`, or a hair later where the clip before it runs into it;
+/// None when something is there. What this lets through the project's own
+/// rule lets through too, which would otherwise move every follower to the
+/// first gap that holds them all.
+fn fits(held: &Held, lane: &str, start: f64, duration: f64) -> Option<f64> {
+    let Some(spans) = held.get(lane) else {
+        return Some(start);
+    };
+    let mut at = start;
+    for (_, end) in spans {
+        if *end > at && *end - at <= HAIR {
+            at = *end;
+        }
+    }
+    let over = |&(from, to): &(f64, f64)| at < to - TOUCH && from < at + duration - TOUCH;
+    (!spans.iter().any(over)).then_some(at)
+}
+
 /// The moves that carry the followers along after an edit: each by as far
 /// as its main clip went, on its own lane when there is room there, else
-/// on a free lane of its kind. A follower the edit moved itself, or whose
-/// main clip is gone, stays where it is.
-pub(crate) fn follow(before: &Before, after: &Timeline) -> Vec<ClipMove> {
+/// on a free lane of its kind, else on a new one. Each is placed by itself:
+/// one without room never takes the others with it. A follower the edit
+/// moved itself, or whose main clip is gone, stays where it is.
+pub(crate) fn follow(before: &Before, after: &Timeline) -> Following {
     let Some(main) = after.tracks.first() else {
-        return Vec::new();
+        return Following::default();
     };
-    let moving: Vec<&str> = before
-        .followers
+    let clips: HashMap<&str, &Clip> = after
+        .clips
         .iter()
-        .map(|(id, _, _)| id.as_str())
+        .map(|clip| (clip.id.as_str(), clip.as_ref()))
         .collect();
-    let mut moves = Vec::new();
+    let mut wanted: Vec<(&Clip, f64)> = Vec::new();
     for (id, owner, start) in &before.followers {
         let (Some(old), Some(now)) = (
             before.owners.get(owner),
-            after
-                .clips
-                .iter()
-                .find(|clip| clip.id == *owner && clip.track_id == main.id),
+            clips
+                .get(owner.as_str())
+                .filter(|clip| clip.track_id == main.id),
         ) else {
             continue;
         };
         let shift = now.start - old;
-        if shift.abs() < 1e-6 {
+        if shift.abs() < HAIR {
             continue;
         }
-        let Some(clip) = after.clips.iter().find(|clip| clip.id == *id) else {
+        let Some(clip) = clips.get(id.as_str()) else {
             continue;
         };
         if (clip.start - start).abs() > 1e-6 {
             continue;
         }
-        let target = (start + shift).max(0.0);
-        let track = if after.is_free(&clip.track_id, target, clip.duration, &moving) {
-            clip.track_id.clone()
-        } else {
-            lanes::free_lane(after, lanes::kind_of(clip), target, clip.duration)
-                .unwrap_or_else(|| clip.track_id.clone())
-        };
-        moves.push(ClipMove {
-            clip_id: id.clone(),
-            start: target,
-            track_id: track,
+        wanted.push((clip, (start + shift).max(0.0)));
+    }
+    if wanted.is_empty() {
+        return Following::default();
+    }
+    wanted.sort_by(|a, b| a.1.total_cmp(&b.1));
+
+    let moving: HashSet<&str> = wanted.iter().map(|(clip, _)| clip.id.as_str()).collect();
+    let mut held = Held::new();
+    for clip in &after.clips {
+        if !moving.contains(clip.id.as_str()) {
+            held.entry(clip.track_id.clone())
+                .or_default()
+                .push((clip.start, clip.start + clip.duration));
+        }
+    }
+    // what each lane is for, so a title only borrows a lane of titles
+    let roles: HashMap<&str, (lanes::RowKind, bool)> = after
+        .tracks
+        .iter()
+        .enumerate()
+        .skip(1)
+        .filter_map(|(index, track)| {
+            let role = lanes::role(after, index)?;
+            Some((track.id.as_str(), (role, lanes::reaches_all(after, index))))
+        })
+        .collect();
+
+    let mut following = Following::default();
+    for (clip, target) in wanted {
+        let own = clip.track_id.as_str();
+        let mut found = fits(&held, own, target, clip.duration).map(|at| (own.to_owned(), at));
+        if found.is_none() {
+            found = after
+                .tracks
+                .iter()
+                .skip(1)
+                .filter(|track| track.id != own && roles.get(track.id.as_str()) == roles.get(own))
+                .find_map(|track| {
+                    let at = fits(&held, &track.id, target, clip.duration)?;
+                    Some((track.id.clone(), at))
+                });
+        }
+        if found.is_none() {
+            found = following
+                .lanes
+                .iter()
+                .filter(|(_, over)| roles.get(over.as_str()) == roles.get(own))
+                .find_map(|(lane, _)| {
+                    let at = fits(&held, lane, target, clip.duration)?;
+                    Some((lane.clone(), at))
+                });
+        }
+        let (lane, at) = found.unwrap_or_else(|| {
+            let lane = format!("capcraft-new-lane-{}", following.lanes.len());
+            following.lanes.push((lane.clone(), own.to_owned()));
+            (lane, target)
+        });
+        held.entry(lane.clone())
+            .or_default()
+            .push((at, at + clip.duration));
+        following.moves.push(ClipMove {
+            clip_id: clip.id.clone(),
+            start: at,
+            track_id: lane,
         });
     }
-    moves
+    following
 }
 
 #[cfg(test)]
@@ -193,7 +285,7 @@ mod tests {
             clip("t", "text", ClipKind::Text, 5.0, 2.0),
             clip("m", "music", ClipKind::Audio, 5.0, 2.0),
         ]);
-        let moves = follow(&tied, &after_edit);
+        let moves = follow(&tied, &after_edit).moves;
         assert_eq!(moves.len(), 1);
         assert_eq!(moves[0].clip_id, "t");
         assert!((moves[0].start - 1.0).abs() < 1e-9);
@@ -226,6 +318,38 @@ mod tests {
             clip("b", "main", ClipKind::Video, 2.0, 4.0),
             clip("t", "text", ClipKind::Text, 9.0, 2.0),
         ]);
-        assert!(follow(&tied, &after_edit).is_empty());
+        assert!(follow(&tied, &after_edit).moves.is_empty());
+    }
+
+    /// The main track closing up moves its clips by rounding. That is no
+    /// move, and one follower without room sends nobody else away.
+    #[test]
+    fn a_hair_is_no_move_and_one_without_room_goes_alone() {
+        let before_edit = timeline(vec![
+            clip("a", "main", ClipKind::Video, 0.0, 4.0),
+            clip("b", "main", ClipKind::Video, 4.0, 4.0),
+            clip("t", "text", ClipKind::Text, 1.0, 3.0),
+            clip("u", "text", ClipKind::Text, 4.0, 2.0),
+        ]);
+        let tied = before(&before_edit).expect("on");
+        let nudged = timeline(vec![
+            clip("a", "main", ClipKind::Video, 0.0, 4.0),
+            clip("b", "main", ClipKind::Video, 3.999_998, 4.0),
+            clip("t", "text", ClipKind::Text, 1.0, 3.0),
+            clip("u", "text", ClipKind::Text, 4.0, 2.0),
+        ]);
+        assert!(follow(&tied, &nudged).moves.is_empty());
+        // the second clip a second earlier: its title lands on the first's
+        let closer = timeline(vec![
+            clip("a", "main", ClipKind::Video, 0.0, 3.0),
+            clip("b", "main", ClipKind::Video, 3.0, 4.0),
+            clip("t", "text", ClipKind::Text, 1.0, 3.0),
+            clip("u", "text", ClipKind::Text, 4.0, 2.0),
+        ]);
+        let following = follow(&tied, &closer);
+        assert_eq!(following.moves.len(), 1);
+        assert!((following.moves[0].start - 3.0).abs() < 1e-9);
+        assert_eq!(following.lanes.len(), 1);
+        assert_eq!(following.lanes[0].1, "text");
     }
 }
