@@ -178,7 +178,7 @@ private val RESOLUTION_HINTS = listOf(
 
 @Composable
 private fun Divider() {
-    Box(Modifier.padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth().height(1.dp).background(Color(0xFF2E2E2E)))
+    Box(Modifier.padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth().height(1.dp).background(Palette.Raised))
 }
 
 /** Where [mbps] sits on the bitrate slider: between its stops, on a log scale. */

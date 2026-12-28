@@ -972,7 +972,7 @@ private fun DrawScope.drawLeadingTiles(
             with(icon) { draw(Size(s, s), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Palette.DockText)) }
         }
         val label = measurer.measure(
-            if (muted) "Unmute\nclip" else "Mute\nclip",
+            io.github.artcraftandroid.capcraft.ui.i18n.Es.t(if (muted) "Unmute\nclip" else "Mute\nclip"),
             TextStyle(color = Palette.DockText, fontSize = 11.sp, lineHeight = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
             constraints = androidx.compose.ui.unit.Constraints(maxWidth = mute.width.roundToInt().coerceAtLeast(1)),
         )
@@ -982,7 +982,7 @@ private fun DrawScope.drawLeadingTiles(
     if (cover.right > 0) {
         val first = main.clips.first()
         val pic = coverPicture(first, cover.height.roundToInt())
-        drawRoundRect(Color(0xFF2A2A2A), cover.topLeft, cover.size, CornerRadius(10 * dp))
+        drawRoundRect(Palette.Raised, cover.topLeft, cover.size, CornerRadius(10 * dp))
         clipRectRounded(cover, 10 * dp) {
             if (pic != null) drawCropped(pic, cover)
             drawRect(Color(0x33000000), cover.topLeft, cover.size)
@@ -992,7 +992,7 @@ private fun DrawScope.drawLeadingTiles(
             with(pencil) { draw(Size(p, p), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White)) }
         }
         val label = measurer.measure(
-            "Cover",
+            io.github.artcraftandroid.capcraft.ui.i18n.Es.t("Cover"),
             TextStyle(color = Color.White, fontSize = 11.sp, shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), blurRadius = 4f)),
         )
         drawText(label, topLeft = Offset(cover.left + (cover.width - label.size.width) / 2, cover.top + 29 * dp))

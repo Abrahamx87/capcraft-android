@@ -250,7 +250,7 @@ fun SoundsPage(vm: EditorViewModel) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF121212))
+            .background(Palette.Black)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .statusBarsPadding()
             .navigationBarsPadding(),
@@ -268,7 +268,7 @@ fun SoundsPage(vm: EditorViewModel) {
             Spacer(Modifier.width(44.dp))
         }
         Row(
-            Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(38.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF2A2A2A)).padding(horizontal = 12.dp),
+            Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(38.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Raised).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Glyph(LucideIcons.Search, Palette.TextSecondary, size = 18.dp)
@@ -319,7 +319,7 @@ fun SoundsPage(vm: EditorViewModel) {
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF2A2A2A)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Raised))
         val needle = query.trim().lowercase()
         fun List<Sound>.matching() = if (needle.isEmpty()) this else filter { needle in it.title.lowercase() || needle in it.artist.lowercase() }
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
@@ -379,7 +379,7 @@ fun SoundsPage(vm: EditorViewModel) {
 @Composable
 private fun ShelfTile(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        modifier.height(76.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF262626)).clickable(onClick = onClick),
+        modifier.height(76.dp).clip(RoundedCornerShape(4.dp)).background(Palette.Card).clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
     ) {
@@ -410,7 +410,7 @@ private fun SoundRow(
             Modifier.fillMaxWidth().clickable(onClick = onPlay).padding(horizontal = 20.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(50.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF2C2C2C)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(50.dp).clip(RoundedCornerShape(4.dp)).background(Palette.Raised), contentAlignment = Alignment.Center) {
                 val c = cover
                 if (c != null) Image(c.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 else Glyph(LucideIcons.Music2, Palette.TextSecondary, size = 22.dp)

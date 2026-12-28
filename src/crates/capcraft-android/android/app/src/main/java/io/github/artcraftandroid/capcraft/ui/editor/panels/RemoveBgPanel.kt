@@ -258,7 +258,7 @@ fun ChromaPanel(vm: EditorViewModel) {
         Spacer(Modifier.height(14.dp))
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
-                Modifier.size(48.dp).clip(CircleShape).background(Color(0xFF333333))
+                Modifier.size(48.dp).clip(CircleShape).background(Palette.Field)
                     .then(if (picking) Modifier.border(1.5.dp, Palette.Accent, CircleShape) else Modifier)
                     .clickable { ChromaPick.at = if (picking) null else Offset(0.5f, 0.45f) },
                 contentAlignment = Alignment.Center,

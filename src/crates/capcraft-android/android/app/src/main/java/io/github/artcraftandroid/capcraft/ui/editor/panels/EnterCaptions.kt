@@ -241,7 +241,7 @@ fun EnterCaptionsPage(vm: EditorViewModel) {
                         voiceList.forEach { v ->
                             val on = voice == v.id
                             Box(
-                                Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF2C2C2C))
+                                Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Raised)
                                     .then(if (on) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
                                     .clickable { voice = v.id }.padding(4.dp),
                                 contentAlignment = Alignment.Center,

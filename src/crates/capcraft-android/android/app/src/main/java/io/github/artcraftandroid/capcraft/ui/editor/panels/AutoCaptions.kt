@@ -240,7 +240,7 @@ internal fun CaptionExtrasControls(vm: EditorViewModel, extras: CaptionExtras, l
         Text("Glow", style = Type.Small.copy(color = Palette.TextSecondary), modifier = Modifier.padding(start = 16.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(
-                Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF3A3A3A))
+                Modifier.size(36.dp).clip(CircleShape).background(Palette.Control)
                     .then(if (extras.glow == null) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
                     .clickable { extras.glow = null; changed("glow") },
                 contentAlignment = Alignment.Center,
@@ -281,7 +281,7 @@ internal fun CaptionExtrasControls(vm: EditorViewModel, extras: CaptionExtras, l
             items(ordered, key = { it.first }) { (name, family) ->
                 val selected = extras.font == name
                 Box(
-                    Modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF3A3A3A))
+                    Modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Control)
                         .then(if (selected) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
                         .combinedClickable(
                             onClick = { extras.font = name; changed("font") },
@@ -303,7 +303,7 @@ internal fun CaptionExtrasControls(vm: EditorViewModel, extras: CaptionExtras, l
             (listOf<String?>(null) + CAPTION_ANIMATIONS).forEach { name ->
                 val selected = extras.anim == name
                 Box(
-                    Modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF3A3A3A))
+                    Modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Control)
                         .then(if (selected) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
                         .clickable { extras.anim = name; changed("anim") }
                         .padding(horizontal = 14.dp),
@@ -552,7 +552,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
             onDismiss = { asking = false },
             content = {
                 Box(
-                    Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF3A3A3A))
+                    Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Control)
                         .clickable {
                             asking = false
                             replace = false
@@ -650,7 +650,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                             }
                         },
                         modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp).fillMaxWidth().height(120.dp)
-                            .clip(RoundedCornerShape(8.dp)).background(Color(0xFF3A3A3A)).padding(12.dp),
+                            .clip(RoundedCornerShape(8.dp)).background(Palette.Control).padding(12.dp),
                     )
                 }
             }
@@ -731,7 +731,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
             Spacer(Modifier.height(16.dp))
             val running = job
             Box(
-                Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(8.dp)).background(if (running == null) Palette.Accent else Color(0xFF3A3A3A))
+                Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(8.dp)).background(if (running == null) Palette.Accent else Palette.Control)
                     .clickable(enabled = running == null && !otherJob && models.isNotEmpty()) { if (existing > 0) asking = true else generate() },
                 contentAlignment = Alignment.Center,
             ) {
@@ -777,7 +777,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
 /** A rounded card on the sheet. */
 @Composable
 private fun Card(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF2E2E2E))) { content() }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Palette.Raised)) { content() }
 }
 
 /** One setting on the sheet: an icon, its name, and what it is set to, with a chevron when it opens. */
@@ -803,7 +803,7 @@ private fun SheetRow(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
 private fun LookChip(l: CaptionLook, selected: Boolean, onClick: () -> Unit) {
     val faces = rememberFontFaces().toMap()
     Box(
-        Modifier.size(78.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF3A3A3A))
+        Modifier.size(78.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Control)
             .then(if (selected) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,

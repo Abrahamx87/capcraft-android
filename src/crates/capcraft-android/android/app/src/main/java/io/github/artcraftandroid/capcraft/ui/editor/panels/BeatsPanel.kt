@@ -123,7 +123,7 @@ fun BeatsPanel(vm: EditorViewModel) {
                 Spacer(Modifier.height(8.dp))
                 Text(if (finding) "Listening…" else "Auto-generate", style = Type.Small.copy(color = Palette.Text, fontSize = 13.sp))
             }
-            Box(Modifier.width(1.dp).height(52.dp).background(Color(0xFF3A3A3A)))
+            Box(Modifier.width(1.dp).height(52.dp).background(Palette.Control))
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                 TwoStops(intense, enabled = auto) {
                     if (it != intense) {

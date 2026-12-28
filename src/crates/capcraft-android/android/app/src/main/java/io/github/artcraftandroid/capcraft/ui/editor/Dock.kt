@@ -218,12 +218,18 @@ fun Dock(vm: EditorViewModel) {
                     // a tool put before the first (a collage's Layout) shows from the start, not scrolled past
                     val row = remember(key, tools.firstOrNull()?.id) { androidx.compose.foundation.lazy.LazyListState() }
                     LazyRow(Modifier.fillMaxHeight(), state = row, verticalAlignment = Alignment.CenterVertically) {
-                        items(tools, key = { it.id }) { tool -> ToolItem(tool) }
+                        items(tools, key = { it.id }) { tool -> ToolItem(tool, width = roomFor(tool.label)) }
                     }
                 }
             }
         }
     }
+}
+
+/** A tool's width in the sliding bar: a long word or a long name gets more, so none is broken or cut short. */
+private fun roomFor(label: String): androidx.compose.ui.unit.Dp {
+    val shown = io.github.artcraftandroid.capcraft.ui.i18n.Es.t(label)
+    return if (shown.length > 22 || shown.split(' ').any { it.length > 11 }) 84.dp else 60.dp
 }
 
 @Composable
@@ -667,7 +673,7 @@ fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
                     }
                     io.github.artcraftandroid.capcraft.ui.editor.panels.TRENDING_SOUNDS.forEach { name ->
                         Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(52.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF3A3A3A)), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(52.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Control), contentAlignment = Alignment.Center) {
                                 Glyph(LucideIcons.Music, Palette.DockText, size = 22.dp)
                             }
                             Spacer(Modifier.width(14.dp))
@@ -677,7 +683,7 @@ fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
                                 Text("00:%02d".format(kotlin.math.ceil(seconds).toInt()), style = Type.Small.copy(fontSize = 12.sp, color = Palette.TextSecondary))
                             }
                             Box(
-                                Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFF3A3A3A)).clickable {
+                                Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Palette.Control).clickable {
                                     io.github.artcraftandroid.capcraft.ui.editor.panels.addSoundFx(vm, name, scope)
                                     onClose()
                                 },

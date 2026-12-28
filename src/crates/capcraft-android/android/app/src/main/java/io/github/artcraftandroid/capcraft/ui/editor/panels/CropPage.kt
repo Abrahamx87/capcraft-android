@@ -223,7 +223,7 @@ fun CropPanel(vm: EditorViewModel) {
                 CapSlider(scrub, 0f..1f, null, { scrub = it }, {}, Modifier.weight(1f).padding(horizontal = 12.dp))
                 Text(clock(spanUs), style = Type.Small.copy(color = Color.White, fontSize = 13.sp))
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF262626)))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Card))
         }
         Spacer(Modifier.height(12.dp))
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -251,7 +251,7 @@ fun CropPanel(vm: EditorViewModel) {
                         Modifier
                             .size(58.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF2A2A2A))
+                            .background(Palette.Raised)
                             .then(if (i == ratio) Modifier.border(2.dp, Color.White, RoundedCornerShape(10.dp)) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -282,7 +282,7 @@ fun CropPanel(vm: EditorViewModel) {
             Modifier
                 .padding(horizontal = 16.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .border(1.dp, Color(0xFF3C3C3C), RoundedCornerShape(8.dp))
+                .border(1.dp, Palette.Line, RoundedCornerShape(8.dp))
                 .clickable {
                     frame = Rect(0f, 0f, 1f, 1f)
                     ratio = 0

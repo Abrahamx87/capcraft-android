@@ -310,7 +310,7 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF3A3A3A))
+                    .background(Palette.Control)
                     .padding(horizontal = 12.dp, vertical = 11.dp)
                     .focusRequester(focus)
                     .onFocusChanged { if (it.isFocused) tab = 0 },
@@ -423,7 +423,7 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                                     key(f) {
                                     if (f.isEmpty()) {
                                         Column(
-                                            Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF333333))
+                                            Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Field)
                                                 .clickable { importFont.launch(FONT_TYPES) },
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.Center,
@@ -438,7 +438,7 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                                             .weight(1f)
                                             .height(46.dp)
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(Color(0xFF333333))
+                                            .background(Palette.Field)
                                             .then(if (selected) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
                                             .combinedClickable(
                                                 onClick = { change(null) { put("fontFamily", f) } },
@@ -598,7 +598,7 @@ private fun BubblesTab(style: JSONObject, onPick: (Bubble?) -> Unit) {
                             .weight(1f)
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF333333))
+                            .background(Palette.Field)
                             .then(if (selected) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
                             .clickable { onPick(b) },
                         contentAlignment = Alignment.Center,
@@ -840,7 +840,7 @@ private fun WordArtTab(vm: EditorViewModel, clipId: String?, style: JSONObject, 
                             .weight(1f)
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF2E2E2E))
+                            .background(Palette.Raised)
                             .then(if (chosen) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
                             .combinedClickable(
                                 onClick = { wear(look) },
@@ -997,7 +997,7 @@ private fun TemplatesTab(style: JSONObject, onKept: (Boolean) -> Unit, onPick: (
                             .weight(1f)
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF2E2E2E))
+                            .background(Palette.Raised)
                             .then(if (chosen) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
                             .combinedClickable(
                                 onClick = { onPick(t) },
@@ -1621,7 +1621,7 @@ private fun CurvePart(vm: EditorViewModel, clipId: String) {
 @Composable
 private fun StyleTile(selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier.width(110.dp), content: @Composable () -> Unit) {
     Box(
-        modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF3A3A3A))
+        modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Control)
             .then(if (selected) Modifier.border(1.5.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,

@@ -135,7 +135,7 @@ fun ArrangeLayersPanel(vm: EditorViewModel) {
             }
             if (menu) {
                 Column(
-                    Modifier.padding(start = 8.dp, top = 44.dp).width(190.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF333333)),
+                    Modifier.padding(start = 8.dp, top = 44.dp).width(190.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Field),
                 ) {
                     listOf(true to "Text and stickers", false to "All").forEach { (only, name) ->
                         Row(
@@ -183,7 +183,7 @@ private fun LayerTile(vm: EditorViewModel, c: ClipView, picked: Boolean, modifie
             .then(if (picked) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
             .padding(3.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(if (c.kind == "text") TitleTile else Color(0xFF3A3A3A)),
+            .background(if (c.kind == "text") TitleTile else Palette.Control),
         contentAlignment = Alignment.Center,
     ) {
         when {
@@ -216,7 +216,7 @@ private fun LayerTile(vm: EditorViewModel, c: ClipView, picked: Boolean, modifie
 private fun EndButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
     val tint = if (enabled) Palette.Text else Palette.Disabled
     Column(Modifier.width(64.dp).clickable(enabled = enabled, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF333333)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(38.dp).clip(CircleShape).background(Palette.Field), contentAlignment = Alignment.Center) {
             Glyph(icon, tint, size = 18.dp, description = label)
         }
         Spacer(Modifier.height(6.dp))

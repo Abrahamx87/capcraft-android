@@ -323,7 +323,7 @@ private fun render(projectPath: String, frameW: Int, frameH: Int): File? = runCa
 @Composable
 private fun BrushTile(brush: Brush, selected: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF333333))
+        Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Field)
             .then(if (selected) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
             .clickable(onClick = onClick),
     ) {
@@ -412,7 +412,7 @@ fun DrawPanel(vm: EditorViewModel) {
                 }
                 Spacer(Modifier.weight(1f))
                 // the pen and the eraser, side by side in one pill
-                Row(Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF333333))) {
+                Row(Modifier.clip(RoundedCornerShape(6.dp)).background(Palette.Field)) {
                     Box(
                         Modifier.size(44.dp, 32.dp).background(if (!Drawing.erasing) Color(0xFF4A4A4A) else Color.Transparent).clickable { Drawing.erasing = false },
                         contentAlignment = Alignment.Center,

@@ -89,7 +89,7 @@ fun IsolateVoicePanel(vm: EditorViewModel) {
     PanelFrame("Isolate voice", vm, height = 210.dp, titleOnTop = true) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(
-                Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF2E2E2E))
+                Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(10.dp)).background(Palette.Raised)
                     .clickable(enabled = job == null && !otherJob && clip.audible) { set(!on) }.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -111,7 +111,7 @@ fun IsolateVoicePanel(vm: EditorViewModel) {
                     )
                 }
                 Spacer(Modifier.height(6.dp))
-                Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF3A3A3A))) {
+                Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Palette.Control)) {
                     Box(Modifier.fillMaxWidth(running.shown.coerceIn(0f, 1f)).height(3.dp).background(Palette.Accent))
                 }
                 Spacer(Modifier.height(6.dp))

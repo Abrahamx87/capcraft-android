@@ -140,7 +140,7 @@ fun AudioEffectsPanel(vm: EditorViewModel) {
 @Composable
 private fun SoundTile(name: String, selected: Boolean, bold: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(Color(0xFF3A3A3A))
+        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(Palette.Control)
             .then(if (selected) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
             .clickable(onClick = onClick)
             .padding(3.dp),

@@ -210,7 +210,7 @@ private fun MaskTile(label: String, selected: Boolean, adjust: Boolean, onClick:
             Modifier
                 .size(60.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF3A3A3A))
+                .background(Palette.Control)
                 .then(if (selected) Modifier.border(2.dp, Color.White, RoundedCornerShape(10.dp)) else Modifier),
             contentAlignment = Alignment.Center,
         ) {

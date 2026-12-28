@@ -203,7 +203,7 @@ fun PanelFrame(
         } else {
             // a hairline sets the title bar apart from what it closes
             Column(Modifier.fillMaxWidth().height(full - 50.5.dp)) { content() }
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color(0xFF3C3C3C)))
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(Palette.Line))
             bar()
         }
     }
@@ -448,7 +448,7 @@ fun GridTile(
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF333333))
+                .background(Palette.Field)
                 .then(if (selected) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier),
             contentAlignment = Alignment.Center,
         ) { content() }
@@ -787,11 +787,11 @@ private fun VolumePanel(vm: EditorViewModel) {
             Spacer(Modifier.height(10.dp))
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 CLEANERS.forEachIndexed { i, (id, label, about) ->
-                    if (i > 0) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(Color(0xFF333333)))
+                    if (i > 0) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(Palette.Field))
                     SwitchRow(label, about, id in chain) { toggle(id) }
                 }
                 if (!sound) {
-                    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(Color(0xFF333333)))
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(Palette.Field))
                     // every clip with sound brought to this one's loudness, or the adjustment off them all
                     SwitchRow("Loudness adjustment", "Brings the other clips' sound to this clip's loudness.", LOUDNESS in chain) {
                         val want = LOUDNESS !in chain
@@ -823,7 +823,7 @@ fun SwitchRow(label: String, about: String, on: Boolean, onToggle: () -> Unit) {
                 checkedThumbColor = Color.White,
                 checkedTrackColor = Palette.Accent,
                 uncheckedThumbColor = Color.White,
-                uncheckedTrackColor = Color(0xFF3A3A3A),
+                uncheckedTrackColor = Palette.Control,
                 uncheckedBorderColor = Color.Transparent,
             ),
         )
@@ -963,7 +963,7 @@ private fun RatioPanel(vm: EditorViewModel) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
-                        Modifier.size(w.dp, h.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF3A3A3A))
+                        Modifier.size(w.dp, h.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Control)
                             .then(if (selected) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1129,7 +1129,7 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
         }
         if (chosen != null) {
             Row(
-                Modifier.fillMaxWidth().background(Color(0xFF2C2C2C)).padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().background(Palette.Raised).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("0.1s", style = Type.Small.copy(color = Palette.TextSecondary))
@@ -1149,7 +1149,7 @@ internal fun SearchField(value: String, onChange: (String) -> Unit, hint: String
     if (autoFocus) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Row(
         Modifier.padding(start = 12.dp, end = 4.dp).fillMaxWidth().height(36.dp).clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF3A3A3A)).padding(horizontal = 10.dp),
+            .background(Palette.Control).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Glyph(LucideIcons.Search, Palette.TextSecondary, size = 16.dp)

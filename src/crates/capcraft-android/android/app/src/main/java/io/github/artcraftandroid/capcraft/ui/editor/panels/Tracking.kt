@@ -124,7 +124,7 @@ fun TrackingPanel(vm: EditorViewModel) {
             Spacer(Modifier.height(16.dp))
             Box(
                 Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(8.dp))
-                    .background(if (running == null) Palette.Accent else Color(0xFF3A3A3A))
+                    .background(if (running == null) Palette.Accent else Palette.Control)
                     .clickable {
                         if (running != null) {
                             runCatching { cancelTracking() }
@@ -193,7 +193,7 @@ fun CameraTrackingPanel(vm: EditorViewModel) {
             Text("Select tracking subject", style = Type.Small.copy(color = Palette.TextSecondary, fontSize = 13.sp))
             Spacer(Modifier.height(10.dp))
             Box(
-                Modifier.size(width = 104.dp, height = 56.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF262626))
+                Modifier.size(width = 104.dp, height = 56.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Card)
                     .border(1.5.dp, Palette.Accent, RoundedCornerShape(6.dp)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -209,7 +209,7 @@ fun CameraTrackingPanel(vm: EditorViewModel) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier.size(width = 150.dp, height = 40.dp).clip(RoundedCornerShape(6.dp))
-                        .background(if (running == null) Palette.Accent else Color(0xFF3A3A3A))
+                        .background(if (running == null) Palette.Accent else Palette.Control)
                         .clickable {
                             if (running != null) {
                                 runCatching { cancelTracking() }

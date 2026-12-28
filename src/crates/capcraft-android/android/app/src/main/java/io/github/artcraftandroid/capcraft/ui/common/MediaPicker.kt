@@ -287,7 +287,7 @@ private fun MediaPickerPage(req: MediaRequest, onClose: () -> Unit, onDone: (Lis
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF222222)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Divider))
         Row(Modifier.fillMaxWidth().height(46.dp)) {
             tabs.forEachIndexed { i, t ->
                 Box(Modifier.weight(1f).fillMaxSize().clickable {
@@ -308,7 +308,7 @@ private fun MediaPickerPage(req: MediaRequest, onClose: () -> Unit, onDone: (Lis
         }
         if (partial) {
             Row(
-                Modifier.fillMaxWidth().background(Color(0xFF1C1C1C)).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                Modifier.fillMaxWidth().background(Palette.Panel).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -358,7 +358,7 @@ private fun MediaPickerPage(req: MediaRequest, onClose: () -> Unit, onDone: (Lis
             }
         }
         if (multiple) {
-            Box(Modifier.fillMaxWidth().background(Color(0xFF1A1A1A))) {
+            Box(Modifier.fillMaxWidth().background(Palette.Panel)) {
                 Column(Modifier.fillMaxWidth()) {
                     if (chosen.isNotEmpty()) {
                         LazyRow(

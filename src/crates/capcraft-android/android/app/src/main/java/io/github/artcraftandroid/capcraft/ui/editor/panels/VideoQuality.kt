@@ -382,7 +382,7 @@ internal fun ColumnScope.QualityContent(vm: EditorViewModel) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
-                    Modifier.size(48.dp).clip(CircleShape).background(Color(0xFF333333))
+                    Modifier.size(48.dp).clip(CircleShape).background(Palette.Field)
                         .then(if (which == t.key) Modifier.border(2.dp, Color.White, CircleShape) else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -399,7 +399,7 @@ internal fun ColumnScope.QualityContent(vm: EditorViewModel) {
                 )
             }
             if (i == 0) {
-                Box(Modifier.padding(top = 14.dp).width(1.dp).height(28.dp).background(Color(0xFF3A3A3A)))
+                Box(Modifier.padding(top = 14.dp).width(1.dp).height(28.dp).background(Palette.Control))
             }
         }
     }

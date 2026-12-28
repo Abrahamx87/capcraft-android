@@ -8,34 +8,46 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/** CapCraft's palette: a black editor with one cyan accent. */
+/**
+ * Exynos's palette: true black (an OLED screen turns those pixels off) with one cyan accent. What
+ * rests on the black climbs in small even steps: panels, then cards and rows, then controls.
+ * Panels take their greys from here, never from a colour written in place.
+ */
 object Palette {
     val Black = Color(0xFF000000)
     /** The editor's chrome: top bar, timeline and dock. */
-    val Chrome = Color(0xFF0D0D0D)
+    val Chrome = Color(0xFF000000)
     /** Panels and sheets over the editor. */
-    val Panel = Color(0xFF1A1A1A)
+    val Panel = Color(0xFF121212)
     /** Cards and raised rows. */
-    val Card = Color(0xFF242424)
-    val CardPressed = Color(0xFF2E2E2E)
-    val Divider = Color(0xFF2A2A2A)
+    val Card = Color(0xFF1C1C1C)
+    val CardPressed = Color(0xFF262626)
+    /** Buttons, chips and tiles on a panel. */
+    val Control = Color(0xFF2A2A2A)
+    /** Text fields and quiet round buttons on a panel. */
+    val Field = Color(0xFF232323)
+    /** Groups of rows on a panel. */
+    val Raised = Color(0xFF1E1E1E)
+    /** Hairlines that must be seen on a panel. */
+    val Line = Color(0xFF2C2C2C)
+    val Divider = Color(0xFF1F1F1F)
     val Accent = Color(0xFF00CAE0)
     /** Words on the accent: the Export button's dark ink. */
     val OnAccent = Color(0xFF1E2129)
     /** The editor's top part: top bar, preview surround and play bar. */
-    val EditorTop = Color(0xFF141414)
+    val EditorTop = Color(0xFF000000)
     /** The timeline and the bottom bar under it. */
-    val Timeline = Color(0xFF1C1C1C)
+    val Timeline = Color(0xFF000000)
     /** The bottom bar while a clip is selected, and the panels. */
-    val DockSelected = Color(0xFF262626)
+    val DockSelected = Color(0xFF121212)
     /** The back button of a bottom bar level. */
-    val DockBack = Color(0xFF3C3C3C)
+    val DockBack = Color(0xFF262626)
     /** Labels and icons in the bottom bar. */
     val DockText = Color(0xFFD4D4D4)
     /** The resolution chip in the top bar. */
-    val Chip = Color(0xFF292A2C)
+    val Chip = Color(0xFF1E1E20)
     /** The "add audio" / "add text" rows and their tiles. */
-    val HintRow = Color(0xFF262626)
+    val HintRow = Color(0xFF161616)
     val HintIcon = Color(0xFF6B6B70)
     val Text = Color(0xFFFFFFFF)
     val TextSecondary = Color(0xFFA3A3A3)

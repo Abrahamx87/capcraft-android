@@ -91,7 +91,7 @@ fun AutoReframePanel(vm: EditorViewModel) {
                     val w = (h * aspect).coerceAtMost(76f)
                     Column(Modifier.padding(end = 14.dp).clickable { chosen = i }, horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(
-                            Modifier.size(w.dp, h.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF3A3A3A))
+                            Modifier.size(w.dp, h.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Control)
                                 .then(if (i == chosen) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier),
                         )
                         Spacer(Modifier.height(6.dp))
@@ -105,7 +105,7 @@ fun AutoReframePanel(vm: EditorViewModel) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier.size(width = 170.dp, height = 40.dp).clip(RoundedCornerShape(6.dp))
-                        .background(if (!busy) Palette.Accent else Color(0xFF3A3A3A))
+                        .background(if (!busy) Palette.Accent else Palette.Control)
                         .clickable(enabled = !busy, onClick = ::reframe),
                     contentAlignment = Alignment.Center,
                 ) {

@@ -147,7 +147,7 @@ fun CustomCutoutPanel(vm: EditorViewModel) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
                 Text("${p.first}  ${(p.second * 100).roundToInt()}%", style = Type.Small.copy(color = Palette.Text))
                 Spacer(Modifier.height(8.dp))
-                Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF3A3A3A))) {
+                Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Palette.Control)) {
                     Box(Modifier.fillMaxWidth(p.second.coerceIn(0f, 1f)).height(3.dp).background(Palette.Accent))
                 }
             }
@@ -161,7 +161,7 @@ fun CustomCutoutPanel(vm: EditorViewModel) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Box(
-                        Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF333333))
+                        Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).background(Palette.Field)
                             .then(if (chosen) Modifier.border(2.dp, Color.White, RoundedCornerShape(22.dp)) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) { Glyph(icon, if (chosen) Palette.Text else Palette.DockText, size = 20.dp) }

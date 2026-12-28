@@ -92,7 +92,7 @@ internal fun JobLine(run: Jobs.Running, modifier: Modifier = Modifier, stop: Str
             Text(stop, style = Type.Small.copy(color = Palette.Text), modifier = Modifier.clickable { Jobs.cancelActive() }.padding(8.dp))
         }
         Spacer(Modifier.height(6.dp))
-        Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF3A3A3A))) {
+        Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Palette.Control)) {
             Box(Modifier.fillMaxWidth(run.shown.coerceIn(0f, 1f)).height(3.dp).background(Palette.Accent))
         }
         Spacer(Modifier.height(6.dp))

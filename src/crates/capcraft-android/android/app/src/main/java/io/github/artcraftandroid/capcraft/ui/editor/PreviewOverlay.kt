@@ -62,8 +62,25 @@ private fun inside(b: ClipBox, p: Offset, w: Float, h: Float): Boolean {
     return abs(x) <= b.width * w / 2 + 12 && abs(y) <= b.height * h / 2 + 12
 }
 
-/** Which corner button a press is on: 0 delete, 1 edit, 2 turn and scale, 3 duplicate; -1 none. */
-private fun cornerAt(pts: List<Offset>, p: Offset, reach: Float): Int = pts.indexOfFirst { (it - p).getDistance() <= reach }
+/** Which corner button a press is on, the nearest within [reach]: 0 delete, 1 edit, 2 turn and scale, 3 duplicate; -1 none. */
+private fun cornerAt(pts: List<Offset>, p: Offset, reach: Float): Int {
+    val nearest = pts.indices.minByOrNull { (pts[it] - p).getDistance() } ?: return -1
+    return if ((pts[nearest] - p).getDistance() <= reach) nearest else -1
+}
+
+/**
+ * The frame drawn round a title: the box of its letters with air about it, and never so small that
+ * its corner buttons touch each other or cover the words. [dp] is a dp in pixels.
+ */
+private fun aired(b: ClipBox, w: Float, h: Float, dp: Float): ClipBox {
+    val wide = maxOf(b.width * w + 36 * dp, 92.0 * dp)
+    val tall = maxOf(b.height * h + 28 * dp, 68.0 * dp)
+    return b.copy(width = wide / w, height = tall / h)
+}
+
+/** Where the corner buttons go: on the frame's corners, held inside the picture so none is ever out of reach. */
+private fun handles(b: ClipBox, w: Float, h: Float, r: Float): List<Offset> =
+    corners(b, w, h).map { Offset(it.x.coerceIn(r, maxOf(r, w - r)), it.y.coerceIn(r, maxOf(r, h - r))) }
 
 /**
  * Over the preview: the selected picture's or title's frame, a tap to select what is under the
@@ -141,6 +158,7 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
         vm.command(if (ops.length() == 1) ops.getJSONObject(0) else JSONObject().put("op", "batch").put("commands", ops), gesture = "preview-transform")
     }
 
+    val words = remember(vm.timeline) { wordClipIds(vm) }
     Canvas(
         modifier
             .fillMaxSize()
@@ -189,9 +207,11 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
                     // the corner buttons of a framed selection come first
                     val framedBox = boxes.firstOrNull { it.clipId == selected }
                         ?.takeIf { vm.selectedRow != io.github.artcraftandroid.capcraft.core.RowKind.MAIN }
-                    // a title has no corner buttons: it is moved, scaled and turned by the fingers on the picture
+                    // a loose word of a lyric has no buttons: they would cover the words beside it
                     val isTitle = framedBox?.let { vm.clip(it.clipId)?.kind == "text" } == true
-                    val button = if (isTitle) -1 else framedBox?.let { cornerAt(corners(it, w, h), down.position, 22.dp.toPx()) } ?: -1
+                    val loose = isTitle && framedBox!!.clipId in wordClipIds(vm)
+                    val frame = framedBox?.let { if (isTitle && !loose) aired(it, w, h, 1.dp.toPx()) else it }
+                    val button = if (loose) -1 else frame?.let { cornerAt(handles(it, w, h, BUTTON.toPx()), down.position, 22.dp.toPx()) } ?: -1
                     if (framedBox != null && button == 2) {
                         // turn and scale about the middle, by where the finger goes
                         val middle = Offset((framedBox.cx * w).toFloat(), (framedBox.cy * h).toFloat())
@@ -246,7 +266,10 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
                         }
                         return@awaitEachGesture
                     }
+                    // the air inside a title's frame is the title's too: a drag from it moves the title
+                    val inFrame = framedBox?.takeIf { isTitle && !loose && inside(frame!!, down.position, w, h) }
                     val start = boxes.firstOrNull { it.clipId == selected && inside(it, down.position, w, h) }
+                        ?: inFrame
                         ?: boxes.firstOrNull { inside(it, down.position, w, h) }
                     // where the fingers have taken it, before the guides catch it
                     var raw = start
@@ -312,7 +335,7 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
                         vm.endGesture()
                     } else {
                         // a tap: what is under the finger, or nothing
-                        val hit = boxes.firstOrNull { inside(it, down.position, w, h) }
+                        val hit = boxes.firstOrNull { inside(it, down.position, w, h) } ?: inFrame
                         if (hit == null) vm.select(null) else if (hit.clipId != vm.selected) vm.select(hit.clipId)
                     }
                     live = null
@@ -339,7 +362,10 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
         }
         val shown = live ?: boxes.firstOrNull { it.clipId == selected } ?: return@Canvas
         if (shown.clipId != selected) return@Canvas
-        val pts = corners(shown, size.width, size.height)
+        val text = vm.clip(shown.clipId)?.kind == "text"
+        val loose = text && shown.clipId in words
+        val frame = if (text && !loose) aired(shown, size.width, size.height, 1.dp.toPx()) else shown
+        val pts = corners(frame, size.width, size.height)
         val path = Path().apply {
             moveTo(pts[0].x, pts[0].y)
             pts.drop(1).forEach { lineTo(it.x, it.y) }
@@ -350,16 +376,15 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
             drawPath(path, Color(0xCC7A8082), style = Stroke(2.dp.toPx()))
         } else {
             drawPath(path, Color.White, style = Stroke(1.5.dp.toPx()))
-            val text = vm.clip(shown.clipId)?.kind == "text"
-            // a title is framed in white and nothing more
-            if (text) return@Canvas
-            val r = 12.5f.dp.toPx()
-            val icon = 14.dp.toPx()
+            if (loose) return@Canvas
+            val r = BUTTON.toPx()
+            val icon = 15.dp.toPx()
+            val spots = handles(frame, size.width, size.height, r)
             // a title's top right edits it; a sticker's animates it
             val second = if (text) editIcon else if (sticker(vm, shown.clipId)) animateIcon else null
             listOf(deleteIcon, second, turnIcon, copyIcon).forEachIndexed { i, painter ->
                 if (painter == null) return@forEachIndexed
-                val at = pts[i]
+                val at = spots[i]
                 drawCircle(Color(0xFF161616), r, at)
                 translate(at.x - icon / 2, at.y - icon / 2) {
                     with(painter) {
@@ -370,6 +395,9 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
         }
     }
 }
+
+/** A corner button's radius. */
+private val BUTTON = 14.dp
 
 /** Whether [clipId] is a sticker: a picture on a text row. */
 private fun sticker(vm: EditorViewModel, clipId: String) =

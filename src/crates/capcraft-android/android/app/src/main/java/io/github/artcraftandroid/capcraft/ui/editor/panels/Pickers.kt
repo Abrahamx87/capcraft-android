@@ -274,12 +274,12 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
                     )
                 } else {
                     Box(
-                        Modifier.padding(start = 12.dp).size(32.dp).clip(CircleShape).background(Color(0xFF3A3A3A)).clickable { searching = true },
+                        Modifier.padding(start = 12.dp).size(32.dp).clip(CircleShape).background(Palette.Control).clickable { searching = true },
                         contentAlignment = Alignment.Center,
                     ) { Glyph(LucideIcons.Search, Palette.DockText, size = 16.dp, description = "Search filters") }
                     // a .cube table from the phone, made a filter of the user's own
                     Box(
-                        Modifier.padding(start = 8.dp).size(32.dp).clip(CircleShape).background(Color(0xFF3A3A3A))
+                        Modifier.padding(start = 8.dp).size(32.dp).clip(CircleShape).background(Palette.Control)
                             .clickable { importLook.launch(arrayOf("*/*")) },
                         contentAlignment = Alignment.Center,
                     ) { Glyph(LucideIcons.Upload, Palette.DockText, size = 16.dp, description = "Import a .cube look") }
@@ -670,7 +670,7 @@ private fun ColumnScope.PresetsContent(vm: EditorViewModel) {
                 Modifier.fillMaxWidth().clickable { apply(params) }.padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF333333)), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Field), contentAlignment = Alignment.Center) {
                     Glyph(LucideIcons.SlidersHorizontal, Palette.DockText, size = 18.dp)
                 }
                 Spacer(Modifier.width(12.dp))
@@ -1026,7 +1026,7 @@ private fun FilterTile(
             .fillMaxWidth()
             .aspectRatio(0.78f)
             .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xFF333333))
+            .background(Palette.Field)
             .then(
                 if (onLongClick != null) {
                     Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)

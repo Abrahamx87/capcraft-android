@@ -132,7 +132,7 @@ private fun CurveEditor(start: DoubleArray, onSet: (DoubleArray) -> Unit) {
     fun y(v: Double, h: Float) = h * (1.6f - v.toFloat()) / 2.2f
     fun v(y: Float, h: Float) = (1.6 - y / h * 2.2).coerceIn(-0.6, 1.6)
     Canvas(
-        Modifier.fillMaxWidth().height(110.dp).padding(horizontal = 40.dp, vertical = 4.dp).background(Color(0xFF2A2A2A)).pointerInput(Unit) {
+        Modifier.fillMaxWidth().height(110.dp).padding(horizontal = 40.dp, vertical = 4.dp).background(Palette.Raised).pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val w = size.width.toFloat()
