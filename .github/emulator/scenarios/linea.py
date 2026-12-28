@@ -1,7 +1,7 @@
 """La línea de tiempo bajo los dedos: un toque en la orilla no recorta, el clip de al lado se puede elegir aunque
 el tirador lo tape, el zoom con dos dedos, play mientras se desliza, y la altura ajustable."""
 import re
-import subprocess
+import subprocess  # adb root, para el toque con dos dedos
 import time
 
 from PIL import Image
