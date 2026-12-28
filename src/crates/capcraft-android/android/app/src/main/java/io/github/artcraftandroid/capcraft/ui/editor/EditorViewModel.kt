@@ -545,6 +545,14 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     /** The clips chosen together in multi-select, which taps on the timeline add and take away; null when not choosing several. */
     var chosen: Set<String>? by mutableStateOf(null)
 
+    /** Copies a clip and takes the playhead to the copy when it stands elsewhere, so what was made is what is seen. */
+    fun duplicateClip(id: String) = edit(select = { v ->
+        val made = v.createdId.ifEmpty { null }
+        val copy = v.rows.firstNotNullOfOrNull { row -> row.clips.firstOrNull { it.id == made } }
+        if (copy != null && playhead !in copy.startUs until copy.startUs + copy.durationUs) scrub(copy.startUs)
+        made
+    }) { duplicate(id) }
+
     fun select(id: String?) {
         if (id != selected) clipLevel = null
         selected = id

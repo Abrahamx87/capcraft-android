@@ -229,7 +229,7 @@ fun Dock(vm: EditorViewModel) {
 /** A tool's width in the sliding bar: a long word or a long name gets more, so none is broken or cut short. */
 private fun roomFor(label: String): androidx.compose.ui.unit.Dp {
     val shown = io.github.artcraftandroid.capcraft.ui.i18n.Es.t(label)
-    return if (shown.length > 22 || shown.split(' ').any { it.length > 11 }) 84.dp else 60.dp
+    return if (shown.length > 22 || shown.split(' ').any { it.length > 10 }) 84.dp else 60.dp
 }
 
 @Composable
@@ -382,7 +382,7 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
         vm.edit { delete(listOf(clip.id)) }
         vm.select(null)
     }
-    val duplicate = Tool("duplicate", "Duplicate", LucideIcons.Copy) { vm.edit(select = { it.createdId.ifEmpty { null } }) { duplicate(clip.id) } }
+    val duplicate = Tool("duplicate", "Duplicate", LucideIcons.Copy) { vm.duplicateClip(clip.id) }
     // the curve between keyframes needs two of them
     val graphs = Tool("graphs", "Graphs", LucideIcons.Spline, enabled = clip.keysUs.distinct().size >= 2) { vm.panel = Panel.Graphs }
     val layer = Tool("layer", "Layers", LucideIcons.Layers) { vm.panel = Panel.Layer }
