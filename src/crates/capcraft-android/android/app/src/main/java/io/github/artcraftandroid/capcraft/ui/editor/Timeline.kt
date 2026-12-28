@@ -145,7 +145,9 @@ private fun openKinds(vm: EditorViewModel): Set<RowKind>? {
     return groupKinds(vm)
 }
 
-private fun groupKinds(vm: EditorViewModel): Set<RowKind>? = when (val level = vm.dock.lastOrNull()) {
+private fun groupKinds(vm: EditorViewModel): Set<RowKind>? = when (val level = vm.dock.lastOrNull().takeIf { vm.panel != Panel.LyricGuide }) {
+    // la Guía de letra llena los textos: todas sus filas a la vista
+    null -> if (vm.panel == Panel.LyricGuide) setOf(RowKind.TEXT) else null
     is DockLevel.Group -> when (level.id) {
         "audio" -> setOf(RowKind.AUDIO)
         "text", "captions" -> setOf(RowKind.TEXT)

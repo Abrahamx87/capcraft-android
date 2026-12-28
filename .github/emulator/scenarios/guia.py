@@ -71,7 +71,8 @@ def run(d):
         d.tap_text("Downloads", exact=True)
         time.sleep(2)
         dump(d, "descargas")
-    d.tap_text("cancion.lrc")
+    # exacto: el botón de vista previa también lleva el nombre del archivo
+    d.tap_text("cancion.lrc", exact=True)
     must(d.wait_for("de 5", 15) is not None, "la letra se cargó y son 5 frases")
     dump(d, "frase-1")
     must(d.find("Frase 1", exact=True) is not None, "empieza en la frase del cabezal")
