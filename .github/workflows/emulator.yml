@@ -199,7 +199,12 @@ jobs:
 
       - name: Sample media
         run: |
-          sudo apt-get update >/dev/null && sudo apt-get install -y ffmpeg espeak-ng python3-pil >/dev/null
+          # el servidor de paquetes a veces se queda colgado: se corta y se intenta otra vez
+          for n in 1 2 3; do
+            timeout 150 sudo sh -c 'apt-get update >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y ffmpeg espeak-ng python3-pil >/dev/null' && break
+            sudo killall -q apt-get dpkg || true
+            sleep 5
+          done
           mkdir -p media
           espeak-ng -v es -s 125 -w media/speech.wav "Hola, esta es una prueba de subtítulos automáticos. Vamos a ver si cada palabra aparece justo cuando la digo en voz alta. Muchas gracias por escuchar."
           ffmpeg -v error -f lavfi -i "testsrc2=size=1080x1920:rate=30:duration=14" -i media/speech.wav \
