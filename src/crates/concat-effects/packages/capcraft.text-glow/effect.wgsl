@@ -1,4 +1,4 @@
-struct Params { color: vec4<f32>, strength: f32, range: f32 }
+struct Params { color: vec4<f32>, strength: f32, range: f32, pulse: f32, bpm: f32 }
 
 // A title's letters lit from behind. Their coverage - the layer's alpha -
 // is blurred by a Gaussian, along the rows in `across` and down the columns
@@ -68,7 +68,8 @@ fn down(uv: vec2<f32>) -> vec4<f32> {
 fn effect(uv: vec2<f32>) -> vec4<f32> {
     let c = sample(uv);
     let halo = down_at(uv).r;
-    let g = clamp(halo * params.strength / 100.0 * 2.0, 0.0, 1.0) * params.color.a;
+    let strike = exp(-fract(frame.time * params.bpm / 60.0 + 0.02) * 5.0) * params.pulse / 100.0;
+    let g = clamp(halo * params.strength / 100.0 * 2.0 * (1.0 + 1.6 * strike), 0.0, 1.0) * params.color.a;
     let a = c.a + g * (1.0 - c.a);
     let rgb = (c.rgb * c.a + params.color.rgb * g * (1.0 - c.a)) / max(a, 1e-6);
     return vec4<f32>(rgb, a);

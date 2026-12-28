@@ -312,6 +312,13 @@ pub struct TitleStyle {
     /// wide - a word no line can hold still widens it - and the lines
     /// align inside the box rather than against each other.
     pub max_width: f64,
+    /// How much nearer than the frame's middle the anchored edge of a left-
+    /// or right-aligned block is to its own side of the frame, as a fraction
+    /// of frame width: zero for a clip in the middle, 0.5 for one whose
+    /// anchor is on the frame's edge. That much more is what its lines have
+    /// before they wrap, and the block before it slides back in. A centred
+    /// block does not read it.
+    pub room: f64,
     /// The box's height as a fraction of frame height; zero for the words'
     /// own. With a height the block is a box that tall, at least, and the
     /// words sit centred in it.
@@ -1700,55 +1707,90 @@ fn words(text: &str, range: Range<usize>) -> Vec<Range<usize>> {
     words
 }
 
+/// The box holding every pixel that is not clear, as `(x0, y0, x1, y1)`
+/// with the far edges past the end; `None` for a clear picture.
+fn inked(data: &[u8], width: usize) -> Option<(usize, usize, usize, usize)> {
+    let mut found: Option<(usize, usize, usize, usize)> = None;
+    for (y, row) in data.chunks_exact(width * 4).enumerate() {
+        let Some(first) = row.iter().position(|byte| *byte != 0) else {
+            continue;
+        };
+        let last = row.iter().rposition(|byte| *byte != 0).unwrap_or(first);
+        let (first, last) = (first / 4, last / 4 + 1);
+        found = Some(match found {
+            Some((x0, y0, x1, _)) => (x0.min(first), y0, x1.max(last), y + 1),
+            None => (first, y, last, y + 1),
+        });
+    }
+    found
+}
+
 /// A separable box blur over premultiplied RGBA, run twice for a soft
 /// falloff. Radius in pixels; zero leaves the picture alone.
+///
+/// Only the ink and as far as it can spread are worked on: a word is a
+/// small part of its frame, and blurring the whole of it was most of what
+/// painting a title cost - half a minute for a song's worth of them.
 fn blur(pixmap: &mut Pixmap, radius: usize) {
     if radius == 0 {
         return;
     }
     let (width, height) = (pixmap.width() as usize, pixmap.height() as usize);
-    let data = pixmap.data_mut();
+    let canvas = pixmap.data_mut();
+    let Some((x0, y0, x1, y1)) = inked(canvas, width) else {
+        return;
+    };
+    // two passes spread it twice the radius, and one clear pixel past that
+    // is what the edges repeat, as the rest of the canvas would
+    let reach = 2 * radius + 1;
+    let (x0, y0) = (x0.saturating_sub(reach), y0.saturating_sub(reach));
+    let (x1, y1) = ((x1 + reach).min(width), (y1 + reach).min(height));
+    let (w, h) = (x1 - x0, y1 - y0);
+    let stride = w * 4;
+    let mut data = Vec::with_capacity(stride * h);
+    for y in y0..y1 {
+        let start = (y * width + x0) * 4;
+        data.extend_from_slice(&canvas[start..start + stride]);
+    }
     let mut scratch = vec![0u8; data.len()];
+    let window = (2 * radius + 1) as u32;
+    let mut sums = vec![0u32; stride];
     for _ in 0..2 {
         // Horizontal, into scratch.
-        for y in 0..height {
-            let row = y * width * 4;
+        for (row, out) in data.chunks_exact(stride).zip(scratch.chunks_exact_mut(stride)) {
             for channel in 0..4 {
-                let mut sum: u32 = 0;
-                let window = (2 * radius + 1) as u32;
-                let at = |x: isize| -> u32 {
-                    let x = x.clamp(0, width as isize - 1) as usize;
-                    u32::from(data[row + x * 4 + channel])
-                };
-                for x in -(radius as isize)..=(radius as isize) {
-                    sum += at(x);
-                }
-                for x in 0..width {
-                    scratch[row + x * 4 + channel] = (sum / window) as u8;
+                let at = |x: isize| u32::from(row[x.clamp(0, w as isize - 1) as usize * 4 + channel]);
+                let mut sum: u32 = (-(radius as isize)..=radius as isize).map(at).sum();
+                for x in 0..w {
+                    out[x * 4 + channel] = (sum / window) as u8;
                     sum += at(x as isize + radius as isize + 1);
                     sum -= at(x as isize - radius as isize);
                 }
             }
         }
-        // Vertical, back into data.
-        for x in 0..width {
-            for channel in 0..4 {
-                let mut sum: u32 = 0;
-                let window = (2 * radius + 1) as u32;
-                let at = |y: isize| -> u32 {
-                    let y = y.clamp(0, height as isize - 1) as usize;
-                    u32::from(scratch[(y * width + x) * 4 + channel])
-                };
-                for y in -(radius as isize)..=(radius as isize) {
-                    sum += at(y);
-                }
-                for y in 0..height {
-                    data[(y * width + x) * 4 + channel] = (sum / window) as u8;
-                    sum += at(y as isize + radius as isize + 1);
-                    sum -= at(y as isize - radius as isize);
-                }
+        // Vertical, back into data, a row at a time.
+        let line = |y: isize| {
+            let y = y.clamp(0, h as isize - 1) as usize;
+            &scratch[y * stride..(y + 1) * stride]
+        };
+        sums.fill(0);
+        for y in -(radius as isize)..=radius as isize {
+            for (sum, byte) in sums.iter_mut().zip(line(y)) {
+                *sum += u32::from(*byte);
             }
         }
+        for (y, out) in data.chunks_exact_mut(stride).enumerate() {
+            let enters = line(y as isize + radius as isize + 1);
+            let leaves = line(y as isize - radius as isize);
+            for (((out, sum), enters), leaves) in out.iter_mut().zip(&mut sums).zip(enters).zip(leaves) {
+                *out = (*sum / window) as u8;
+                *sum = *sum + u32::from(*enters) - u32::from(*leaves);
+            }
+        }
+    }
+    for (row, y) in data.chunks_exact(stride).zip(y0..y1) {
+        let start = (y * width + x0) * 4;
+        canvas[start..start + stride].copy_from_slice(row);
     }
 }
 
@@ -1941,6 +1983,10 @@ fn overscan_of(canvas: &Pixmap, width: u32, height: u32) -> f64 {
         .max(1.0)
 }
 
+/// How far past its ink a block anchored to a side of the frame keeps clear
+/// canvas, as a fraction of frame height: as far as the widest glow goes.
+const GLOW_AIR: f32 = 0.3;
+
 /// Where ink lands, as left, top, right and bottom edges in pixels: what
 /// the canvas has to hold. Empty until something is added.
 #[derive(Clone, Copy)]
@@ -2061,12 +2107,13 @@ fn paint(
     // title lost its end. They wrap at the frame's edge instead - the
     // whole width for a centred block, half of it for one anchored at the
     // centre and growing one way - less the plate's air on either side.
+    let spare_room = (style.room.clamp(0.0, 0.5) as f32) * width as f32;
     let wrap_w = if max_w > 0.0 {
         max_w
     } else {
         let room = match style.align {
             Align::Center => width as f32,
-            Align::Left | Align::Right => width as f32 / 2.0,
+            Align::Left | Align::Right => width as f32 / 2.0 + spare_room,
         };
         (room - 2.0 * pad_x).max(em)
     };
@@ -2153,9 +2200,13 @@ fn paint(
         // caption came out cut where a centred one did not. It slides back
         // in instead, as far as the canvas allows; one that fits stays on
         // its anchor.
-        Align::Left => anchor_x.min(width as f32 - outer_w).max(0.0),
+        Align::Left => anchor_x
+            .min(width as f32 + spare_room - outer_w)
+            .max(spare_room),
         Align::Center => anchor_x - outer_w / 2.0,
-        Align::Right => (anchor_x - outer_w).max(0.0).min(width as f32 - outer_w),
+        Align::Right => (anchor_x - outer_w)
+            .max(-spare_room)
+            .min(width as f32 - spare_room - outer_w),
     };
     let left = outer_left + spare_x + pad_x;
     // The words are centred in a box taller than they are.
@@ -2306,6 +2357,23 @@ fn paint(
                     }
                 }
             }
+        }
+    }
+    // A block that runs past its half also needs air at its far end, for a
+    // glow or a move put on it afterwards not to stop dead at the canvas's
+    // edge. Never past what the frame shows from where the clip sits.
+    if spare_room > 0.0
+        && let Ink(Some([ink_left, _, ink_right, _])) = &mut ink
+    {
+        let air = GLOW_AIR * frame_h;
+        match style.align {
+            Align::Left => {
+                *ink_right = ink_right.max((*ink_right + air).min(width as f32 + spare_room));
+            }
+            Align::Right => {
+                *ink_left = ink_left.min((*ink_left - air).max(-spare_room));
+            }
+            Align::Center => {}
         }
     }
     let (margin_x, margin_y) = ink.margins(width, height);
@@ -2505,6 +2573,7 @@ fn paint_turned(
         tracking: style.tracking * k,
         max_width: style.max_height,
         max_height: style.max_width,
+        room: 0.0,
         ..style.clone()
     };
     let (turned, (block_w, block_h, block_dx, block_dy), words) =
@@ -2960,6 +3029,7 @@ mod tests {
             line_height: 1.2,
             tracking: 0.0,
             max_width: 0.0,
+            room: 0.0,
             max_height: 0.0,
             vertical: false,
             background_shape: PlateShape::Box,
@@ -3105,6 +3175,34 @@ mod tests {
         // the block is at the half of the width the left alignment anchors it on
         let ink_left = out.words.iter().map(|w| w.x).min().unwrap();
         assert!((ink_left - 259).abs() <= 8, "left edge at {ink_left}");
+    }
+
+    /// A block anchored near its own side of the frame has the whole frame
+    /// to run across: it stays on one line and on its anchor, where one in
+    /// the middle has half and wraps.
+    #[test]
+    fn an_anchored_block_uses_the_room_its_place_leaves() {
+        let fonts = Fonts::new();
+        for (align, side) in [(Align::Left, 1), (Align::Right, -1)] {
+            let mut title = style("PALABRA MUY LARGA");
+            title.align = align;
+            title.font_size = 0.12;
+            title.shadow = false;
+            let middle = render_frame(&fonts, &title, 640, 360).expect("paints");
+            title.room = 0.45;
+            let edge = render_frame(&fonts, &title, 640, 360).expect("paints");
+            let rows = |out: &RenderedFrame| {
+                let mut ys: Vec<i32> = out.words.iter().map(|w| w.y).collect();
+                ys.dedup();
+                ys.len()
+            };
+            assert!(rows(&middle) > 1, "half a frame is not enough for it");
+            assert_eq!(rows(&edge), 1, "nearly a whole one is");
+            assert!(edge.block_width > 320, "{}", edge.block_width);
+            // the anchored edge is on the canvas's centre, to a rounding
+            let near = side * edge.block_dx - edge.block_width as i32 / 2;
+            assert!(near.abs() <= 2, "the edge moved by {near}");
+        }
     }
 
     /// A gradient runs the words from the fill at the top of the block to
@@ -4462,5 +4560,79 @@ mod tests {
             picture > 50,
             "{picture} coloured pixels: the emoji came out in colour"
         );
+    }
+
+    /// The blur as it was, over the whole canvas: what the quick one must
+    /// come out the same as.
+    fn whole_blur(pixmap: &mut Pixmap, radius: usize) {
+        if radius == 0 {
+            return;
+        }
+        let (width, height) = (pixmap.width() as usize, pixmap.height() as usize);
+        let data = pixmap.data_mut();
+        let mut scratch = vec![0u8; data.len()];
+        for _ in 0..2 {
+            // Horizontal, into scratch.
+            for y in 0..height {
+                let row = y * width * 4;
+                for channel in 0..4 {
+                    let mut sum: u32 = 0;
+                    let window = (2 * radius + 1) as u32;
+                    let at = |x: isize| -> u32 {
+                        let x = x.clamp(0, width as isize - 1) as usize;
+                        u32::from(data[row + x * 4 + channel])
+                    };
+                    for x in -(radius as isize)..=(radius as isize) {
+                        sum += at(x);
+                    }
+                    for x in 0..width {
+                        scratch[row + x * 4 + channel] = (sum / window) as u8;
+                        sum += at(x as isize + radius as isize + 1);
+                        sum -= at(x as isize - radius as isize);
+                    }
+                }
+            }
+            // Vertical, back into data.
+            for x in 0..width {
+                for channel in 0..4 {
+                    let mut sum: u32 = 0;
+                    let window = (2 * radius + 1) as u32;
+                    let at = |y: isize| -> u32 {
+                        let y = y.clamp(0, height as isize - 1) as usize;
+                        u32::from(scratch[(y * width + x) * 4 + channel])
+                    };
+                    for y in -(radius as isize)..=(radius as isize) {
+                        sum += at(y);
+                    }
+                    for y in 0..height {
+                        data[(y * width + x) * 4 + channel] = (sum / window) as u8;
+                        sum += at(y as isize + radius as isize + 1);
+                        sum -= at(y as isize - radius as isize);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_blur_of_the_ink_alone_is_the_blur_of_the_canvas() {
+        let boxes = [(40, 30, 20, 9), (0, 0, 7, 50), (90, 55, 6, 5), (0, 0, 96, 60)];
+        for radius in [1, 3, 8, 40] {
+            for (n, &(x, y, w, h)) in boxes.iter().enumerate() {
+                let mut quick = Pixmap::new(96, 60).expect("a canvas");
+                for py in y..y + h {
+                    for px in x..x + w {
+                        let at = (py * 96 + px) * 4;
+                        let a = (px * 7 + py * 13 + n * 50) % 256;
+                        quick.data_mut()[at..at + 4]
+                            .copy_from_slice(&[(a / 2) as u8, (a / 3) as u8, 0, a as u8]);
+                    }
+                }
+                let mut whole = quick.clone();
+                blur(&mut quick, radius);
+                whole_blur(&mut whole, radius);
+                assert!(quick.data() == whole.data(), "box {n}, radius {radius}");
+            }
+        }
     }
 }

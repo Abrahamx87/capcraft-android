@@ -122,6 +122,10 @@ pub struct MediaInfo {
 pub struct MobileSession {
     state: Mutex<State>,
     gestures: AtomicU64,
+    /// The revision whose titles are being painted behind the preview, and
+    /// the last one whose titles all are.
+    painting: Arc<AtomicU64>,
+    painted: Arc<AtomicU64>,
 }
 
 pub(crate) struct State {
@@ -342,6 +346,73 @@ impl MobileSession {
         Self::view_of(&state)
     }
 
+    /// The clips the monitor draws around `time`, with the frame's settings
+    /// and colour. The titles on screen there are painted now; the rest of
+    /// the timeline's behind it, and the list is kept once it has them all.
+    ///
+    /// The project is held only to copy it: hundreds of titles painted with
+    /// it held is what left the app «not responding» on opening a lyric
+    /// video, the screen waiting to read one note from the project.
+    pub(crate) fn monitor_list(&self, time: f64) -> (Arc<Vec<ExportClip>>, DocumentSettings, concat_project::model::ColorSpace) {
+        let (project, mut clips, settings, color, revision, path) = {
+            let state = self.lock();
+            let settings = state.session.settings();
+            let color = state.session.video().color_space;
+            if let Some((at, w, h, kept)) = &state.flat
+                && *at == state.revision
+                && (*w, *h) == (settings.width, settings.height)
+            {
+                return (Arc::clone(kept), settings, color);
+            }
+            (
+                state.session.project().clone(),
+                state.session.flattened_clips(),
+                settings,
+                color,
+                state.revision,
+                state.session.path().to_owned(),
+            )
+        };
+        let (width, height) = (settings.width, settings.height);
+        let mut whole = true;
+        if let Ok(context) = context() {
+            // once they have all been tried, one that will not paint is only
+            // left out, as ever
+            let all = self.painted.load(Ordering::Acquire) == revision;
+            let (titles, had) = context.titles.clips_ready(&project, width, height, &|clip| {
+                all || (time + 1.0 >= clip.start && time < clip.start + clip.duration)
+            });
+            whole = had;
+            clips.extend(titles.into_iter().map(|title| title.clip));
+        }
+        crate::background::add(&project, &settings, std::path::Path::new(&path), &mut clips);
+        let clips = Arc::new(clips);
+        if whole {
+            if clips.iter().any(|clip| clip.transition.is_some()) {
+                // The transitions' pipelines built now, here, and not on
+                // the frame each one starts on.
+                let used = Arc::clone(&clips);
+                std::thread::spawn(move || concat_export::warm_transitions(&used));
+            }
+            let mut state = self.lock();
+            if state.revision == revision {
+                state.flat = Some((revision, width, height, Arc::clone(&clips)));
+            }
+        } else if self.painting.swap(revision, Ordering::AcqRel) != revision {
+            let (painting, painted) = (Arc::clone(&self.painting), Arc::clone(&self.painted));
+            std::thread::spawn(move || {
+                let Ok(context) = context() else { return };
+                // an edit makes a newer list, which paints its own
+                let stale = || painting.load(Ordering::Acquire) != revision;
+                context.titles.paint_all(&project, width, height, &stale);
+                if !stale() {
+                    painted.store(revision, Ordering::Release);
+                }
+            });
+        }
+        (clips, settings, color)
+    }
+
     /// Runs `with` on the engine session, under the lock.
     pub(crate) fn with_session<R>(
         &self,
@@ -468,6 +539,8 @@ impl MobileSession {
         Ok(Arc::new(MobileSession {
             state: Mutex::new(state),
             gestures: AtomicU64::new(0),
+            painting: Arc::new(AtomicU64::new(0)),
+            painted: Arc::new(AtomicU64::new(0)),
         }))
     }
 
@@ -1152,37 +1225,7 @@ impl MobileSession {
     ) -> Result<Picture, MobileError> {
         let context = context()?;
         let (width, height) = (even(width), even(height));
-        let (clips, settings, color_space) = {
-            let mut state = self.lock();
-            let settings = state.session.settings();
-            let revision = state.revision;
-            let cached = state.flat.as_ref().is_some_and(|(at, w, h, _)| {
-                *at == revision && *w == settings.width && *h == settings.height
-            });
-            let clips = if cached {
-                state
-                    .flat
-                    .as_ref()
-                    .map(|entry| Arc::clone(&entry.3))
-                    .unwrap_or_default()
-            } else {
-                let clips = Arc::new(monitor_clips(&state.session, &settings));
-                if clips.iter().any(|clip| clip.transition.is_some()) {
-                    // The transitions' pipelines built now, here, and not on
-                    // the frame each one starts on.
-                    let used = Arc::clone(&clips);
-                    std::thread::spawn(move || concat_export::warm_transitions(&used));
-                }
-                state.flat = Some((
-                    revision,
-                    settings.width,
-                    settings.height,
-                    Arc::clone(&clips),
-                ));
-                clips
-            };
-            (clips, settings, state.session.video().color_space)
-        };
+        let (clips, settings, color_space) = self.monitor_list(seconds(time_us).max(0.0));
         let spec = FrameSpec {
             time: seconds(time_us).max(0.0),
             width,
@@ -1296,10 +1339,14 @@ impl MobileSession {
         let Ok(context) = context() else {
             return Vec::new();
         };
-        let state = self.lock();
-        let project = state.session.project();
+        // a copy (it is shared, not repeated), so a title painted here does
+        // not keep the screen waiting for the project
+        let (project, settings) = {
+            let state = self.lock();
+            (state.session.project().clone(), state.session.settings())
+        };
+        let project = &project;
         let timeline = project.active();
-        let settings = state.session.settings();
         let (frame_w, frame_h) = (f64::from(settings.width), f64::from(settings.height));
         let time = seconds(time_us);
         let titles: std::collections::HashMap<String, TitleBlock> = context
@@ -1392,10 +1439,8 @@ impl MobileSession {
         let context = context()?;
         let (width, height) = (even(width), even(height));
         let (mut clips, settings, color_space) = {
-            let state = self.lock();
-            let settings = state.session.settings();
-            let clips = monitor_clips(&state.session, &settings);
-            (clips, settings, state.session.video().color_space)
+            let (clips, settings, color_space) = self.monitor_list(seconds(time_us).max(0.0));
+            (clips.as_ref().clone(), settings, color_space)
         };
         let top = clips
             .iter()
@@ -1998,26 +2043,6 @@ impl MobileSession {
             progress(done as f32 / count as f32);
         }
     }
-}
-
-/// The timeline flattened for the monitor, titles painted and rejoined.
-pub(crate) fn monitor_clips(session: &Session, settings: &DocumentSettings) -> Vec<ExportClip> {
-    let mut clips = session.flattened_clips();
-    if let Ok(context) = context() {
-        for title in context
-            .titles
-            .clips(session.project(), settings.width, settings.height)
-        {
-            clips.push(title.clip);
-        }
-    }
-    crate::background::add(
-        session.project(),
-        settings,
-        std::path::Path::new(session.path()),
-        &mut clips,
-    );
-    clips
 }
 
 /// A frame for a picture `width` by `height`: its shape, 1080 on the short

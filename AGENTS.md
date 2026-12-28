@@ -197,6 +197,19 @@ Abraham reportó que se trababa o brincaba al moverla, y que a veces no respond�
   copia (`duplicate`) herede: subtítulo, palabra suelta (`capcraftWordCaptions`), estilo propio
   (`capcraftCaptionOwn`) y, en copias, su nota de animación. Mismo paso de deshacer. Solo compila en CI.
 
+### Muchos textos sin congelar, y animaciones pro (rama `animaciones-pro`, 28 dic 2026)
+- Reporte de Abraham (S25 Ultra, 0.0.67): al abrir un lyric video de 229 textos la app «dejó de responder». Causa: los
+  textos se pintaban todos con el proyecto tomado (`MobileSession::lock`) y la pantalla esperaba en `extra()`.
+- Arreglo: `MobileSession::monitor_list` copia el proyecto, pinta solo lo que está en pantalla y deja el resto a
+  `Titles::paint_all` (varios hilos). **No pintes textos con `self.lock()` tomado.** La sombra se difumina solo donde hay
+  tinta (`concat-text::blur`, mismo resultado, prueba incluida). 229 textos: 31.6 s → 11.7 s en 2 núcleos.
+- `exynos.text-motion`: un solo efecto con 13 entradas/salidas, latido, empuje, desgaste y metal. En el panel es la
+  pestaña «Pro» (`PRO` en `OtherPanels.kt`; el orden de la lista es el número de cada una en el efecto).
+- Transiciones `exynos.pro-*` (pestaña «Cine Pro») y efectos `pro-camera`, `pro-noir`, `pro-dust`. El brillo del texto
+  puede latir (`pulse`, `bpm`).
+- Probado: escenarios `muchos` y `paneles` del emulador, valores fijados de cada efecto y render con el motor en Linux.
+  **Sin probar:** su celular (fluidez con todo encendido y compilación de los efectos en Adreno).
+
 ### Guía de letra (0.0.67)
 - Botón **Guía** en la barra: carga el .lrc de la canción y dice qué palabras van en cada texto del proyecto. «Poner»
   llena una caja, «Poner todo» la frase, «Siguiente» mueve el cabezal, «Poner toda la letra» llena todo en un solo
@@ -221,3 +234,16 @@ Abraham reportó que se trababa o brincaba al moverla, y que a veces no respond�
 - Auditar la app completa para que se sienta fluida y profesional (Abraham ofreció prender la laptop o dar
   herramientas si hace falta).
 - Más recursos pro de licencia libre (transiciones, efectos, filtros); Abraham deja que la IA elija el catálogo.
+
+**Estilo "lyric seco"** (el que más le gustó a Abraham: su primera prueba más su video de referencia). La letra es
+luz, no objeto: `exynos.text-light` (sin borde ni sombra) y entradas de 6 cuadros de `exynos.text-motion`
+(14 Golpe, 15 izquierda, 16 derecha, 17 Crecer, 18 Letra por letra). Los cortes son secos y el golpe lo ponen dos
+capas de efecto, una por toma: `exynos.pro-cut` debajo de los textos (zoom, barrido) y `exynos.pro-light` encima
+(fuga ámbar, grano y `plate`, la película quemada con filo recto que baña también la letra). En `PRO`
+(`OtherPanels.kt`) el orden de la lista es el número del shader: lo nuevo va al final. En Texto > Brillo hay dos
+luces y solo una a la vez: la suave (`GLOW`) y Letras de luz (`LIGHT`).
+
+**Textos alineados a la izquierda o derecha:** el pintor les daba siempre media pantalla, así que uno puesto en la orilla
+se partía en dos renglones o se empujaba fuera de cuadro. Ahora `room_of` (`concat-host/src/titles.rs`) le dice cuánto
+espacio deja su posición (`TitleStyle::room`), el borde anclado no se mueve y el lienzo lleva aire para el brillo
+(`GLOW_AIR` en `concat-text`). Un texto en el centro se pinta igual que antes; con la posición animada por claves también.

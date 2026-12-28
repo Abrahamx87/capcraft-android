@@ -126,6 +126,10 @@ class Device:
             sh("adb", "shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1")
             time.sleep(8)
             self.settle()
+            # el aviso de una versión más nueva tapa el inicio: se deja para después
+            later = self.wait_for("Después", 6, exact=True)
+            if later:
+                self.tap(*later.centre)
             if self.wait_for("Nuevo video", 40):
                 return
             sh("adb", "shell", "am", "force-stop", PKG)

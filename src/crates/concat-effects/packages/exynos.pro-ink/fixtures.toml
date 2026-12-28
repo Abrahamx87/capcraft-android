@@ -1,0 +1,16 @@
+# At the start of the cut the picture is the outgoing one, but for what the
+# look itself lays on it.
+
+[[probe]]
+name = "a"
+input = [0.8, 0.5, 0.3, 1]
+to = [0.05, 0.15, 0.4, 1]
+progress = 0.0
+expect = [0.79980, 0.50000, 0.30005, 1.00000]
+
+[[probe]]
+name = "b"
+input = [0.8, 0.5, 0.3, 1]
+to = [0.05, 0.15, 0.4, 1]
+progress = 1.0
+expect = [0.04999, 0.15002, 0.39990, 1.00000]

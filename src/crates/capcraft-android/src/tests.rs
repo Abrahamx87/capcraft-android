@@ -405,9 +405,7 @@ fn a_blurred_background_lies_under_every_lane() {
     session
         .set_background(r#"{"kind":"blur","level":2}"#.to_owned())
         .expect("blur");
-    let clips = session
-        .with_session(|s| Ok(crate::session::monitor_clips(s, &s.settings())))
-        .expect("flattened");
+    let clips = session.monitor_list(0.0).0;
     assert_eq!(clips.len(), 2, "the clip and its blurred copy");
     let under = clips
         .iter()
@@ -1750,4 +1748,39 @@ fn a_drag_shows_what_the_playhead_at_rest_will() {
         }
         delete_project(made.path).expect("deleted");
     }
+}
+
+/// A song's worth of titles never keeps the screen waiting: the first list
+/// holds what is on screen, notes are read while the rest are painted behind
+/// it, and the whole list follows.
+#[test]
+fn a_timeline_full_of_titles_opens_without_holding_the_project() {
+    use std::time::{Duration, Instant};
+    start();
+    let made = create_project("Letra".to_owned(), 1920, 1080, 30).expect("made");
+    let session = MobileSession::open(made.path.clone()).expect("opens");
+    let batch: Vec<_> = (0..120)
+        .map(|n| {
+            serde_json::json!({"op": "addTextClip", "above": false, "start": f64::from(n) * 2.0, "duration": 1.5,
+                "style": {"content": format!("FRASE {n}"), "fontSize": 0.2, "shadow": true}})
+        })
+        .collect();
+    session
+        .apply_batch(serde_json::Value::Array(batch).to_string())
+        .expect("placed");
+    let (first, ..) = session.monitor_list(0.0);
+    assert!(!first.is_empty() && first.len() < 120, "{} at once", first.len());
+    let mut longest = Duration::ZERO;
+    let begun = Instant::now();
+    loop {
+        let asked = Instant::now();
+        let _ = session.extra("capcraftCaptions".to_owned());
+        longest = longest.max(asked.elapsed());
+        if session.monitor_list(0.0).0.len() == 120 {
+            break;
+        }
+        assert!(begun.elapsed() < Duration::from_secs(120), "they all arrive");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(longest < Duration::from_millis(500), "a note took {longest:?}");
 }

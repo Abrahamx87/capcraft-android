@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.pro-crash"
+name = "Crash Zoom"
+kind = "transition"
+category = "Cinema Pro"
+order = -2995
+description = "Thrown into the shot and out into the next, streaked from its middle, warm light at the join."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fade"

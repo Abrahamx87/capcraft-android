@@ -1,0 +1,54 @@
+format = 2
+
+[effect]
+id = "exynos.pro-cut"
+name = "Cut Punch"
+version = 1
+kind = "effect"
+category = "Motion"
+order = -24
+intensity = "zoom"
+description = "Every layer it starts with is a cut that lands: a punch in, a whip of blur, a jolt."
+
+[[param]]
+key = "zoom"
+label = "Zoom"
+type = "int"
+min = 0
+max = 100
+default = 55
+step = 1
+unit = "%"
+
+[[param]]
+key = "blur"
+label = "Motion blur"
+type = "int"
+min = 0
+max = 100
+default = 60
+step = 1
+unit = "%"
+
+[[param]]
+key = "vertical"
+label = "Vertical"
+type = "int"
+min = 0
+max = 1
+default = 0
+step = 1
+
+[[param]]
+key = "jolt"
+label = "Jolt"
+type = "int"
+min = 0
+max = 100
+default = 0
+step = 1
+unit = "%"
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"

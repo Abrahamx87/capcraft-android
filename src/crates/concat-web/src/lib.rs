@@ -179,6 +179,7 @@ fn title_style(style: &TextStyle) -> TitleStyle {
         background_padding_y: style.background_padding_y,
         line_height: style.line_height,
         max_width: style.max_width,
+        room: 0.0,
         max_height: style.max_height,
         tracking: style.tracking,
         vertical: style.vertical,

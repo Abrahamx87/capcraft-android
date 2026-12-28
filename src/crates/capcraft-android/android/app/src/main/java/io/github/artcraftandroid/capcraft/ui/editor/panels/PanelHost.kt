@@ -994,7 +994,7 @@ private fun originalFrame(vm: EditorViewModel): Pair<Int, Int> {
 // ── Transitions ──
 
 /** The tab order for the engine's transition categories; any others follow. */
-private val TRANSITION_ORDER = listOf("Basic", "Dissolve", "Slide", "Wipe", "Zoom", "Spin", "Light", "Glitch")
+private val TRANSITION_ORDER = listOf("Cinema Pro", "Basic", "Dissolve", "Slide", "Wipe", "Zoom", "Spin", "Light", "Glitch")
 
 /** A frame of a clip for a transition tile: its last when [end], else its first. */
 internal fun cutFrame(c: io.github.artcraftandroid.capcraft.core.ClipView, end: Boolean): android.graphics.Bitmap? = when (c.kind) {
@@ -1011,7 +1011,7 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
     val clip = vm.clip(clipId) ?: run { vm.panel = null; return }
     // only the current catalogue is offered; the older ones stay in the engine for the projects that have them
     val known = rememberPackages("transition")
-    val packages = remember(known) { known.filter { it.id.startsWith("exynos.cc-") } }
+    val packages = remember(known) { known.filter { it.id.startsWith("exynos.pro-") || it.id.startsWith("exynos.cc-") } }
     val json = remember(clip.json) { vm.clipJson(clip.id)?.optJSONObject("transitionIn") }
     val main = vm.timeline?.rows?.firstOrNull { it.kind == RowKind.MAIN }
     val at = main?.clips?.indexOfFirst { it.id == clipId } ?: -1

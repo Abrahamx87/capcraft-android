@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.pro-whip"
+name = "Cinema Whip"
+kind = "transition"
+category = "Cinema Pro"
+order = -3000
+description = "A camera thrown to the side: the shots smeared into each other, their edges fringed."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fade"

@@ -1,0 +1,94 @@
+format = 2
+
+# Exynos's lit letters: a title that is a light and not a thing with one
+# behind it. No rim and no shadow - its glow adds to the picture, close and
+# far at once, and burns the letters themselves towards white. Written for
+# Exynos (AGPL-3.0-or-later).
+
+[effect]
+id = "exynos.text-light"
+name = "Text Light"
+version = 1
+kind = "effect"
+category = "Text"
+order = 67
+intensity = "strength"
+description = "Letters made of light: a wide soft glow that adds to the picture."
+
+# Candlelight.
+[[param]]
+key = "color"
+label = "Colour"
+type = "color"
+min = 0
+max = 4294967295
+default = 4290273791
+
+[[param]]
+key = "strength"
+label = "Intensity"
+type = "int"
+min = 0
+max = 100
+default = 50
+step = 1
+unit = "%"
+
+[[param]]
+key = "range"
+label = "Range"
+type = "int"
+min = 5
+max = 100
+default = 50
+step = 1
+unit = "%"
+
+# How far the picture round the words is held down, so they read over it.
+[[param]]
+key = "shade"
+label = "Shade"
+type = "int"
+min = 0
+max = 100
+default = 45
+step = 1
+unit = "%"
+
+[[param]]
+key = "pulse"
+label = "On the beat"
+type = "int"
+min = 0
+max = 100
+default = 0
+step = 1
+unit = "%"
+
+[[param]]
+key = "bpm"
+label = "BPM"
+min = 40
+max = 220
+default = 120
+step = 0.1
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[[wgsl.pass]]
+target = "across"
+shrink = ["8", "2"]
+
+[[wgsl.pass]]
+target = "down"
+shrink = ["8", "8"]
+
+[[wgsl.pass]]
+target = "near_across"
+shrink = ["2", "1"]
+
+[[wgsl.pass]]
+target = "near_down"
+shrink = ["2", "2"]
