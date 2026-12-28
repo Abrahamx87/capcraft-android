@@ -158,7 +158,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
   copia (`duplicate`) herede: subtítulo, palabra suelta (`capcraftWordCaptions`), estilo propio
   (`capcraftCaptionOwn`) y, en copias, su nota de animación. Mismo paso de deshacer. Solo compila en CI.
 
-### Guía de letra (rama `guia-letra`, 27 dic 2026)
+### Guía de letra (0.0.66)
 - Botón **Guía** en la barra: carga el .lrc de la canción y dice qué palabras van en cada texto del proyecto. «Poner»
   llena una caja, «Poner todo» la frase, «Siguiente» mueve el cabezal, «Poner toda la letra» llena todo en un solo
   paso de deshacer. Las palabras se corrigen ahí mismo.
@@ -168,14 +168,14 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - `ui/editor/panels/LyricGuidePanel.kt`: el panel. La letra y las correcciones se guardan en la carpeta del proyecto
   (`guia.lrc`, `guia-cambios.json`); `ExynosCloud.upload` no los sube: en otro celular se vuelve a cargar el .lrc.
 - Con la Guía abierta el editor sube (`EditorScreen.kt`) y abre las filas de texto (`Timeline.kt`).
-- Se prueba con el escenario `guia` del emulador. Falta: probarla en el celular de Abraham y su permiso para unirla.
+- Se prueba con el escenario `guia` del emulador. Falta: probarla en el celular de Abraham.
 
 ### Estado y pendientes (27 dic 2026)
-- Última versión: 0.0.65 (negro AMOLED + botones en el marco de los textos). Falta que Abraham la pruebe en su S25 Ultra.
+- Última versión: 0.0.66 (Guía de letra + línea de tiempo: toques, zoom, altura ajustable y carriles compactos). Abraham
+  aprobó publicarlas juntas el 27 dic. Falta que pruebe la 0.0.65 y la 0.0.66 en su S25 Ultra.
 - **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**
   0.0.66 línea de tiempo (fallas que ha notado, altura ajustable, carriles compactos, vibración al ajustar, 120 Hz) →
   0.0.67 paneles (texto, animaciones y efectos con menos toques y miniaturas en movimiento) → velocidad de exportación.
-- La rama `guia-letra` (función «Guía de letra» con .lrc) la lleva otro chat de Abraham; aún no está unida a `espanol`.
 - **Prioridad:** exportar mucho más rápido con la misma calidad máxima, sobre todo 4K 60 fps (lo dejó a la IA).
 - Investigar: en el video final de «YA LO VES» Abraham dijo que no salió la fuente que eligió en Exynos (los archivos
   de fuente coincidían; se le pidieron capturas).
