@@ -486,7 +486,7 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
                             while (ahead.isNotEmpty()) free.addLast(ahead.removeFirst().second)
                             last = now - 1
                         }
-                        val late = if (last < 0) 0L else (usual / period).toLong().coerceIn(0L, 4L)
+                        val late = if (last < 0) 0L else (usual / period).toLong().coerceIn(0L, 30L)
                         val next = if (last >= now) last + 1 else maxOf(last + 1, now + late)
                         if (ahead.size >= FRAMES_AHEAD || (end > 0 && timeOf(next) >= end)) {
                             androidx.compose.runtime.withFrameNanos { }

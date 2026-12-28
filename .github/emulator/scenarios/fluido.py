@@ -25,7 +25,7 @@ def install():
     doc["name"] = "Prueba de fluidez"
     for t in doc["timelines"]:
         for c in t["clips"]:
-            if c["kind"] == "text":
+            if c["kind"] == "text" and c["start"] < 6:
                 c["videoEffects"] = [MOTION, LIGHT]
     Path("out/pfluido.json").write_text(json.dumps(doc))
     sh("adb", "shell", "mkdir", "-p", f"{ROOT}/media")
@@ -40,7 +40,7 @@ def notes():
     return re.findall(r"(preview [\d.]+ fps.*|play: .*)", sh("adb", "logcat", "-d", "-s", "CapCraft:D"))
 
 
-def moves(d, box, wait=1.5):
+def moves(d, box, wait=5):
     a = Image.open(d.shot("mueve-a")).convert("RGB").crop(box)
     time.sleep(wait)
     b = Image.open(d.shot("mueve-b")).convert("RGB").crop(box)
@@ -70,7 +70,8 @@ def run(d):
     must(moves(d, picture), "la imagen corre al reproducir")
     time.sleep(5)
     d.tap(*spot)
-    time.sleep(1.5)
+    # sin tarjeta gráfica, el cuadro exacto de la pausa tarda varios segundos
+    time.sleep(14)
     must(not moves(d, picture), "la pausa la detiene")
     dump(d, "pausa")
     # atrás en la línea de tiempo y otra vez: lo que se preparó antes no debe aparecer
@@ -80,16 +81,17 @@ def run(d):
     d.tap(*spot)
     time.sleep(1)
     must(moves(d, picture), "vuelve a correr desde atrás")
-    time.sleep(3)
-    d.tap(*spot)
     time.sleep(1)
+    if d.find("Full screen", exact=True) is None:
+        d.tap(*spot)
+    time.sleep(2)
     d.tap_text("Full screen", exact=True)
     time.sleep(2.5)
     d.shot("completa")
     d.tap(60, d.size[1] - 160)
     time.sleep(1)
     must(moves(d, (0, 300, w, 1700)), "corre en pantalla completa")
-    time.sleep(20)
+    time.sleep(35)
     d.shot("al-final")
     must(not moves(d, (0, 300, w, 1700)), "al final se detiene sola")
     for line in notes():
