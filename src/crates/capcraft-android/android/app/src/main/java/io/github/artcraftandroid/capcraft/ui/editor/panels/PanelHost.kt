@@ -133,6 +133,7 @@ fun PanelHost(vm: EditorViewModel) {
                 Panel.EffectObject -> EffectObjectPanel(vm)
                 Panel.LayerAdjust -> LayerAdjustPanel(vm)
                 Panel.EnterCaptions -> EnterCaptionsPage(vm)
+                Panel.LyricGuide -> LyricGuidePanel(vm)
                 Panel.BatchEdit -> BatchEditPanel(vm)
                 Panel.Beats -> BeatsPanel(vm)
                 Panel.Stabilize -> StabilizePanel(vm)

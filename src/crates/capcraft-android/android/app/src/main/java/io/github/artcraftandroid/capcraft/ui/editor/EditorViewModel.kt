@@ -97,6 +97,8 @@ sealed interface Panel {
     data object LayerAdjust : Panel
     /** A script typed in, a caption a line, read aloud or not. */
     data object EnterCaptions : Panel
+    /** La Guía de letra: las palabras de un .lrc, cada una en el texto que le toca. */
+    data object LyricGuide : Panel
     data object BatchEdit : Panel
     data object Beats : Panel
     data object Stabilize : Panel
@@ -1007,6 +1009,26 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     }
 
     // the captions as SubRip, between being written and the user saying where they go
+    /** Lo que dice cada texto en [words], por id, en un solo paso de deshacer. */
+    fun putWords(words: Map<String, String>, then: () -> Unit = {}) {
+        val s = session ?: return
+        val batch = JSONArray()
+        for ((id, said) in words) {
+            val style = clipJson(id)?.optJSONObject("text") ?: continue
+            // los colores por palabra van por posición: con otras palabras ya no caerían donde estaban
+            style.remove("runs")
+            batch.put(
+                JSONObject().put("op", "updateClip").put("clipId", id)
+                    .put("patch", JSONObject().put("text", style.put("content", said))),
+            )
+        }
+        if (batch.length() == 0) return
+        viewModelScope.launch {
+            val result = withContext(Threads.commands) { runCatching { s.applyBatch(batch.toString()) } }
+            result.onSuccess { v -> applyView(v); then() }.onFailure { fail(it) }
+        }
+    }
+
     private var captionsOut: String? = null
 
     /**

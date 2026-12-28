@@ -70,6 +70,7 @@ import io.github.artcraftandroid.capcraft.ui.Type
 import io.github.artcraftandroid.capcraft.ui.common.Toast
 import io.github.artcraftandroid.capcraft.ui.editor.panels.PanelHost
 import io.github.artcraftandroid.capcraft.engine.Jobs
+import io.github.artcraftandroid.capcraft.ui.editor.panels.GUIDE_HEIGHT
 import io.github.artcraftandroid.capcraft.ui.editor.panels.JobBanner
 import io.github.artcraftandroid.capcraft.ui.editor.panels.ProxyBadge
 import io.github.artcraftandroid.capcraft.ui.export.ExportScreen
@@ -179,6 +180,13 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
                     Box(Modifier.fillMaxWidth().height(timelineHeight)) {
                         Timeline(vm, Modifier.fillMaxSize())
                     }
+                    // con la Guía abierta todo sube: la vista previa y la línea de tiempo siguen a la vista
+                    val room = (free - timelineHeight - 180.dp).coerceAtLeast(0.dp)
+                    val raised by androidx.compose.animation.core.animateDpAsState(
+                        if (vm.panel == Panel.LyricGuide) minOf(GUIDE_HEIGHT - EditorMetrics.DockHeight, room) else 0.dp,
+                        label = "guide",
+                    )
+                    Spacer(Modifier.height(raised))
                 }
             }
             Box(Modifier.fillMaxWidth().background(Palette.Timeline).navigationBarsPadding()) { Dock(vm) }
