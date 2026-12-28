@@ -752,7 +752,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
 
     /** The export settings (the top bar's chip shows the resolution). */
     var exportResolution: Int? by mutableStateOf(null)
-    var exportFps by mutableStateOf(30)
+    var exportFps by mutableStateOf(60)
     /** The bitrate chosen, megabits a second, or null for the one suggested for the video. */
     var exportMbps: Int? by mutableStateOf(null)
     /** The export settings sheet is down. */

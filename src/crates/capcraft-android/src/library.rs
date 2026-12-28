@@ -106,6 +106,19 @@ pub fn rename_project(path: String, name: String) -> Result<ProjectSummary, Mobi
     summary(&folder)
 }
 
+/// The document of the project at `path` as the editor writes it after being
+/// opened and closed with nothing changed: every value an editor leaves out
+/// written down, retired effects under their new names. Nothing is saved.
+/// What the app compares a later document with, to tell an edit from a
+/// project that was only looked at.
+#[uniffi::export]
+pub fn settled_document(path: String) -> Result<String, MobileError> {
+    inside_library(&path)?;
+    let info = projects::open(&path)?;
+    let mut session = Session::open_info(&info)?;
+    Ok(session.prepare_save(None).1.to_string())
+}
+
 /// The names of the files in a project's cache that clips show instead of
 /// their media (reversed, enhanced and steadied copies): kept when the cache
 /// is cleared and copied with the project, unlike the previews and waveforms

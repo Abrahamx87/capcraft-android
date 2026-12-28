@@ -128,7 +128,7 @@ def run(d):
     d.tap(*button.centre)
     time.sleep(0.5)
     dump(d, "descargando")
-    must(d.wait_for("Al día", 40) is not None, "se descarga y queda al día")
+    must(d.wait_for("Al día", 40, exact=True) is not None, "se descarga y queda al día")
     look(d, "nube-al-dia")
 
     # abrirlo y salir sin tocar nada no es un cambio
@@ -158,7 +158,12 @@ def run(d):
     d.launch()
     cloud_again(d)
     look(d, "nube-tras-abrir")
-    must(d.find("Al día") is not None, "abrir y cerrar sin tocar nada no cuenta como cambio")
+    if not d.find("Al día", exact=True):
+        here = sh("adb", "shell", "cat", f"/data/data/{PKG}/files/projects/p1700000000001/concat.json")
+        base = sh("adb", "shell", "cat", f"/data/data/{PKG}/files/nube/p1700000000001.json")
+        Path("out/aqui.json").write_text(here)
+        Path("out/base.json").write_text(base)
+    must(d.find("Al día", exact=True) is not None, "abrir y cerrar sin tocar nada no cuenta como cambio")
 
     rename_there(cloud, "p1700000000001", "Lyric corregido")
     cloud_again(d)
@@ -167,7 +172,7 @@ def run(d):
     look(d, "preguntar-actualizar")
     # el del aviso es el último: el de la fila queda debajo
     d.tap(*[n for n in d.nodes() if n.label() == "Actualizar"][-1].centre)
-    must(d.wait_for("Al día", 30) is not None, "actualizar lo deja al día")
+    must(d.wait_for("Al día", 30, exact=True) is not None, "actualizar lo deja al día")
     shelf(d, "Este celular")
     look(d, "este-celular")
     must(d.find("Lyric corregido") is not None, "el celular tiene la versión de la nube")

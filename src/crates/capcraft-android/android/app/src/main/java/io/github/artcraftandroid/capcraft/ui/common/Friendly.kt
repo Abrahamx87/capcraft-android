@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -106,6 +107,8 @@ fun FriendlySheet(
     line: String? = null,
     onDismiss: () -> Unit,
     header: (@Composable () -> Unit)? = null,
+    /** Lo que se queda siempre a la vista al pie, aunque el contenido se deslice. */
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tone = LocalSheetTone.current
@@ -134,7 +137,7 @@ fun FriendlySheet(
                 .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .background(tone.sheet)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                .navigationBarsPadding().imePadding(),
+                .statusBarsPadding().navigationBarsPadding().imePadding(),
         ) {
             Column(
                 Modifier.fillMaxWidth().draggable(
@@ -158,7 +161,12 @@ fun FriendlySheet(
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp), content = content)
+            Column(
+                Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 560.dp).verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, bottom = if (footer == null) 16.dp else 4.dp),
+                content = content,
+            )
+            if (footer != null) Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp)) { footer() }
         }
     }
 }

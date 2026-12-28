@@ -81,7 +81,9 @@ object ExynosCloud {
     }
 
     /** El documento con la carpeta del proyecto cambiada por [HERE] (Android la nombra de dos formas). */
-    private fun portable(project: String): String {
+    private fun portable(project: String): String = portable(project, manifestFile(project).readText(Charsets.UTF_8))
+
+    private fun portable(project: String, document: String): String {
         val here = File(project)
         val names = linkedSetOf(here.absolutePath, project)
         runCatching { names += here.canonicalPath }
@@ -89,7 +91,7 @@ object ExynosCloud {
             names += it.replaceFirst("/data/user/0/", "/data/data/")
             names += it.replaceFirst("/data/data/", "/data/user/0/")
         }
-        return names.fold(manifestFile(project).readText(Charsets.UTF_8)) { text, name -> text.replace(name, HERE) }
+        return names.fold(document) { text, name -> text.replace(name, HERE) }
     }
 
     /** La huella con la que GitHub reconoce un archivo: así se sabe si dos copias son iguales sin bajarlas. */
@@ -475,7 +477,10 @@ object ExynosCloud {
             file.writeText(text, Charsets.UTF_8)
             tmp.delete()
         }
-        remember(context, project, doc.sha, raw.body)
+        // el editor escribe los proyectos a su manera: se guarda cómo quedará este al abrirlo, para que
+        // solo verlo no parezca un cambio
+        val settled = runCatching { portable(project, io.github.artcraftandroid.capcraft.core.settledDocument(project)) }.getOrDefault(raw.body)
+        remember(context, project, doc.sha, settled)
         Result("Listo, ya tienes la versión de tu nube.")
     }
 

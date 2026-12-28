@@ -96,7 +96,12 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
     fun fits(p: Purpose) = res == p.resolution && vm.exportFps == p.fps && vm.exportMbps == null
     var own by remember { mutableStateOf(PURPOSES.none(::fits)) }
     val what = if (vm.exportPhoto) "la foto" else if (vm.exportGif) "el GIF" else "el video"
-    FriendlySheet("Exportar $what", onDismiss = { vm.exportSheet = false }) {
+    FriendlySheet("Exportar $what", onDismiss = { vm.exportSheet = false }, footer = {
+        WideButton("Exportar $what", icon = LucideIcons.Download) {
+            vm.exportSheet = false
+            onExport()
+        }
+    }) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.Card).padding(4.dp)) {
             (if (vm.photoTab) listOf("Video", "GIF", "Photo") else listOf("Video", "GIF")).forEachIndexed { i, name ->
                 val on = i == (if (vm.exportPhoto) 2 else if (vm.exportGif) 1 else 0)
@@ -155,11 +160,6 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(14.dp))
-        WideButton("Exportar $what", icon = LucideIcons.Download) {
-            vm.exportSheet = false
-            onExport()
         }
     }
 }

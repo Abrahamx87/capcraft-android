@@ -788,7 +788,7 @@ private fun EditTab(
                     ) {
                         Glyph(s.icon, Home.Ink, size = 26.dp)
                         Spacer(Modifier.height(10.dp))
-                        Text(s.label, style = ink(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s.label, style = ink(13f).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }

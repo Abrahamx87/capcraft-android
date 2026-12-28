@@ -647,6 +647,20 @@ fn a_duplicate_keeps_the_copies_its_clips_show() {
 }
 
 #[test]
+fn a_settled_document_is_what_opening_and_closing_writes() {
+    start();
+    let made = create_project("Settled".to_owned(), 1080, 1920, 30).expect("made");
+    let settled = crate::library::settled_document(made.path.clone()).expect("settled");
+    let session = MobileSession::open(made.path.clone()).expect("opens");
+    session.save().expect("saved");
+    let written = std::fs::read_to_string(std::path::Path::new(&made.path).join("concat.json"))
+        .expect("reads");
+    let read = |text: &str| serde_json::from_str::<serde_json::Value>(text).expect("json");
+    assert_eq!(read(&settled), read(&written));
+    delete_project(made.path).expect("deleted");
+}
+
+#[test]
 fn a_cut_range_comes_out_of_the_main_track_in_one_step() {
     start();
     let (Some(a), Some(b)) = (media("cc-a-bars-16x9.mp4"), media("cc-c-gradient-9x16.mp4")) else {
