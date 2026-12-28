@@ -243,4 +243,4 @@ def run(d):
     back(d)
     d.tap_text("Yo", exact=True)
     look(d, "oscuro-yo")
-    print("AMIGABLE OK")
+    print("AMIGABLE OK", flush=True)
