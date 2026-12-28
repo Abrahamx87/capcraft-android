@@ -33,7 +33,7 @@ class UpdatedReceiver : BroadcastReceiver() {
             7001,
             NotificationCompat.Builder(context, "updates")
                 .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("CapCraft se actualizó")
+                .setContentTitle("Exynos se actualizó")
                 .setContentText("Ya tienes la versión $version. Toca para abrirla.")
                 .setContentIntent(open)
                 .setAutoCancel(true)

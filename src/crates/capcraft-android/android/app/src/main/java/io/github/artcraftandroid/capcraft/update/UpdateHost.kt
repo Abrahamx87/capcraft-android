@@ -34,7 +34,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
-import io.github.artcraftandroid.capcraft.ui.common.Divider
+import io.github.artcraftandroid.capcraft.ui.LucideIcons
+import io.github.artcraftandroid.capcraft.ui.common.FriendlyDialog
+import io.github.artcraftandroid.capcraft.ui.common.ProgressLine
+import io.github.artcraftandroid.capcraft.ui.common.Tint
+import io.github.artcraftandroid.capcraft.ui.common.WideButton
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import kotlinx.coroutines.delay
 
@@ -72,7 +80,7 @@ fun UpdateHost() {
         UpdateState.Idle -> {}
         is UpdateState.Available -> UpdateDialog(
             title = "Nueva versión disponible",
-            body = "CapCraft ${s.info.versionName}" + sizeText(if (s.info.deltaUrl != null) s.info.deltaSize else s.info.size),
+            body = "Exynos ${s.info.versionName}" + sizeText(if (s.info.deltaUrl != null) s.info.deltaSize else s.info.size),
             notes = s.info.notes,
             dismiss = "Después",
             confirm = "Actualizar",
@@ -88,7 +96,7 @@ fun UpdateHost() {
         )
         is UpdateState.Installing -> UpdateDialog(
             title = "Instalando ${s.info.versionName}",
-            body = "CapCraft se cerrará un momento y te avisará cuando esté lista.",
+            body = "Exynos se cerrará un momento y te avisará cuando esté lista.",
             progress = null,
         )
         is UpdateState.Failed -> UpdateDialog(
@@ -113,52 +121,38 @@ private fun UpdateDialog(
     onDismiss: () -> Unit = {},
     onConfirm: () -> Unit = {},
 ) {
-    Dialog(
-        onDismissRequest = { if (dismiss != null) onDismiss() },
-        properties = DialogProperties(dismissOnBackPress = dismiss != null, dismissOnClickOutside = false),
-    ) {
-        Column(
-            Modifier.widthIn(max = 330.dp).clip(RoundedCornerShape(14.dp)).background(Palette.Panel),
-        ) {
-            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 18.dp)) {
-                Text(title, style = Type.Title.copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                Text(body, style = Type.Body.copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth())
-                if (notes.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
+    FriendlyDialog(
+        when {
+            progress == null || progress >= 0f -> LucideIcons.Download
+            confirm == "Reintentar" -> LucideIcons.TriangleAlert
+            else -> LucideIcons.Sparkles
+        },
+        title,
+        body,
+        tint = if (confirm == "Reintentar") Tint.Warn else Tint.Main,
+        onDismiss = onDismiss,
+        canDismiss = dismiss != null && progress == -1f,
+        content = if (notes.isEmpty() && progress == -1f) null else ({
+            if (notes.isNotEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(14.dp)).background(Palette.Card)
+                        .verticalScroll(rememberScrollState()).padding(14.dp),
+                ) {
                     Text("Novedades", style = Type.BodyStrong)
                     Spacer(Modifier.height(4.dp))
-                    Text(notes, style = Type.Small)
-                }
-                // progress: null = unknown length (installing), -1 = none, 0..1 = download
-                if (progress == null || progress >= 0f) {
-                    Spacer(Modifier.height(16.dp))
-                    if (progress == null) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.Accent, trackColor = Palette.Card)
-                    } else {
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxWidth(),
-                            color = Palette.Accent,
-                            trackColor = Palette.Card,
-                        )
-                    }
+                    Text(notes, style = Type.Small.copy(fontSize = 13.sp))
                 }
             }
-            if (dismiss != null) {
-                Divider()
-                Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    Box(Modifier.weight(1f).fillMaxSize().clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
-                        Text(dismiss, style = Type.Body.copy(color = Palette.TextSecondary))
-                    }
-                    if (confirm != null) {
-                        Box(Modifier.weight(1f).fillMaxSize().clickable(onClick = onConfirm), contentAlignment = Alignment.Center) {
-                            Text(confirm, style = Type.BodyStrong.copy(color = Palette.Accent))
-                        }
-                    }
-                }
-            }
+            // progress: null = unknown length (installing), -1 = none, 0..1 = download
+            if (progress == null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Palette.Accent, trackColor = Palette.Card)
+            else if (progress >= 0f) ProgressLine(progress)
+        }),
+    ) {
+        if (confirm != null) {
+            WideButton(confirm, onClick = onConfirm)
+            Spacer(Modifier.height(8.dp))
         }
+        if (dismiss != null) WideButton(dismiss, main = false, onClick = onDismiss)
     }
 }
 

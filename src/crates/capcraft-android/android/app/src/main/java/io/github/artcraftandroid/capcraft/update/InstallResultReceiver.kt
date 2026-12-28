@@ -16,7 +16,7 @@ class InstallResultReceiver : BroadcastReceiver() {
                 if (confirm != null) {
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     runCatching { context.startActivity(confirm) }
-                        .onFailure { Updater.failed("Abre CapCraft para confirmar la actualización.") }
+                        .onFailure { Updater.failed("Abre Exynos para confirmar la actualización.") }
                 }
             }
             // the app is replaced and closed by Android itself; UpdatedReceiver opens the door again
@@ -25,7 +25,7 @@ class InstallResultReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
                 Updater.failed(
                     "Esta versión está firmada con otra clave y Android no la deja instalar encima. " +
-                        "Desinstala CapCraft una vez e instala la nueva.",
+                        "Desinstala Exynos una vez e instala la nueva.",
                 )
             PackageInstaller.STATUS_FAILURE_STORAGE -> Updater.failed("No hay espacio suficiente para actualizar.")
             else -> Updater.failed(

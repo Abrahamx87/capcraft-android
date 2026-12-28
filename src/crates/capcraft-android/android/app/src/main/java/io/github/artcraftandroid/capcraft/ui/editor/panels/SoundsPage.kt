@@ -312,9 +312,13 @@ fun SoundsPage(vm: EditorViewModel) {
         }
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth().height(44.dp)) {
-            listOf(LucideIcons.Folder, LucideIcons.Bookmark).forEachIndexed { i, icon ->
+            listOf(LucideIcons.Music2 to "Mis sonidos", LucideIcons.Bookmark to "Favorites").forEachIndexed { i, (icon, name) ->
                 Box(Modifier.weight(1f).fillMaxSize().clickable { tab = i }, contentAlignment = Alignment.Center) {
-                    Glyph(icon, if (i == tab) Color.White else Palette.TextSecondary, size = 22.dp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(icon, if (i == tab) Color.White else Palette.TextSecondary, size = 18.dp)
+                        Spacer(Modifier.width(7.dp))
+                        Text(name, style = Type.BodyStrong.copy(color = if (i == tab) Color.White else Palette.TextSecondary))
+                    }
                     if (i == tab) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(Palette.Accent))
                 }
             }

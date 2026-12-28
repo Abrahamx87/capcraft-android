@@ -266,7 +266,7 @@ object Diagnostics {
 
     /** The whole report as text: facts, how earlier runs ended, crashes written down, recent log. Off the main thread. */
     fun report(context: Context, note: String? = null): String = buildString {
-        appendLine("=== Reporte de CapCraft ===")
+        appendLine("=== Reporte de Exynos ===")
         appendLine("Hecho: ${stamp(System.currentTimeMillis())}")
         if (!note.isNullOrBlank()) appendLine("Nota: $note")
         appendLine()
@@ -355,7 +355,7 @@ object Diagnostics {
 
     /** Copies the report to the clipboard, to paste where it is wanted. */
     fun copy(context: Context, text: String) {
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Reporte de CapCraft", text))
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Reporte de Exynos", text))
     }
 
     /** The window as it looks now, or null when the phone will not say. Main thread. */
@@ -388,8 +388,8 @@ object Diagnostics {
         val uris = ArrayList<Uri>(files.map { FileProvider.getUriForFile(context, "${context.packageName}.files", it) })
         val send = Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*")
             .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-            .putExtra(Intent.EXTRA_SUBJECT, "Reporte de CapCraft")
-            .putExtra(Intent.EXTRA_TEXT, "Reporte de CapCraft: datos técnicos y registro reciente" + if (screenshot != null) ", con captura." else ".")
+            .putExtra(Intent.EXTRA_SUBJECT, "Reporte de Exynos")
+            .putExtra(Intent.EXTRA_TEXT, "Reporte de Exynos: datos técnicos y registro reciente" + if (screenshot != null) ", con captura." else ".")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         runCatching { context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }

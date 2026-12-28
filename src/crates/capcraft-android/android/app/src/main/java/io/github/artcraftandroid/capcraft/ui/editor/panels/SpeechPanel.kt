@@ -145,7 +145,7 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
                 )
                 Spacer(Modifier.height(12.dp))
             }
-            Text(if (captions) "Spoken language" else "Voice model", style = Type.Small)
+            Text(if (captions) "Spoken language" else "Calidad de la voz", style = Type.Small)
             Spacer(Modifier.height(8.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 models.forEachIndexed { i, m ->
@@ -153,7 +153,11 @@ fun SpeechPanel(vm: EditorViewModel, captions: Boolean, clipId: String?) {
                         "tiny" -> "Auto (fast)"
                         "base" -> "Auto"
                         "base.en" -> "English"
-                        else -> m.label
+                        else -> when {
+                            m.id.contains("kokoro-int8") -> "Normal"
+                            m.id.contains("kokoro") -> "Mejor calidad"
+                            else -> m.label
+                        }
                     }
                     Chip("$label · ${mb(m.sizeBytes)}${if (m.downloaded) "" else " ↓"}", i == model) { model = i }
                 }

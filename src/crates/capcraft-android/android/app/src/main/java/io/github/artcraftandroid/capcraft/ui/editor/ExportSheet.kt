@@ -37,7 +37,17 @@ import io.github.artcraftandroid.capcraft.core.exportSize
 import io.github.artcraftandroid.capcraft.core.suggestedBitrateKbps
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.MaterialIcons
+import androidx.compose.foundation.border
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
+import io.github.artcraftandroid.capcraft.ui.common.CardGap
+import io.github.artcraftandroid.capcraft.ui.common.FriendlySheet
+import io.github.artcraftandroid.capcraft.ui.common.IconTile
+import io.github.artcraftandroid.capcraft.ui.common.Tint
+import io.github.artcraftandroid.capcraft.ui.common.WideButton
 import io.github.artcraftandroid.capcraft.ui.Type
 import io.github.artcraftandroid.capcraft.ui.editor.panels.Tabs
 import kotlin.math.abs
@@ -66,105 +76,132 @@ fun exportResolutionOf(vm: EditorViewModel): Int {
 fun exportKbps(vm: EditorViewModel, width: Int, height: Int): Int =
     vm.exportMbps?.let { it * 1000 } ?: suggestedBitrateKbps(width.toUInt(), height.toUInt(), vm.exportFps.toUInt()).toInt()
 
+/** What a video is for, and the size and smoothness that suit it. */
+private class Purpose(val name: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val tint: Color, val resolution: Int, val fps: Int)
+
+private val PURPOSES = listOf(
+    Purpose("Instagram y TikTok", LucideIcons.Smartphone, Tint.Pink, 1080, 60),
+    Purpose("Máxima calidad", LucideIcons.Sparkles, Tint.Violet, 2160, 60),
+    Purpose("WhatsApp", LucideIcons.Share2, Tint.Good, 720, 30),
+)
+
 /**
- * The export settings, dropped down from the top over the dimmed editor: Video or GIF, then the
- * resolution, frame rate and bitrate on stepped sliders, and the size the file will come to.
+ * Saving the video: what it is for sets everything in one touch, and "A mi gusto" opens the
+ * resolution, the frame rate and the bitrate for whoever wants to choose them.
  */
 @Composable
 fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
     val t = vm.timeline ?: return
-    BackHandler { vm.exportSheet = false }
-    Box(
-        Modifier.fillMaxSize().background(Color(0xAA000000))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { vm.exportSheet = false },
-    ) {
-        Column(
-            Modifier.fillMaxWidth().background(Palette.Timeline)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                .statusBarsPadding()
-                .padding(bottom = 16.dp),
-        ) {
-            Row(Modifier.fillMaxWidth().height(50.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    Tabs(if (vm.photoTab) listOf("Video", "GIF", "Photo") else listOf("Video", "GIF"), if (vm.exportPhoto) 2 else if (vm.exportGif) 1 else 0) {
-                        vm.exportGif = it == 1
-                        vm.exportPhoto = it == 2
-                    }
-                }
-                Row(
-                    Modifier.height(32.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Chip)
-                        .clickable { vm.exportSheet = false }.padding(start = 12.dp, end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val label = when {
-                        vm.exportGif -> "GIF"
-                        else -> resolutionLabel(exportResolutionOf(vm))
-                    }
-                    Text(label, style = Type.BodyStrong.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
-                    Glyph(MaterialIcons.ArrowDropUp, Palette.Text, size = 20.dp)
-                }
-                Spacer(Modifier.width(9.dp))
+    val res = exportResolutionOf(vm)
+    fun fits(p: Purpose) = res == p.resolution && vm.exportFps == p.fps && vm.exportMbps == null
+    var own by remember { mutableStateOf(PURPOSES.none(::fits)) }
+    val what = if (vm.exportPhoto) "la foto" else if (vm.exportGif) "el GIF" else "el video"
+    FriendlySheet("Exportar $what", onDismiss = { vm.exportSheet = false }) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.Card).padding(4.dp)) {
+            (if (vm.photoTab) listOf("Video", "GIF", "Photo") else listOf("Video", "GIF")).forEachIndexed { i, name ->
+                val on = i == (if (vm.exportPhoto) 2 else if (vm.exportGif) 1 else 0)
                 Box(
-                    Modifier.height(32.dp).width(65.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Accent)
-                        .clickable { vm.exportSheet = false; onExport() },
+                    Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(11.dp)).background(if (on) Palette.Control else Color.Transparent).clickable {
+                        vm.exportGif = i == 1
+                        vm.exportPhoto = i == 2
+                    },
                     contentAlignment = Alignment.Center,
-                ) {
-                    Text("Export", style = Type.BodyStrong.copy(color = Palette.OnAccent, fontSize = 15.sp, fontWeight = FontWeight.Medium))
-                }
-                Spacer(Modifier.width(16.dp))
+                ) { Text(name, style = Type.BodyStrong.copy(color = if (on) Palette.Text else Palette.TextSecondary)) }
             }
-            if (vm.exportGif) {
+        }
+        Spacer(Modifier.height(14.dp))
+        when {
+            vm.exportGif -> {
+                Text("A looping picture without sound", style = Type.Small.copy(fontSize = 13.sp), modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
                 val size = GIF_SIZES.indexOf(vm.gifSize).coerceAtLeast(0)
-                SettingSlider("Resolution", "Smaller files load faster", GIF_SIZES.map { "${it}p" }, size.toFloat()) {
+                SettingSlider("Tamaño", "Smaller files load faster", GIF_SIZES.map { "${it}p" }, size.toFloat()) {
                     vm.gifSize = GIF_SIZES[it.roundToInt().coerceIn(0, GIF_SIZES.size - 1)]
                 }
                 val rate = GIF_RATES.indexOf(vm.gifFps).coerceAtLeast(0)
-                SettingSlider("Frame rate", "More pictures, smoother motion", GIF_RATES.map { "$it" }, rate.toFloat()) {
+                SettingSlider("Fluidez", "More pictures, smoother motion", GIF_RATES.map { "$it" }, rate.toFloat()) {
                     vm.gifFps = GIF_RATES[it.roundToInt().coerceIn(0, GIF_RATES.size - 1)]
                 }
-                Divider()
-                Text(
-                    "A looping picture without sound",
-                    style = Type.Small.copy(fontSize = 13.sp),
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                )
-                return@Column
             }
-            val res = exportResolutionOf(vm)
-            val r = RESOLUTIONS.indexOf(res).coerceAtLeast(0)
-            SettingSlider("Resolution", RESOLUTION_HINTS[r], RESOLUTION_LABELS, r.toFloat()) {
-                vm.exportResolution = RESOLUTIONS[it.roundToInt().coerceIn(0, RESOLUTIONS.size - 1)]
+            vm.exportPhoto -> {
+                Text("The picture under the playhead, saved as a photo", style = Type.Small.copy(fontSize = 13.sp), modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+                ResolutionSlider(vm, res)
             }
-            if (vm.exportPhoto) {
-                Divider()
-                Text(
-                    "The picture under the playhead, saved as a photo",
-                    style = Type.Small.copy(fontSize = 13.sp),
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                )
-                return@Column
+            else -> {
+                Text("¿Para dónde es?", style = Type.BodyStrong.copy(color = Palette.TextSecondary, fontSize = 13.sp), modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+                PURPOSES.forEach { p ->
+                    PurposeCard(p.icon, p.name, "${resolutionLabel(p.resolution)} · ${p.fps} cuadros por segundo · ${megabytes(vm, p.resolution, p.fps, null)}", p.tint, !own && fits(p)) {
+                        own = false
+                        vm.exportResolution = p.resolution
+                        vm.exportFps = p.fps
+                        vm.exportMbps = null
+                    }
+                    CardGap()
+                }
+                PurposeCard(LucideIcons.SlidersHorizontal, "A mi gusto", if (own) "${resolutionLabel(res)} · ${vm.exportFps} cuadros por segundo · ${megabytes(vm, res, vm.exportFps, vm.exportMbps)}" else "Elige tú el tamaño, la fluidez y la nitidez", Tint.Main, own) { own = true }
+                if (own) {
+                    Spacer(Modifier.height(10.dp))
+                    ResolutionSlider(vm, res)
+                    val f = FRAME_RATES.indexOf(vm.exportFps).coerceAtLeast(0)
+                    SettingSlider("Fluidez", if (vm.exportFps >= 50) "Very smooth motion" else "Steady, everyday motion", FRAME_RATES.map { "$it" }, f.toFloat()) {
+                        vm.exportFps = FRAME_RATES[it.roundToInt().coerceIn(0, FRAME_RATES.size - 1)]
+                    }
+                    val dims = exportSize(t.width, t.height, res.toUInt())
+                    val suggested = (suggestedBitrateKbps(dims[0], dims[1], vm.exportFps.toUInt()).toInt() / 1000.0).roundToInt().coerceAtLeast(1)
+                    val mbps = vm.exportMbps ?: suggested
+                    SettingSlider("Nitidez (Mbps)", if (vm.exportMbps == null) "Recomendada: $suggested" else "$mbps · recomendada: $suggested", MBPS.map { "$it" }, mbpsToPosition(mbps), continuous = true) {
+                        val chosen = positionToMbps(it)
+                        // the suggestion is sticky, so it can be found again
+                        vm.exportMbps = if (abs(chosen - suggested) <= max(1, suggested / 10)) null else chosen
+                    }
+                }
             }
-            val f = FRAME_RATES.indexOf(vm.exportFps).coerceAtLeast(2)
-            SettingSlider("Frame rate", if (vm.exportFps >= 50) "Very smooth motion" else "Steady, everyday motion", FRAME_RATES.map { "$it" }, f.toFloat()) {
-                vm.exportFps = FRAME_RATES[it.roundToInt().coerceIn(0, FRAME_RATES.size - 1)]
-            }
-            val dims = exportSize(t.width, t.height, res.toUInt())
-            val suggested = (suggestedBitrateKbps(dims[0], dims[1], vm.exportFps.toUInt()).toInt() / 1000.0).roundToInt().coerceAtLeast(1)
-            val mbps = vm.exportMbps ?: suggested
-            SettingSlider("Bitrate (Mbps)", "Sugerido para este video: $suggested", MBPS.map { "$it" }, mbpsToPosition(mbps), continuous = true) {
-                val chosen = positionToMbps(it)
-                // the suggestion is sticky, so it can be found again
-                vm.exportMbps = if (abs(chosen - suggested) <= max(1, suggested / 10)) null else chosen
-            }
-            Divider()
-            val kbps = exportKbps(vm, dims[0].toInt(), dims[1].toInt())
-            val mb = (kbps + 128) / 8.0 / 1000.0 * (t.durationUs / 1e6)
-            Text(
-                "Tamaño estimado del archivo: %s MB".format(if (mb < 10) "%.1f".format(mb) else "${mb.roundToInt()}"),
-                style = Type.Small.copy(fontSize = 13.sp),
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            )
         }
+        Spacer(Modifier.height(14.dp))
+        WideButton("Exportar $what", icon = LucideIcons.Download) {
+            vm.exportSheet = false
+            onExport()
+        }
+    }
+}
+
+/** What the file will weigh at a size, frame rate and bitrate, in words. */
+private fun megabytes(vm: EditorViewModel, resolution: Int, fps: Int, mbps: Int?): String {
+    val t = vm.timeline ?: return ""
+    val dims = exportSize(t.width, t.height, resolution.toUInt())
+    val kbps = mbps?.let { it * 1000 } ?: suggestedBitrateKbps(dims[0], dims[1], fps.toUInt()).toInt()
+    val mb = (kbps + 128) / 8.0 / 1000.0 * (t.durationUs / 1e6)
+    return when {
+        mb >= 1000 -> "%.1f GB".format(mb / 1000)
+        mb < 10 -> "%.1f MB".format(mb)
+        else -> "${mb.roundToInt()} MB"
+    }
+}
+
+@Composable
+private fun ResolutionSlider(vm: EditorViewModel, res: Int) {
+    val r = RESOLUTIONS.indexOf(res).coerceAtLeast(0)
+    SettingSlider("Tamaño", RESOLUTION_HINTS[r], RESOLUTION_LABELS, r.toFloat()) {
+        vm.exportResolution = RESOLUTIONS[it.roundToInt().coerceIn(0, RESOLUTIONS.size - 1)]
+    }
+}
+
+/** One of the choices of what the video is for: outlined and ticked while it is the one chosen. */
+@Composable
+private fun PurposeCard(icon: androidx.compose.ui.graphics.vector.ImageVector, name: String, line: String, tint: Color, on: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.Card)
+            .then(if (on) Modifier.border(1.5.dp, Palette.Accent, RoundedCornerShape(14.dp)) else Modifier)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTile(icon, tint, 40)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, style = Type.BodyStrong.copy(fontSize = 16.sp))
+            Spacer(Modifier.height(2.dp))
+            Text(line, style = Type.Small.copy(fontSize = 13.sp))
+        }
+        if (on) Glyph(LucideIcons.CircleCheck, Palette.Accent, size = 22.dp)
     }
 }
 
@@ -175,11 +212,6 @@ private val RESOLUTION_HINTS = listOf(
     "Extra sharp on big screens",
     "The finest detail, the biggest file",
 )
-
-@Composable
-private fun Divider() {
-    Box(Modifier.padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth().height(1.dp).background(Palette.Raised))
-}
 
 /** Where [mbps] sits on the bitrate slider: between its stops, on a log scale. */
 private fun mbpsToPosition(mbps: Int): Float {
@@ -203,7 +235,7 @@ private fun positionToMbps(position: Float): Int {
  */
 @Composable
 private fun SettingSlider(title: String, hint: String, labels: List<String>, position: Float, continuous: Boolean = false, onChange: (Float) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = Type.Body.copy(fontSize = 16.sp, color = Palette.DockText), modifier = Modifier.weight(1f))
             Text(hint, style = Type.Small.copy(fontSize = 13.sp))

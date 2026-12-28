@@ -34,77 +34,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
 import kotlinx.coroutines.delay
-
-/** A list of actions sliding up from the bottom, with a Cancel row. */
-@Composable
-fun ActionSheet(
-    title: String? = null,
-    body: String? = null,
-    actions: List<Pair<String, () -> Unit>>,
-    destructive: Set<String> = emptySet(),
-    onDismiss: () -> Unit,
-) {
-    val shown = remember { MutableTransitionState(false).apply { targetState = true } }
-    BackHandler(onBack = onDismiss)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Color(0x99000000))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        AnimatedVisibility(
-            visibleState = shown,
-            enter = slideInVertically(tween(220)) { it },
-            exit = slideOutVertically(tween(180)) { it },
-        ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-                    .background(Palette.Panel)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                    .navigationBarsPadding(),
-            ) {
-                if (title != null || body != null) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
-                        title?.let { Text(it, style = Type.BodyStrong, maxLines = 1) }
-                        body?.let {
-                            Spacer(Modifier.height(6.dp))
-                            Text(it, style = Type.Small)
-                        }
-                    }
-                    Divider()
-                }
-                for ((label, action) in actions) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { onDismiss(); action() }
-                            .padding(horizontal = 20.dp, vertical = 15.dp),
-                    ) {
-                        Text(label, style = Type.Body.copy(color = if (label in destructive) Palette.Danger else Palette.Text))
-                    }
-                }
-                Box(Modifier.fillMaxWidth().height(8.dp).background(Palette.Black))
-                Box(
-                    Modifier.fillMaxWidth().clickable(onClick = onDismiss).padding(vertical = 15.dp),
-                    contentAlignment = Alignment.Center,
-                ) { Text("Cancel", style = Type.Body) }
-            }
-        }
-    }
-}
 
 @Composable
 fun Divider(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(0.5.dp).background(Palette.Divider))
 }
 
-/** A centred dialog with a message, optional content, and Cancel / [confirm] buttons. */
+/** A question in the middle of the screen: an icon that says how serious it is, and its buttons one over the other. */
 @Composable
 fun ConfirmDialog(
     text: String,
@@ -114,30 +54,16 @@ fun ConfirmDialog(
     content: (@Composable () -> Unit)? = null,
     onConfirm: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .widthIn(max = 320.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Palette.Panel),
-        ) {
-            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 18.dp)) {
-                Text(text, style = Type.BodyStrong.copy(textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth())
-                content?.let {
-                    Spacer(Modifier.height(16.dp))
-                    it()
-                }
-            }
-            Divider()
-            Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Box(Modifier.weight(1f).fillMaxSize().clickable(onClick = onDismiss), contentAlignment = Alignment.Center) {
-                    Text("Cancel", style = Type.Body.copy(color = Palette.TextSecondary))
-                }
-                Box(Modifier.weight(1f).fillMaxSize().clickable(onClick = onConfirm), contentAlignment = Alignment.Center) {
-                    Text(confirm, style = Type.BodyStrong.copy(color = if (destructive) Palette.Danger else Palette.Accent))
-                }
-            }
-        }
+    FriendlyDialog(
+        if (destructive) LucideIcons.Trash2 else LucideIcons.CircleHelp,
+        text,
+        tint = if (destructive) Tint.Danger else Tint.Main,
+        onDismiss = onDismiss,
+        content = if (content == null) null else ({ content() }),
+    ) {
+        WideButton(confirm, danger = destructive, onClick = onConfirm)
+        Spacer(Modifier.height(8.dp))
+        WideButton("Cancel", main = false, onClick = onDismiss)
     }
 }
 
@@ -149,12 +75,12 @@ fun Toast(message: String?, bottom: androidx.compose.ui.unit.Dp = 120.dp, onGone
         delay(2200)
         onGone()
     }
-    Box(Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize().padding(bottom = bottom, start = 24.dp, end = 24.dp), contentAlignment = Alignment.BottomCenter) {
         AnimatedVisibility(visible = true, enter = fadeIn(), exit = fadeOut()) {
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xE6333333))
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xF02A2A2A))
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             ) { Text(message, style = Type.Body) }
         }

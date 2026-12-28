@@ -222,6 +222,11 @@ fun Dock(vm: EditorViewModel) {
                     }
                 }
             }
+            // a bar longer than the screen hides most of it: all of it at once, by groups
+            if (tools.count { !it.divider } > 7) {
+                Box(Modifier.size(1.dp, 34.dp).background(Palette.DockBack))
+                ToolItem(Tool("all", "Todo", LucideIcons.Grid3x3) { vm.stop(); vm.allTools = tools }, width = 54.dp)
+            }
         }
     }
 }
@@ -594,6 +599,56 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             delete,
             Tool("layer", "Layer", LucideIcons.Layers) { vm.panel = Panel.Layer },
         )
+    }
+}
+
+/** What the groups between a bar's lines are for, by the line that starts them. */
+private val GROUP_NAMES = mapOf(
+    "d-look" to "Cómo se ve",
+    "d-shape" to "Forma y movimiento",
+    "d-sound" to "Sonido",
+    "d-time" to "Tiempo y más",
+    "d-texttools" to "Más para tu texto",
+    "d-stickermore" to "Más para tu sticker",
+    "d-record" to "Tu audio",
+)
+
+/** Every tool of a bar in a sheet, by groups and with room for its whole name. */
+@Composable
+fun AllTools(tools: List<Tool>, onClose: () -> Unit) {
+    val groups = remember(tools) {
+        val out = ArrayList<Pair<String, ArrayList<Tool>>>()
+        out += "Lo más usado" to ArrayList()
+        for (t in tools) {
+            val name = if (t.divider) GROUP_NAMES[t.id] else null
+            if (name != null && name != "Tu audio") out += name to ArrayList() else if (!t.divider) out.last().second += t
+        }
+        out.filter { it.second.isNotEmpty() }
+    }
+    io.github.artcraftandroid.capcraft.ui.common.FriendlySheet("Todas las herramientas", onDismiss = onClose) {
+        groups.forEachIndexed { g, (name, items) ->
+            if (groups.size > 1) {
+                Text(name, style = Type.BodyStrong.copy(color = Palette.TextSecondary, fontSize = 13.sp), modifier = Modifier.padding(start = 4.dp, top = if (g == 0) 0.dp else 14.dp, bottom = 8.dp))
+            }
+            items.chunked(4).forEach { line ->
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    line.forEach { tool ->
+                        val tint = if (tool.enabled) Palette.Text else Palette.Disabled
+                        Column(
+                            Modifier.weight(1f).height(82.dp).clip(RoundedCornerShape(14.dp)).background(Palette.Card)
+                                .clickable(enabled = tool.enabled) { onClose(); tool.action() }.padding(horizontal = 3.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Glyph(tool.icon, tint, size = 23.dp)
+                            Spacer(Modifier.height(6.dp))
+                            Text(tool.label, style = Type.Tiny.copy(color = tint, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 13.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    repeat(4 - line.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
     }
 }
 

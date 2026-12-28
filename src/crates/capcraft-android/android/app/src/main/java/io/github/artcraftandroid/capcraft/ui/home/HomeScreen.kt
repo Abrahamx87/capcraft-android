@@ -41,6 +41,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
@@ -91,6 +92,17 @@ import io.github.artcraftandroid.capcraft.ui.MaterialIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
 import io.github.artcraftandroid.capcraft.capcut.CapCutImport
+import io.github.artcraftandroid.capcraft.ui.common.CardGap
+import io.github.artcraftandroid.capcraft.ui.common.EmptyState
+import io.github.artcraftandroid.capcraft.ui.common.FriendlyDialog
+import io.github.artcraftandroid.capcraft.ui.common.FriendlySheet
+import io.github.artcraftandroid.capcraft.ui.common.GroupTitle
+import io.github.artcraftandroid.capcraft.ui.common.IconTile
+import io.github.artcraftandroid.capcraft.ui.common.LocalSheetTone
+import io.github.artcraftandroid.capcraft.ui.common.OptionCard
+import io.github.artcraftandroid.capcraft.ui.common.SheetTone
+import io.github.artcraftandroid.capcraft.ui.common.Tint
+import io.github.artcraftandroid.capcraft.ui.common.WideButton
 import io.github.artcraftandroid.capcraft.ui.common.Toast
 import io.github.artcraftandroid.capcraft.ui.editor.panels.Favorites
 import java.text.SimpleDateFormat
@@ -104,7 +116,7 @@ import kotlinx.coroutines.withContext
  * The home screens' colours: light, as the reference's are, or dark while the phone is in dark mode.
  * The editor is dark either way.
  */
-private class HomeColors(
+internal class HomeColors(
     val dark: Boolean,
     val Background: Color,
     val Ink: Color,
@@ -167,12 +179,12 @@ private val DarkHome = HomeColors(
     Round = Color(0xFF262A30),
 )
 
-private val Home: HomeColors
+internal val Home: HomeColors
     @Composable @ReadOnlyComposable get() = if (isSystemInDarkTheme()) DarkHome else LightHome
 
 @Composable
 @ReadOnlyComposable
-private fun ink(size: Float, weight: FontWeight = FontWeight.Normal, color: Color = Home.Ink) =
+internal fun ink(size: Float, weight: FontWeight = FontWeight.Normal, color: Color = Home.Ink) =
     TextStyle(color = color, fontSize = size.sp, fontWeight = weight)
 
 /** A new project's title: the date and a count for the day, as phone editors name new drafts ("1016-02"). */
@@ -229,16 +241,12 @@ fun HomeScreen(
     var refresh by remember { mutableStateOf(0) }
     var menuFor by remember { mutableStateOf<ProjectSummary?>(null) }
     var renaming by remember { mutableStateOf<ProjectSummary?>(null) }
-    // La nube de Exynos: subir el documento de un proyecto y bajar los cambios que otro le haga
-    var cloudSetup by remember { mutableStateOf<Pair<ProjectSummary, Boolean>?>(null) } // proyecto y si al guardar sube (true) o baja (false)
-    var cloudBusy by remember { mutableStateOf<String?>(null) }
-    var cloudAsk by remember { mutableStateOf<ProjectSummary?>(null) }
-    // la hoja de la nube abierta desde Configuración ("settings") o antes de traer un proyecto ("pick")
-    var cloudSettings by remember { mutableStateOf<String?>(null) }
-    // los proyectos que hay en la nube, para elegir cuál traer a este aparato
-    var cloudList by remember { mutableStateOf<List<io.github.artcraftandroid.capcraft.cloud.ExynosCloud.RemoteProject>?>(null) }
-    // cambia cuando se guardan u olvidan los datos de la nube, para que Configuración lo muestre
+    // la hoja para conectar la nube, y lo que se quería hacer al abrirla (guardar este proyecto)
+    var cloudSetup by remember { mutableStateOf(false) }
+    var cloudAfter by remember { mutableStateOf<ProjectSummary?>(null) }
+    // cambia cuando se guardan u olvidan los datos de la nube, para que las pantallas lo muestren
     var cloudVersion by remember { mutableIntStateOf(0) }
+    val cloudReady = remember(cloudVersion) { ExynosCloudRef.configured(context) }
     var deleting by remember { mutableStateOf<ProjectSummary?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var licences by remember { mutableStateOf(false) }
@@ -255,9 +263,9 @@ fun HomeScreen(
     /** Projects ticked in Select; null when not selecting. */
     var managing by remember { mutableStateOf<Set<String>?>(null) }
     var deletingMany by remember { mutableStateOf(false) }
-    /** The trash: projects deleted in the last thirty days. */
+    /** The trash: projects deleted in the last thirty days, on [shelf] 2 of Projects (0 this phone, 1 the cloud). */
     var trash by remember { mutableStateOf<List<ProjectSummary>?>(null) }
-    var showingTrash by remember { mutableStateOf(false) }
+    var shelf by remember { mutableIntStateOf(0) }
     var trashMenu by remember { mutableStateOf<ProjectSummary?>(null) }
     var purging by remember { mutableStateOf<ProjectSummary?>(null) }
 
@@ -270,9 +278,14 @@ fun HomeScreen(
         open(path, incoming, then)
     }
 
-    LaunchedEffect(refresh) {
+    LaunchedEffect(refresh, CloudDesk.changes) {
         projects = withContext(Threads.commands) { runCatching { listProjects() }.getOrDefault(emptyList()) }
         trash = withContext(Threads.commands) { runCatching { listTrash() }.getOrDefault(emptyList()) }
+        // a project never opened here (brought from the cloud or a file) has no cover yet: one from its media
+        val bare = projects.orEmpty().filter { it.cover == null }
+        if (bare.isNotEmpty() && withContext(Threads.thumbnails) { bare.count { io.github.artcraftandroid.capcraft.engine.Media.coverFromMedia(it.path) } } > 0) {
+            projects = withContext(Threads.commands) { runCatching { listProjects() }.getOrDefault(emptyList()) }
+        }
     }
 
     // Light bars over the light pages, light icons over the picture at the top of Edit and over the
@@ -401,6 +414,9 @@ fun HomeScreen(
         }
     }
 
+    val home = Home
+    val tone = remember(home) { SheetTone(home.Sheet, if (home.dark) Palette.Card else home.Field, home.Ink, home.Muted, home.Hairline, home.Grabber) }
+    CompositionLocalProvider(LocalSheetTone provides tone) {
     Box(Modifier.fillMaxSize().background(Home.Background)) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -434,8 +450,8 @@ fun HomeScreen(
                             }
                         },
                         onOpen = { edit(it.path, emptyList(), null) },
-                        onAllProjects = { tab = 1 },
-                        onSearch = { tab = 1; searching = true },
+                        onAllProjects = { tab = 1; shelf = 0 },
+                        onSearch = { tab = 1; shelf = 0; searching = true },
                     )
                     1 -> ProjectsTab(
                         projects = projects,
@@ -451,13 +467,16 @@ fun HomeScreen(
                         },
                         onCreate = ::newVideo,
                         trash = trash,
-                        showingTrash = showingTrash,
-                        onShowTrash = { showingTrash = it; managing = null },
+                        shelf = shelf,
+                        onShelf = { shelf = it; managing = null },
+                        cloudReady = cloudReady,
+                        onConnectCloud = { cloudSetup = true },
                         onTrashMenu = { trashMenu = it },
                     )
                     else -> MeTab(
                         cloudVersion = cloudVersion,
-                        onCloud = { cloudSettings = "settings" },
+                        onCloud = { cloudSetup = true },
+                        onSaved = { tab = 1; shelf = 1 },
                         onLicences = { licences = true },
                         onAbout = { about = true },
                         onHelp = { help = true },
@@ -504,8 +523,11 @@ fun HomeScreen(
         if (deletingMany) {
             val picked = managing.orEmpty()
             HomeConfirm(
-                text = "¿Mover ${picked.size} proyecto${if (picked.size == 1) "" else "s"} a la Papelera? Se guardan ahí 30 días.",
-                confirm = "Move",
+                icon = LucideIcons.Trash2,
+                danger = true,
+                title = if (picked.size == 1) "¿Eliminar este proyecto?" else "¿Eliminar ${picked.size} proyectos?",
+                text = "Se van a la Papelera y ahí los puedes recuperar durante 30 días.",
+                confirm = "Eliminar",
                 onDismiss = { deletingMany = false },
             ) {
                 deletingMany = false
@@ -517,127 +539,51 @@ fun HomeScreen(
                 }
             }
         }
-        fun cloudRun(p: ProjectSummary, up: Boolean, force: Boolean = false) {
-            cloudBusy = if (up) "Subiendo \"${p.name}\" a la nube…" else "Buscando cambios en la nube…"
-            scope.launch {
-                runCatching {
-                    if (up) io.github.artcraftandroid.capcraft.cloud.ExynosCloud.upload(context, p.path, p.name) { cloudBusy = it }
-                    else io.github.artcraftandroid.capcraft.cloud.ExynosCloud.download(context, p.path, force)
-                }.onSuccess {
-                    cloudBusy = null
-                    message = it.message
-                    if (it.changed && !up) refresh++
-                }.onFailure {
-                    cloudBusy = null
-                    message = (it as? io.github.artcraftandroid.capcraft.cloud.ExynosCloud.Refused)?.message
-                        ?: "No pude hablar con la nube: ${it.message ?: it.javaClass.simpleName}"
-                }
-            }
-        }
-        fun cloudStart(p: ProjectSummary, up: Boolean) {
-            if (io.github.artcraftandroid.capcraft.cloud.ExynosCloud.credentials(context) == null) cloudSetup = p to up
-            else if (up) cloudRun(p, true)
-            else cloudAsk = p
-        }
-        fun cloudLoadList() {
-            cloudBusy = "Buscando proyectos en la nube…"
-            scope.launch {
-                runCatching { ExynosCloudRef.listRemote(context) }
-                    .onSuccess {
-                        cloudBusy = null
-                        if (it.isEmpty()) message = "Todavía no hay proyectos en la nube (${ExynosCloudRef.repo(context)}). Sube uno desde el menú de un proyecto."
-                        else cloudList = it
-                    }
-                    .onFailure {
-                        cloudBusy = null
-                        message = (it as? ExynosCloudRef.Refused)?.message ?: "No pude hablar con la nube: ${it.message ?: it.javaClass.simpleName}"
-                    }
-            }
-        }
-        fun cloudFetch(r: ExynosCloudRef.RemoteProject) {
-            cloudBusy = "Trayendo \"${r.name}\" de la nube…"
-            scope.launch {
-                runCatching { ExynosCloudRef.fetch(context, r.folder) { cloudBusy = it } }
-                    .onSuccess {
-                        cloudBusy = null
-                        message = "Listo: \"${r.name}\" llegó de la nube y quedó enlazado."
-                        tab = 1
-                        refresh++
-                    }
-                    .onFailure {
-                        cloudBusy = null
-                        message = (it as? ExynosCloudRef.Refused)?.message ?: "No pude traer el proyecto: ${it.message ?: it.javaClass.simpleName}"
-                        refresh++
-                    }
-            }
-        }
-        fun cloudPick() {
-            if (ExynosCloudRef.configured(context)) cloudLoadList() else cloudSettings = "pick"
-        }
-        cloudSettings?.let { why ->
+        if (cloudSetup) {
             CloudSetupSheet(
                 repo = ExynosCloudRef.repo(context),
                 saved = ExynosCloudRef.tokenHint(context),
-                onDismiss = { cloudSettings = null },
+                onDismiss = { cloudSetup = false; cloudAfter = null },
                 onForget = {
                     ExynosCloudRef.forget(context)
+                    CloudDesk.forget()
                     cloudVersion++
-                    cloudSettings = null
-                    message = "Listo: olvidé el token de la nube en este aparato."
+                    cloudSetup = false
+                    message = "Tu nube quedó desconectada de este celular. Tus proyectos siguen guardados en ella."
                 },
             ) { repo, token ->
                 ExynosCloudRef.save(context, repo, token)
                 cloudVersion++
-                cloudSettings = null
-                if (why == "pick") cloudLoadList() else message = "Listo: la nube quedó guardada (${ExynosCloudRef.repo(context)})."
-            }
-        }
-        cloudList?.let { list ->
-            CloudPickSheet(list, onDismiss = { cloudList = null }) { r ->
-                cloudList = null
-                val here = projects.orEmpty().firstOrNull { java.io.File(it.path).name == r.folder }
-                if (r.local && here != null) cloudAsk = here else cloudFetch(r)
-            }
-        }
-        cloudSetup?.let { (p, up) ->
-            CloudSetupSheet(
-                repo = io.github.artcraftandroid.capcraft.cloud.ExynosCloud.repo(context),
-                saved = ExynosCloudRef.tokenHint(context),
-                onDismiss = { cloudSetup = null },
-            ) { repo, token ->
-                io.github.artcraftandroid.capcraft.cloud.ExynosCloud.save(context, repo, token)
-                cloudVersion++
-                cloudSetup = null
-                if (up) cloudRun(p, true) else cloudAsk = p
-            }
-        }
-        cloudAsk?.let { p ->
-            HomeConfirm(
-                text = "¿Bajar de la nube los cambios de \"${p.name}\"? Reemplaza el documento de este proyecto (guardo una copia de lo que tenías).",
-                confirm = "Bajar",
-                onDismiss = { cloudAsk = null },
-            ) { cloudAsk = null; cloudRun(p, false) }
-        }
-        cloudBusy?.let { step ->
-            Scrim({}, Alignment.Center) {
-                Column(
-                    Modifier.padding(horizontal = 40.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Home.Sheet).padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text("Nube de Exynos", style = ink(16f, FontWeight.SemiBold))
-                    Spacer(Modifier.height(14.dp))
-                    CircularProgressIndicator(color = Palette.Accent, modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
-                    Spacer(Modifier.height(14.dp))
-                    Text(step, style = ink(14f, color = Home.Muted))
+                cloudSetup = false
+                CloudDesk.refresh(context)
+                val then = cloudAfter
+                cloudAfter = null
+                if (then != null) CloudDesk.settle(context, then.target())
+                else {
+                    tab = 1
+                    shelf = 1
                 }
             }
         }
+        CloudAsks()
         menuFor?.let { p ->
             ProjectSheet(
                 p,
                 onDismiss = { menuFor = null },
-                onCloudUp = { menuFor = null; cloudStart(p, true) },
-                onCloudDown = { menuFor = null; cloudStart(p, false) },
+                kept = Favorites.of(context, "project").contains(p.path),
+                onFavorite = {
+                    menuFor = null
+                    message = if (Favorites.toggle(context, "project", p.path)) "Added to favorites" else "Removed from favorites"
+                },
+                onOpen = { menuFor = null; edit(p.path, emptyList(), null) },
+                onCloud = {
+                    menuFor = null
+                    if (ExynosCloudRef.configured(context)) CloudDesk.settle(context, p.target())
+                    else {
+                        cloudAfter = p
+                        cloudSetup = true
+                    }
+                },
                 onRename = { menuFor = null; renaming = p },
                 onDuplicate = {
                     menuFor = null
@@ -661,50 +607,26 @@ fun HomeScreen(
             }
         }
         if (chooseImport) {
-            Scrim({ chooseImport = false }, Alignment.Center) {
-                Column(
-                    Modifier.padding(horizontal = 40.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Home.Sheet).padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text("Importar proyecto", style = ink(16f, FontWeight.SemiBold))
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Elige un ZIP de proyecto de Exynos, la carpeta (o el ZIP) de un proyecto de CapCut con su video y audio, o trae un proyecto guardado en tu nube.",
-                        style = ink(13f, color = Home.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Box(
-                        Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Accent)
-                            .clickable { chooseImport = false; importZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
-                        contentAlignment = Alignment.Center,
-                    ) { Text("Elegir un ZIP", style = ink(15f, FontWeight.Medium, Color.White)) }
-                    Spacer(Modifier.height(10.dp))
-                    Box(
-                        Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(6.dp)).background(Home.Field)
-                            .clickable { chooseImport = false; importFolder.launch(null) },
-                        contentAlignment = Alignment.Center,
-                    ) { Text("Elegir una carpeta", style = ink(15f, FontWeight.Medium)) }
-                    Spacer(Modifier.height(10.dp))
-                    Box(
-                        Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(6.dp)).background(Home.Field)
-                            .clickable { chooseImport = false; cloudPick() },
-                        contentAlignment = Alignment.Center,
-                    ) { Text("Traer de la nube", style = ink(15f, FontWeight.Medium)) }
+            FriendlySheet("Traer un proyecto", "¿Dónde está?", onDismiss = { chooseImport = false }) {
+                OptionCard(LucideIcons.Cloud, "En mi nube", "Los que ya guardaste, con todo y sus videos", Tint.Cloud) {
+                    chooseImport = false
+                    shelf = 1
+                }
+                CardGap()
+                OptionCard(LucideIcons.FileArchive, "En un archivo ZIP", "Un proyecto de Exynos o de CapCut comprimido", Tint.Violet) {
+                    chooseImport = false
+                    importZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                }
+                CardGap()
+                OptionCard(LucideIcons.FolderInput, "En una carpeta", "La de un proyecto de CapCut copiada de tu computadora", Tint.Warn) {
+                    chooseImport = false
+                    importFolder.launch(null)
                 }
             }
         }
         importing?.let { step ->
-            Scrim({}, Alignment.Center) {
-                Column(
-                    Modifier.padding(horizontal = 40.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Home.Sheet).padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text("Importando proyecto", style = ink(16f, FontWeight.SemiBold))
-                    Spacer(Modifier.height(14.dp))
-                    CircularProgressIndicator(color = Palette.Accent, modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
-                    Spacer(Modifier.height(14.dp))
-                    Text(step, style = ink(14f, color = Home.Muted))
-                }
+            FriendlyDialog(LucideIcons.FolderInput, "Trayendo tu proyecto", step, onDismiss = {}, canDismiss = false) {
+                CircularProgressIndicator(color = Palette.Accent, modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
             }
         }
         imported?.let { made ->
@@ -713,15 +635,18 @@ fun HomeScreen(
                 if (made.skipped.isNotEmpty()) append("\n\nNo se trajo: ${made.skipped.joinToString(", ")}.")
                 if (made.missing.isNotEmpty()) append("\n\nFaltaron archivos en la carpeta: ${made.missing.take(4).joinToString(", ")}${if (made.missing.size > 4) " y ${made.missing.size - 4} más" else ""}.")
             }
-            HomeConfirm(text = notes, confirm = "Open", onDismiss = { imported = null }) {
+            HomeConfirm(icon = LucideIcons.CircleCheck, title = "Tu proyecto ya está aquí", text = notes, confirm = "Open", onDismiss = { imported = null }) {
                 imported = null
                 edit(made.path, emptyList(), null)
             }
         }
         deleting?.let { p ->
             HomeConfirm(
-                text = "Move this project to the Trash? It's kept there for 30 days.",
-                confirm = "Move",
+                icon = LucideIcons.Trash2,
+                danger = true,
+                title = "¿Eliminar \"${p.name}\"?",
+                text = "Se va a la Papelera y ahí lo puedes recuperar durante 30 días.",
+                confirm = "Eliminar",
                 onDismiss = { deleting = null },
             ) {
                 deleting = null
@@ -751,8 +676,11 @@ fun HomeScreen(
         }
         purging?.let { p ->
             HomeConfirm(
-                text = "Delete this project for good? This can't be undone.",
-                confirm = "Delete",
+                icon = LucideIcons.Trash2,
+                danger = true,
+                title = "¿Borrar para siempre?",
+                text = "\"${p.name}\" y sus videos se borran de este celular. Ya no se podrá recuperar.",
+                confirm = "Borrar",
                 onDismiss = { purging = null },
             ) {
                 purging = null
@@ -767,7 +695,9 @@ fun HomeScreen(
         if (help) HelpScreen(onBack = { help = false })
         closedOnItsOwn?.let { what ->
             HomeConfirm(
-                text = "La última vez CapCraft se cerró solo ($what). ¿Quieres enviar un reporte para que se pueda arreglar?",
+                icon = LucideIcons.LifeBuoy,
+                title = "Exynos se cerró solo",
+                text = "Pasó la última vez que lo usaste ($what). Tus proyectos están bien. ¿Mandas un reporte para arreglarlo?",
                 confirm = "Enviar reporte",
                 onDismiss = {
                     io.github.artcraftandroid.capcraft.engine.Diagnostics.markSeen(context)
@@ -780,7 +710,8 @@ fun HomeScreen(
             }
         }
         if (licences) LicencesScreen(onBack = { licences = false })
-        Toast(message) { message = null }
+        Toast(message ?: CloudDesk.message) { if (message != null) message = null else CloudDesk.message = null }
+    }
     }
 }
 
@@ -983,7 +914,7 @@ private fun rememberCover(p: ProjectSummary): android.graphics.Bitmap? {
     val cover by produceState<android.graphics.Bitmap?>(null, p.cover, p.modifiedMs) {
         value = p.cover?.let { path ->
             withContext(Threads.thumbnails) {
-                runCatching { BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 2 }) }.getOrNull()
+                runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
             }
         }
     }
@@ -1005,8 +936,10 @@ private fun ProjectsTab(
     onImport: () -> Unit,
     onCreate: () -> Unit,
     trash: List<ProjectSummary>?,
-    showingTrash: Boolean,
-    onShowTrash: (Boolean) -> Unit,
+    shelf: Int,
+    onShelf: (Int) -> Unit,
+    cloudReady: Boolean,
+    onConnectCloud: () -> Unit,
     onTrashMenu: (ProjectSummary) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
@@ -1055,31 +988,40 @@ private fun ProjectsTab(
                     )
                 } else {
                     Text("Projects", style = ink(22f, FontWeight.Bold), modifier = Modifier.weight(1f))
-                    // a CapCut project copied from a computer
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable(onClick = onImport), contentAlignment = Alignment.Center) {
-                        Glyph(LucideIcons.Download, Home.Ink, size = 24.dp, description = "Importar proyecto")
+                    // a project from the cloud, a file or a computer
+                    Row(
+                        Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(Home.Tile).clickable(onClick = onImport).padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Glyph(LucideIcons.FolderInput, Home.Ink, size = 18.dp)
+                        Spacer(Modifier.width(7.dp))
+                        Text("Traer", style = ink(14f, FontWeight.Medium))
                     }
                     Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable { onSearching(true) }, contentAlignment = Alignment.Center) {
                         Glyph(LucideIcons.Search, Home.Ink, size = 24.dp, description = "Search projects")
                     }
                 }
             }
-            // the shelves along the top, as the reference has its Local and Trash
+            // the shelves along the top: what is on this phone, what is in the cloud, and the bin
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                listOf("Local" to false, "Trash" to true).forEach { (label, isTrash) ->
-                    val on = showingTrash == isTrash
+                listOf("Este celular", "Nube", "Trash").forEachIndexed { i, label ->
+                    val on = shelf == i
                     Column(
-                        Modifier.clickable { onShowTrash(isTrash) }.padding(horizontal = 10.dp, vertical = 8.dp),
+                        Modifier.clickable { onShelf(i) }.padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(label, style = ink(15f, if (on) FontWeight.SemiBold else FontWeight.Normal, if (on) Home.Ink else Home.Muted))
                         Spacer(Modifier.height(6.dp))
-                        Box(Modifier.size(28.dp, 2.dp).background(if (on) Home.Ink else Color.Transparent))
+                        Box(Modifier.size(28.dp, 3.dp).clip(RoundedCornerShape(2.dp)).background(if (on) Palette.Accent else Color.Transparent))
                     }
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Home.Hairline))
-            if (showingTrash) {
+            if (shelf == 1) {
+                CloudShelf(projects.orEmpty(), if (searching) query else "", cloudReady, onConnectCloud, onOpen)
+                return@Column
+            }
+            if (shelf == 2) {
                 Text(
                     "Projects here are deleted for good after 30 days.",
                     style = ink(13f, color = Home.Muted),
@@ -1088,9 +1030,7 @@ private fun ProjectsTab(
                 val bin = trash
                 when {
                     bin == null -> Unit
-                    bin.isEmpty() -> Box(Modifier.fillMaxWidth().padding(top = 96.dp), contentAlignment = Alignment.Center) {
-                        Text("The Trash is empty", style = ink(14f, color = Home.Muted))
-                    }
+                    bin.isEmpty() -> EmptyState(LucideIcons.Trash2, "The Trash is empty", "Lo que elimines espera aquí 30 días, por si te arrepientes.", tint = Tint.Plain)
                     else -> LazyColumn(Modifier.fillMaxSize()) {
                         items(bin, key = { it.path }) { p -> ProjectRow(p, ticked = null, kept = false, onKeep = {}, onOpen = { onTrashMenu(p) }, onMenu = { onTrashMenu(p) }) }
                     }
@@ -1122,15 +1062,10 @@ private fun ProjectsTab(
                 shown == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Palette.Accent, modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
                 }
-                shown.isEmpty() -> Box(Modifier.fillMaxWidth().padding(top = 96.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        when {
-                            searching && query.isNotBlank() -> "No projects found"
-                            kind == 3 -> "Press and hold a project to keep it here"
-                            else -> "No projects yet"
-                        },
-                        style = ink(14f, color = Home.Muted),
-                    )
+                shown.isEmpty() -> when {
+                    searching && query.isNotBlank() -> EmptyState(LucideIcons.Search, "No projects found", "Prueba con otra palabra del nombre.", tint = Tint.Plain)
+                    kind == 3 -> EmptyState(LucideIcons.Star, "Sin favoritos todavía", "Toca ••• en un proyecto y elige Agregar a favoritos.", tint = Tint.Warn)
+                    else -> EmptyState(LucideIcons.Clapperboard, "Aquí van a estar tus proyectos", "Empieza uno nuevo o trae uno de tu nube.", button = "New video", onClick = onCreate)
                 }
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
                     items(shown, key = { it.path }) { p ->
@@ -1149,7 +1084,7 @@ private fun ProjectsTab(
                 }
             }
         }
-        if (managing == null && !showingTrash) {
+        if (managing == null && shelf == 0 && !shown.isNullOrEmpty()) {
             Row(
                 Modifier
                     .align(Alignment.BottomEnd)
@@ -1182,7 +1117,7 @@ private fun ProjectRow(p: ProjectSummary, ticked: Boolean?, kept: Boolean, onKee
         Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = onKeep).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(74.dp).clip(RoundedCornerShape(6.dp)).background(Home.Tile), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(74.dp).clip(RoundedCornerShape(10.dp)).background(Home.Tile), contentAlignment = Alignment.Center) {
             if (cover != null) {
                 Image(cover.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
@@ -1199,7 +1134,7 @@ private fun ProjectRow(p: ProjectSummary, ticked: Boolean?, kept: Boolean, onKee
                 Text(p.name.ifBlank { "Untitled" }, style = ink(15f, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(4.dp))
-            Text(stamp(p.modifiedMs), style = ink(13f, color = Home.Muted))
+            Text(friendlyDate(p.modifiedMs).replaceFirstChar { it.uppercase() }, style = ink(13f, color = Home.Muted))
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // a photo project shows a picture and its size alone, as the reference lists them
@@ -1210,6 +1145,10 @@ private fun ProjectRow(p: ProjectSummary, ticked: Boolean?, kept: Boolean, onKee
                 if (!photo) {
                     Box(Modifier.padding(horizontal = 6.dp).size(1.dp, 10.dp).background(Home.Ring))
                     Text(clock(p.durationUs), style = ink(13f, color = Home.Muted))
+                }
+                if (ExynosCloudRef.linked(LocalContext.current, p.path)) {
+                    Box(Modifier.padding(horizontal = 6.dp).size(1.dp, 10.dp).background(Home.Ring))
+                    Glyph(LucideIcons.Cloud, Home.Muted, size = 13.dp, description = "Guardado en la nube")
                 }
             }
         }
@@ -1231,16 +1170,34 @@ private fun ProjectRow(p: ProjectSummary, ticked: Boolean?, kept: Boolean, onKee
     }
 }
 
-/** When a project was last changed, in the phone's own order of day, month and year. */
-private fun stamp(ms: Long): String {
-    val pattern = android.text.format.DateFormat.getBestDateTimePattern(Locale.getDefault(), "MMddyyyyHHmm").replace(", ", " ")
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ms))
+private val Spanish = Locale("es", "MX")
+
+/** Cuándo cambió algo, como se dice: "hoy 1:06 p. m.", "ayer 9:20 p. m.", "23 dic" o "23 dic 2025". */
+@Composable
+internal fun friendlyDate(ms: Long): String {
+    val context = LocalContext.current
+    return remember(ms) {
+        val zone = java.time.ZoneId.systemDefault()
+        val day = java.time.Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+        val today = java.time.LocalDate.now(zone)
+        val time = android.text.format.DateFormat.getTimeFormat(context).format(Date(ms))
+        fun date(pattern: String) = SimpleDateFormat(pattern, Spanish).format(Date(ms)).replace(".", "")
+        when {
+            day == today -> "hoy $time"
+            day == today.minusDays(1) -> "ayer $time"
+            day.year == today.year -> date("d MMM")
+            else -> date("d MMM yyyy")
+        }
+    }
 }
 
+/** Lo que pesa algo, en palabras. */
+internal fun sizeWords(bytes: Long): String = size(bytes)
+
 private fun size(bytes: Long): String = when {
-    bytes >= 1L shl 30 -> "%.0fGB".format(bytes / (1L shl 30).toDouble())
-    bytes >= 1L shl 20 -> "%.0fMB".format(bytes / (1L shl 20).toDouble())
-    else -> "%.0fKB".format(bytes / 1024.0)
+    bytes >= 1L shl 30 -> "%.1f GB".format(bytes / (1L shl 30).toDouble())
+    bytes >= 1L shl 20 -> "%.0f MB".format(bytes / (1L shl 20).toDouble())
+    else -> "%.0f KB".format(bytes / 1024.0)
 }
 
 /** In Select, in place of the tab bar: all or none, and delete the ticked. */
@@ -1308,33 +1265,46 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
 
 // ── Me ──
 
-/** The app's settings: one tall row a setting, its value or a chevron at the right. */
+/** The app's settings, in cards by what they are for: the cloud, the phone's space, help, and the app itself. */
 @Composable
-private fun MeTab(cloudVersion: Int, onCloud: () -> Unit, onLicences: () -> Unit, onAbout: () -> Unit, onHelp: () -> Unit, onCleared: (String) -> Unit) {
+private fun MeTab(cloudVersion: Int, onCloud: () -> Unit, onSaved: () -> Unit, onLicences: () -> Unit, onAbout: () -> Unit, onHelp: () -> Unit, onCleared: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val version = remember { appVersion(context) }
     var cache by remember { mutableStateOf<Long?>(null) }
     var clearing by remember { mutableStateOf(false) }
-    val cloud = remember(cloudVersion) { if (ExynosCloudRef.configured(context)) ExynosCloudRef.repo(context) else "Sin configurar" }
+    val connected = remember(cloudVersion) { ExynosCloudRef.configured(context) }
     LaunchedEffect(Unit) { cache = withContext(Threads.commands) { cacheSize(context) } }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Settings", style = ink(22f, FontWeight.Bold))
+            Text("Me", style = ink(22f, FontWeight.Bold))
         }
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            SettingRow("Nube", cloud, onCloud)
-            SettingRow("Clear cache", cache?.let(::size) ?: "") { clearing = true }
-            SettingRow("Help and diagnostics", null, onHelp)
-            SettingRow("Licences", null, onLicences)
-            SettingRow("About CapCraft", null, onAbout)
-            SettingRow("Version", version, null)
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            GroupTitle("Tu nube")
+            if (connected) {
+                OptionCard(LucideIcons.Cloud, "Ver lo que guardé", "Tus proyectos en la nube y cuáles faltan", Tint.Cloud, chevron = true, onClick = onSaved)
+                CardGap()
+                OptionCard(LucideIcons.KeyRound, "Conexión", "Conectada a ${ExynosCloudRef.repo(context).substringAfter('/')}", Tint.Good, chevron = true, onClick = onCloud)
+            } else {
+                OptionCard(LucideIcons.Cloud, "Conectar mi nube", "Guarda tus proyectos fuera del celular", Tint.Cloud, chevron = true, onClick = onCloud)
+            }
+            GroupTitle("Este celular")
+            OptionCard(LucideIcons.Eraser, "Liberar espacio", "Borra lo temporal; tus proyectos no se tocan", Tint.Warn, value = cache?.let(::size)) { clearing = true }
+            GroupTitle("Ayuda")
+            OptionCard(LucideIcons.LifeBuoy, "Algo no funciona", "Manda un reporte para que se arregle", Tint.Pink, chevron = true, onClick = onHelp)
+            GroupTitle("Exynos")
+            OptionCard(LucideIcons.RefreshCw, "Actualizaciones", "Tienes la versión $version", Tint.Main, chevron = true, onClick = onAbout)
+            CardGap()
+            OptionCard(LucideIcons.ScrollText, "Licences", "Los permisos del software que usa la app", Tint.Plain, chevron = true, onClick = onLicences)
+            Spacer(Modifier.height(24.dp))
         }
     }
     if (clearing) {
         HomeConfirm(
-            text = "Clear the cache? Previews and waveforms are made again when needed; projects are kept.",
-            confirm = "Clear",
+            icon = LucideIcons.Eraser,
+            title = "¿Liberar espacio?",
+            text = "Borra las vistas previas guardadas. Tus proyectos no se tocan; la próxima vez que abras uno puede tardar un poco más.",
+            confirm = "Liberar",
             onDismiss = { clearing = false },
         ) {
             clearing = false
@@ -1386,10 +1356,10 @@ private const val SOURCE_URL = "https://github.com/artcraft-android/capcraft-and
 private fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val version = remember { appVersion(context) }
-    Page("About CapCraft", onBack) {
+    Page("Actualizaciones", onBack) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(24.dp))
-            Text("CapCraft", style = ink(26f, FontWeight.Bold))
+            Text("Exynos", style = ink(26f, FontWeight.Bold))
             Spacer(Modifier.height(6.dp))
             Text("Versión $version", style = ink(13f, color = Home.Muted))
             Spacer(Modifier.height(28.dp))
@@ -1407,22 +1377,18 @@ private fun AboutScreen(onBack: () -> Unit) {
             // updates come from the app itself: this asks GitHub right now
             var found by remember { mutableStateOf<String?>(null) }
             val scope = rememberCoroutineScope()
-            Text(
-                found ?: "Buscar actualizaciones",
-                style = ink(14f, FontWeight.SemiBold, color = Palette.Accent),
-                modifier = Modifier.clickable {
-                    found = "Buscando…"
-                    scope.launch {
-                        val asked = io.github.artcraftandroid.capcraft.update.Updater.checkNow(context)
-                        val state = io.github.artcraftandroid.capcraft.update.Updater.state.value
-                        found = when {
-                            !asked -> "No se pudo buscar. Revisa tu conexión."
-                            state is io.github.artcraftandroid.capcraft.update.UpdateState.Idle -> "Ya tienes la última versión"
-                            else -> "Hay una versión nueva"
-                        }
+            WideButton(found ?: "Buscar actualizaciones", icon = LucideIcons.RefreshCw) {
+                found = "Buscando…"
+                scope.launch {
+                    val asked = io.github.artcraftandroid.capcraft.update.Updater.checkNow(context)
+                    val state = io.github.artcraftandroid.capcraft.update.Updater.state.value
+                    found = when {
+                        !asked -> "No se pudo. Toca para reintentar"
+                        state is io.github.artcraftandroid.capcraft.update.UpdateState.Idle -> "Ya tienes la última versión"
+                        else -> "Hay una versión nueva"
                     }
-                }.padding(8.dp),
-            )
+                }
+            }
             Spacer(Modifier.height(20.dp))
             // the source, as the licence asks of every copy handed on
             Text("Source code", style = ink(13f, color = Home.Muted))
@@ -1475,47 +1441,60 @@ private fun HelpScreen(onBack: () -> Unit) {
     var note by remember { mutableStateOf<String?>(null) }
     var auto by remember { mutableStateOf(io.github.artcraftandroid.capcraft.engine.Diagnostics.autoReports(context)) }
     LaunchedEffect(Unit) { facts = withContext(Dispatchers.IO) { io.github.artcraftandroid.capcraft.engine.Diagnostics.facts(context) } }
-    Page("Help and diagnostics", onBack) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            facts.forEach { (label, value) -> SettingRow(label, value, null) }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "El reporte lleva estos datos y el registro reciente de la app. No incluye tus videos ni tus proyectos.",
-                style = ink(13f, color = Home.Muted),
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-            )
-            SettingRow("Send a report", null) {
+    var showFacts by remember { mutableStateOf(false) }
+    Page("Ayuda", onBack) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            GroupTitle("Si algo falla")
+            OptionCard(LucideIcons.Share2, "Send a report", "Elige a quién mandarlo. No lleva tus videos ni tus proyectos.", Tint.Main, chevron = true) {
                 scope.launch { io.github.artcraftandroid.capcraft.engine.Diagnostics.share(context, null) }
             }
-            SettingRow("Copy report", null) {
+            CardGap()
+            OptionCard(LucideIcons.Copy, "Copy report", "Para pegarlo en un chat", Tint.Violet) {
                 scope.launch {
                     val text = withContext(Dispatchers.IO) { io.github.artcraftandroid.capcraft.engine.Diagnostics.report(context) }
                     io.github.artcraftandroid.capcraft.engine.Diagnostics.copy(context, text)
                     note = "Reporte copiado"
                 }
             }
-            Column(Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Automatic crash reports", style = ink(16f), modifier = Modifier.weight(1f))
-                    androidx.compose.material3.Switch(
-                        checked = auto,
-                        onCheckedChange = {
-                            auto = it
-                            io.github.artcraftandroid.capcraft.engine.Diagnostics.setAutoReports(context, it)
-                        },
-                    )
+            GroupTitle("Automático")
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LocalSheetTone.current.card).padding(horizontal = 12.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconTile(LucideIcons.LifeBuoy, Tint.Good)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Avisar si se cierra solo", style = ink(16f, FontWeight.Medium))
+                    Spacer(Modifier.height(2.dp))
+                    Text("Se envía el error, sin tu nombre, tus videos ni tus proyectos", style = ink(13f, color = Home.Muted))
                 }
-                Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp).background(Home.Hairline))
+                Spacer(Modifier.width(8.dp))
+                androidx.compose.material3.Switch(
+                    checked = auto,
+                    onCheckedChange = {
+                        auto = it
+                        io.github.artcraftandroid.capcraft.engine.Diagnostics.setAutoReports(context, it)
+                    },
+                )
             }
-            Text(
-                "Si la app se cierra sola, se envía de forma anónima el error (sin tus videos ni proyectos) para poder arreglarlo.",
-                style = ink(13f, color = Home.Muted),
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-            )
-            SettingRow("Send a test error", null) {
-                note = if (io.github.artcraftandroid.capcraft.engine.Diagnostics.sendTest(context)) "Error de prueba enviado" else "Activa los reportes automáticos primero"
+            GroupTitle("Para quien lo repare")
+            OptionCard(LucideIcons.Smartphone, "Datos técnicos", if (showFacts) "Toca para ocultarlos" else "Versión, memoria, espacio y último cierre", Tint.Plain) { showFacts = !showFacts }
+            if (showFacts) {
+                Spacer(Modifier.height(6.dp))
+                facts.forEach { (label, value) ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 7.dp)) {
+                        Text(label, style = ink(13f, color = Home.Muted), modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(12.dp))
+                        Text(value, style = ink(13f).copy(textAlign = androidx.compose.ui.text.style.TextAlign.End), modifier = Modifier.weight(1.4f))
+                    }
+                }
+                CardGap()
+                OptionCard(LucideIcons.TriangleAlert, "Send a test error", "Comprueba que los avisos automáticos llegan", Tint.Plain) {
+                    note = if (io.github.artcraftandroid.capcraft.engine.Diagnostics.sendTest(context)) "Error de prueba enviado" else "Activa primero los avisos automáticos"
+                }
             }
-            note?.let { Text(it, style = ink(13f, color = Palette.Accent), modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
+            note?.let { Text(it, style = ink(13f, FontWeight.Medium, Palette.Accent), modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp)) }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -1525,7 +1504,7 @@ private fun HelpScreen(onBack: () -> Unit) {
 private fun LicencesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val files = listOf(
-        "NOTICE.md" to "CapCraft",
+        "NOTICE.md" to "Exynos",
         "LICENSE.txt" to "GNU Affero General Public License",
         "THIRD_PARTY_NOTICES.md" to "Engine third-party notices",
         "LICENSE-lucide.txt" to "Lucide icons",
@@ -1555,24 +1534,6 @@ private fun LicencesScreen(onBack: () -> Unit) {
 
 // ── Sheets and dialogs ──
 
-/** A dimmed backdrop that closes what sits on it when tapped. */
-@Composable
-private fun Scrim(onDismiss: () -> Unit, alignment: Alignment, content: @Composable () -> Unit) {
-    androidx.activity.compose.BackHandler(onBack = onDismiss)
-    Box(
-        Modifier.fillMaxSize().background(Color(0x66000000)).clickable(
-            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-            indication = null,
-            onClick = onDismiss,
-        ),
-        contentAlignment = alignment,
-    ) {
-        Box(Modifier.clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}) {
-            content()
-        }
-    }
-}
-
 /** How long ago a project was changed, briefly. */
 private fun ago(ms: Long): String {
     val minutes = (System.currentTimeMillis() - ms) / 60_000
@@ -1581,75 +1542,83 @@ private fun ago(ms: Long): String {
         minutes < 60 -> "hace ${minutes} min"
         minutes < 60 * 24 -> "hace ${minutes / 60} h"
         minutes < 60 * 24 * 30 -> "hace ${minutes / (60 * 24)} d"
-        else -> stamp(ms).substringBefore(' ')
+        else -> SimpleDateFormat("d MMM yyyy", Spanish).format(Date(ms)).replace(".", "")
+    }
+}
+
+/** The head of a project's menu: its cover, its name and a line about it. */
+@Composable
+private fun ProjectHead(p: ProjectSummary, line: String) {
+    val cover = rememberCover(p)
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(Home.Tile), contentAlignment = Alignment.Center) {
+            if (cover != null) Image(cover.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else Glyph(LucideIcons.Film, Home.Muted, size = 24.dp)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(p.name.ifBlank { "Untitled" }, style = ink(18f, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(3.dp))
+            Text(line, style = ink(13f, color = Home.Muted))
+        }
     }
 }
 
 /** A trashed project's menu: put it back, or delete it for good. */
 @Composable
 private fun TrashSheet(p: ProjectSummary, onDismiss: () -> Unit, onRestore: () -> Unit, onDelete: () -> Unit) {
-    val cover = rememberCover(p)
-    Scrim(onDismiss, Alignment.BottomCenter) {
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(Home.Sheet)
-                .navigationBarsPadding().padding(bottom = 12.dp),
-        ) {
-            Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Home.Grabber))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(46.dp).clip(RoundedCornerShape(6.dp)).background(Home.Tile)) {
-                    cover?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text(p.name.ifBlank { "Untitled" }, style = ink(15f, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(2.dp))
-                    Text(size(p.sizeBytes), style = ink(12f, color = Home.Muted))
-                }
-            }
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).height(1.dp).background(Home.Hairline))
-            SheetRow(LucideIcons.RotateCcw, "Restore", onRestore)
-            SheetRow(LucideIcons.Trash2, "Delete for good", onDelete)
-        }
+    FriendlySheet(null, onDismiss = onDismiss, header = { ProjectHead(p, "En la Papelera · ${size(p.sizeBytes)}") }) {
+        OptionCard(LucideIcons.RotateCcw, "Recuperar", "Vuelve a tus proyectos tal como estaba", Tint.Good, onClick = onRestore)
+        CardGap()
+        OptionCard(LucideIcons.Trash2, "Borrar para siempre", "Libera ${size(p.sizeBytes)}; ya no se puede recuperar", danger = true, onClick = onDelete)
     }
 }
 
-/** A project's menu: its cover and name at the top, then one row an action. */
+/** A project's menu: its cover and name at the top, then a card for each thing to do with it. */
 @Composable
-private fun ProjectSheet(p: ProjectSummary, onDismiss: () -> Unit, onCloudUp: () -> Unit, onCloudDown: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
-    val cover = rememberCover(p)
-    Scrim(onDismiss, Alignment.BottomCenter) {
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(Home.Sheet)
-                .navigationBarsPadding().padding(bottom = 12.dp),
-        ) {
-            Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(Home.Grabber))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(46.dp).clip(RoundedCornerShape(6.dp)).background(Home.Tile)) {
-                    cover?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text(p.name.ifBlank { "Untitled" }, style = ink(15f, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(2.dp))
-                    Text("${size(p.sizeBytes)} · Actualizado ${ago(p.modifiedMs)}", style = ink(12f, color = Home.Muted))
-                }
-            }
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).height(1.dp).background(Home.Hairline))
-            SheetRow(LucideIcons.Pencil, "Rename", onRename)
-            SheetRow(LucideIcons.Copy, "Duplicate", onDuplicate)
-            SheetRow(LucideIcons.Upload, "Subir a la nube", onCloudUp)
-            SheetRow(LucideIcons.Download, "Bajar cambios de la nube", onCloudDown)
-            SheetRow(LucideIcons.Trash2, "Delete", onDelete)
+private fun ProjectSheet(
+    p: ProjectSummary,
+    kept: Boolean,
+    onDismiss: () -> Unit,
+    onOpen: () -> Unit,
+    onCloud: () -> Unit,
+    onFavorite: () -> Unit,
+    onRename: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val linked = ExynosCloudRef.linked(LocalContext.current, p.path)
+    FriendlySheet(null, onDismiss = onDismiss, header = { ProjectHead(p, "${clock(p.durationUs)} · ${size(p.sizeBytes)} · ${ago(p.modifiedMs)}") }) {
+        // the quick ones side by side, the ones that need a word under them as cards
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickAction(LucideIcons.Clapperboard, "Editar", Tint.Main, Modifier.weight(1f), onOpen)
+            QuickAction(LucideIcons.Pencil, "Rename", Tint.Violet, Modifier.weight(1f), onRename)
+            QuickAction(LucideIcons.Copy, "Duplicate", Tint.Good, Modifier.weight(1f), onDuplicate)
+            QuickAction(LucideIcons.Star, if (kept) "Quitar" else "Favorito", Tint.Warn, Modifier.weight(1f), onFavorite)
         }
+        CardGap()
+        OptionCard(
+            LucideIcons.Cloud,
+            if (linked) "Poner al día con la nube" else "Guardar en la nube",
+            if (linked) "Guarda tus cambios o trae los que haya nuevos" else "Una copia completa a salvo, por si cambias de celular",
+            Tint.Cloud,
+            onClick = onCloud,
+        )
+        CardGap()
+        OptionCard(LucideIcons.Trash2, "Eliminar", "Se va a la Papelera por 30 días", danger = true, onClick = onDelete)
     }
 }
 
+/** A square with an icon and a word, for the things done most. */
 @Composable
-private fun SheetRow(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(54.dp).clickable(onClick = onClick).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Glyph(icon, Home.Ink, size = 22.dp)
-        Spacer(Modifier.width(14.dp))
-        Text(label, style = ink(16f))
+private fun QuickAction(icon: ImageVector, label: String, tint: Color, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(14.dp)).background(LocalSheetTone.current.card).clickable(onClick = onClick).padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        IconTile(icon, tint, 38)
+        Spacer(Modifier.height(7.dp))
+        Text(label, style = ink(12.5f, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1659,26 +1628,16 @@ private fun RenameSheet(current: String, onDismiss: () -> Unit, onDone: (String)
     var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(current, androidx.compose.ui.text.TextRange(current.length))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    Scrim(onDismiss, Alignment.BottomCenter) {
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(Home.Sheet)
-                .navigationBarsPadding().imePadding().padding(horizontal = 16.dp).padding(bottom = 12.dp),
-        ) {
-            Box(Modifier.fillMaxWidth().height(50.dp), contentAlignment = Alignment.Center) {
-                Text("Rename", style = ink(16f, FontWeight.Bold))
-                Box(Modifier.align(Alignment.CenterEnd).size(40.dp).clickable(onClick = onDismiss), contentAlignment = Alignment.CenterEnd) {
-                    Glyph(LucideIcons.X, Home.Ink, size = 22.dp, description = "Close")
-                }
-            }
+    FriendlySheet("Ponle nombre", onDismiss = onDismiss) {
             Row(
-                Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(6.dp)).background(Home.Field).padding(start = 14.dp, end = 6.dp),
+                Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).background(LocalSheetTone.current.card).padding(start = 14.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BasicTextField(
                     value = text,
                     onValueChange = { text = it.copy(text = it.text.take(50)) },
                     singleLine = true,
-                    textStyle = ink(15f),
+                    textStyle = ink(17f),
                     cursorBrush = SolidColor(Palette.Accent),
                     modifier = Modifier.weight(1f).focusRequester(focus),
                 )
@@ -1690,141 +1649,73 @@ private fun RenameSheet(current: String, onDismiss: () -> Unit, onDone: (String)
                     }
                 }
             }
-            Spacer(Modifier.height(18.dp))
-            val ok = text.text.isNotBlank()
-            Box(
-                Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(6.dp))
-                    .background(if (ok) Palette.Accent else Palette.Accent.copy(alpha = 0.4f))
-                    .clickable(enabled = ok) { onDone(text.text.trim()) },
-                contentAlignment = Alignment.Center,
-            ) { Text("Confirm", style = ink(15f, FontWeight.Medium, Color.White)) }
-        }
+            Spacer(Modifier.height(16.dp))
+            WideButton("Guardar nombre", enabled = text.text.isNotBlank()) { onDone(text.text.trim()) }
     }
 }
 
-/** La nube de Exynos, la primera vez: el repositorio privado y el token de GitHub que puede escribir en él. */
+/** Conectar la nube: un espacio privado en GitHub y la llave (token) que puede guardar en él. */
 @Composable
-private fun CloudSetupSheet(repo: String, saved: String? = null, onDismiss: () -> Unit, onForget: (() -> Unit)? = null, onDone: (String, String) -> Unit) {
+private fun CloudSetupSheet(repo: String, saved: String?, onDismiss: () -> Unit, onForget: () -> Unit, onDone: (String, String) -> Unit) {
     var repoText by remember { mutableStateOf(repo) }
     var token by remember { mutableStateOf("") }
-    Scrim(onDismiss, Alignment.BottomCenter) {
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(Home.Sheet)
-                .navigationBarsPadding().imePadding().padding(horizontal = 16.dp).padding(bottom = 12.dp),
-        ) {
-            Box(Modifier.fillMaxWidth().height(50.dp), contentAlignment = Alignment.Center) {
-                Text("Nube de Exynos", style = ink(16f, FontWeight.Bold))
-                Box(Modifier.align(Alignment.CenterEnd).size(40.dp).clickable(onClick = onDismiss), contentAlignment = Alignment.CenterEnd) {
-                    Glyph(LucideIcons.X, Home.Ink, size = 22.dp, description = "Close")
-                }
+    var changing by remember { mutableStateOf(saved == null) }
+    var advanced by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    FriendlySheet(
+        if (saved == null) "Conecta tu nube" else "Tu nube está conectada",
+        if (saved == null) "Tus proyectos se guardan en un espacio privado de tu cuenta de GitHub. Solo se hace una vez." else "Tus proyectos se guardan en ${repo.substringAfter('/')}, un espacio privado de tu cuenta de GitHub.",
+        onDismiss = onDismiss,
+    ) {
+        if (!changing) {
+            OptionCard(LucideIcons.KeyRound, "Cambiar la llave", "Si la que tienes ($saved) caducó", Tint.Cloud) { changing = true }
+            CardGap()
+            OptionCard(LucideIcons.CloudOff, "Desconectar de este celular", "Lo que ya guardaste sigue en la nube", danger = true, onClick = onForget)
+            return@FriendlySheet
+        }
+        OptionCard(LucideIcons.ExternalLink, "1. Crea tu llave en GitHub", "Dale permiso \"Contents: Read and write\" y cópiala", Tint.Violet) {
+            runCatching {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://github.com/settings/personal-access-tokens/new")))
             }
-            Text(
-                "Guarda tus proyectos completos (documento, fuentes, audios, imágenes y videos de hasta 95 MB) en un repositorio PRIVADO tuyo de GitHub. Pega un token con permiso Contents: lectura y escritura sobre ese repositorio.",
-                style = ink(13f, color = Home.Muted),
-            )
-            Spacer(Modifier.height(12.dp))
-            Text("Repositorio (usuario/nombre)", style = ink(12f, color = Home.Muted))
-            Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(6.dp)).background(Home.Field).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                BasicTextField(value = repoText, onValueChange = { repoText = it.take(100) }, singleLine = true, textStyle = ink(15f), cursorBrush = SolidColor(Palette.Accent), modifier = Modifier.fillMaxWidth())
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(if (saved != null) "Token de GitHub (guardado: $saved · déjalo vacío para conservarlo)" else "Token de GitHub", style = ink(12f, color = Home.Muted))
-            Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(6.dp)).background(Home.Field).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        }
+        CardGap()
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(LocalSheetTone.current.card).padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text("2. Pégala aquí", style = ink(13f, FontWeight.SemiBold, Home.Muted))
+            Spacer(Modifier.height(8.dp))
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (token.isEmpty()) Text(if (saved != null) "Déjalo vacío para usar la que ya está ($saved)" else "github_pat_…", style = ink(15f, color = Home.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicTextField(
                     value = token,
                     onValueChange = { token = it.trim().take(300) },
                     singleLine = true,
-                    textStyle = ink(15f),
+                    textStyle = ink(16f),
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     cursorBrush = SolidColor(Palette.Accent),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Spacer(Modifier.height(16.dp))
-            val ok = (token.length >= 20 || (saved != null && token.isEmpty())) && repoText.contains('/')
-            Box(
-                Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(6.dp))
-                    .background(if (ok) Palette.Accent else Palette.Accent.copy(alpha = 0.4f))
-                    .clickable(enabled = ok) { onDone(repoText.trim(), token.trim()) },
-                contentAlignment = Alignment.Center,
-            ) { Text("Guardar y continuar", style = ink(15f, FontWeight.Medium, Color.White)) }
-            if (saved != null && onForget != null) {
-                Spacer(Modifier.height(10.dp))
-                Box(
-                    Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(6.dp)).background(Home.Field).clickable(onClick = onForget),
-                    contentAlignment = Alignment.Center,
-                ) { Text("Olvidar los datos de la nube", style = ink(15f, FontWeight.Medium)) }
-            }
         }
+        Text(
+            if (advanced) "Espacio (usuario/nombre)" else "Usar otro espacio",
+            style = ink(13f, FontWeight.Medium, Home.Muted),
+            modifier = Modifier.clickable(enabled = !advanced) { advanced = true }.padding(horizontal = 4.dp, vertical = 10.dp),
+        )
+        if (advanced) {
+            Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(14.dp)).background(LocalSheetTone.current.card).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicTextField(value = repoText, onValueChange = { repoText = it.take(100) }, singleLine = true, textStyle = ink(15f), cursorBrush = SolidColor(Palette.Accent), modifier = Modifier.fillMaxWidth())
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        WideButton("Conectar", enabled = (token.length >= 20 || (saved != null && token.isEmpty())) && repoText.contains('/')) { onDone(repoText.trim(), token.trim()) }
     }
 }
 
-/** Los proyectos que hay en la nube: tocar uno lo trae a este aparato (o baja sus cambios si ya está). */
+/** A question: what it is about, what will happen, and the button that does it. */
 @Composable
-private fun CloudPickSheet(list: List<ExynosCloudRef.RemoteProject>, onDismiss: () -> Unit, onPick: (ExynosCloudRef.RemoteProject) -> Unit) {
-    Scrim(onDismiss, Alignment.BottomCenter) {
-        Column(
-            Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(Home.Sheet)
-                .navigationBarsPadding().padding(bottom = 12.dp),
-        ) {
-            Box(Modifier.fillMaxWidth().height(50.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-                Text("Traer de la nube", style = ink(16f, FontWeight.Bold))
-                Box(Modifier.align(Alignment.CenterEnd).size(40.dp).clickable(onClick = onDismiss), contentAlignment = Alignment.CenterEnd) {
-                    Glyph(LucideIcons.X, Home.Ink, size = 22.dp, description = "Close")
-                }
-            }
-            Text(
-                "Elige un proyecto para bajarlo completo a este aparato. Queda enlazado, así que \"Subir a la nube\" y \"Bajar cambios\" siguen funcionando.",
-                style = ink(13f, color = Home.Muted),
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            Spacer(Modifier.height(8.dp))
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                list.forEach { r ->
-                    Row(
-                        Modifier.fillMaxWidth().height(60.dp).clickable { onPick(r) }.padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Glyph(LucideIcons.Download, Home.Ink, size = 22.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(r.name, style = ink(16f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                if (r.local) "${r.folder} · ya está aquí: bajar cambios" else r.folder,
-                                style = ink(12f, color = Home.Muted),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** A question in a card: Cancel, or the action. */
-@Composable
-private fun HomeConfirm(text: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    Scrim(onDismiss, Alignment.Center) {
-        Column(
-            Modifier.padding(horizontal = 40.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Home.Sheet).padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(text, style = ink(16f).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
-            Spacer(Modifier.height(20.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(6.dp)).background(Home.Field).clickable(onClick = onDismiss),
-                    contentAlignment = Alignment.Center,
-                ) { Text("Cancel", style = ink(15f, FontWeight.Medium)) }
-                Box(
-                    Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Accent).clickable(onClick = onConfirm),
-                    contentAlignment = Alignment.Center,
-                ) { Text(confirm, style = ink(15f, FontWeight.Medium, Color.White)) }
-            }
-        }
+private fun HomeConfirm(icon: ImageVector, title: String, text: String, confirm: String, danger: Boolean = false, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    FriendlyDialog(icon, title, text, tint = if (danger) Tint.Danger else Tint.Main, onDismiss = onDismiss) {
+        WideButton(confirm, danger = danger, onClick = onConfirm)
+        Spacer(Modifier.height(8.dp))
+        WideButton("Cancel", main = false, onClick = onDismiss)
     }
 }

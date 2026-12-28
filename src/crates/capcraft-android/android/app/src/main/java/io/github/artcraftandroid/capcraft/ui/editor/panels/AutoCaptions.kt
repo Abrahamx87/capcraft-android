@@ -589,7 +589,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
                 ) { Glyph(LucideIcons.X, Palette.Text, size = 24.dp, description = "Close") }
             }
             Card {
-                SheetRow(LucideIcons.ScanText, "Generate from", if (lyrics || voiceOnly) "Only the voice" else "All sound", chevron = !lyrics, open = choosingFrom) {
+                SheetRow(LucideIcons.AudioLines, "Generate from", if (lyrics || voiceOnly) "Only the voice" else "All sound", chevron = !lyrics, open = choosingFrom) {
                     choosingFrom = !choosingFrom; choosing = false; choosingLang = false
                 }
                 if (choosingFrom && !lyrics) {
@@ -671,7 +671,7 @@ fun AutoCaptionsSheet(vm: EditorViewModel, lyrics: Boolean = false) {
             Spacer(Modifier.height(12.dp))
             Card {
                 val m = models.getOrNull(model)
-                SheetRow(LucideIcons.ScanText, "Quality", m?.let(::qualityOf) ?: "…", chevron = true, open = choosing) { choosing = !choosing; choosingLang = false; choosingFrom = false }
+                SheetRow(LucideIcons.Sparkles, "Quality", m?.let(::qualityOf) ?: "…", chevron = true, open = choosing) { choosing = !choosing; choosingLang = false; choosingFrom = false }
                 if (choosing) {
                     models.forEachIndexed { i, option ->
                         Row(
@@ -809,8 +809,7 @@ private fun LookChip(l: CaptionLook, selected: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         if (l.name == "Default") {
-            // "Predeterminado" is long: one line, a little smaller, so it stays inside its tile
-            Text("Default", style = Type.Body.copy(color = Palette.Text, fontSize = 11.sp), maxLines = 1, softWrap = false)
+            Text("Normal", style = Type.Body.copy(color = Palette.Text), maxLines = 1, softWrap = false)
             return@Box
         }
         if (l.lyrics) {

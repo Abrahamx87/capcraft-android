@@ -200,6 +200,7 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
         PanelHost(vm)
         if (vm.recording && vm.prompter.isNotBlank()) Teleprompter(vm.prompter)
         if (vm.toolSearch) ToolSearch(vm) { vm.toolSearch = false }
+        vm.allTools?.let { AllTools(it) { vm.allTools = null } }
         if (vm.fullscreen) FullscreenPreview(vm)
         if (vm.exportSheet) ExportSheet(vm, onExport = ::export)
         if (vm.editingCover) CoverEditor(vm, onClose = { vm.editingCover = false })
@@ -228,7 +229,7 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
             if (background != null && vm.panel == null && !exporting && !vm.exportSheet) {
                 JobBanner(background, onOpen = if (background.kind == "export") ({ exporting = true }) else null)
             }
-            if (!exporting && !vm.fullscreen && vm.panel == null) ProxyBadge(vm.path, Modifier.padding(start = 12.dp))
+            if (!exporting && !vm.fullscreen && vm.panel == null && !vm.exportSheet && vm.allTools == null) ProxyBadge(vm.path, Modifier.padding(start = 12.dp))
         }
         if (exporting) {
             ExportScreen(vm, onClose = { exporting = false }, onHome = { exporting = false; leave() })
@@ -698,11 +699,16 @@ private suspend fun saveCover(vm: EditorViewModel) {
     if (t.durationUs <= 0) return
     withContext(Threads.preview) {
         runCatching {
-            val w = 240
+            val w = 480
             val h = (w * t.height.toFloat() / t.width.toFloat()).roundToInt() / 2 * 2
-            val at = vm.coverAt.coerceIn(0, (t.durationUs - 1).coerceAtLeast(0))
-            val pic = s.frame(at, w.toUInt(), h.coerceAtLeast(2).toUInt(), Motion.STILL)
-            pic.intoBitmap(null)?.let { Media.saveCover(vm.path, it) }
+            val last = (t.durationUs - 1).coerceAtLeast(0)
+            fun at(us: Long) = s.frame(us.coerceIn(0, last), w.toUInt(), h.coerceAtLeast(2).toUInt(), Motion.STILL).intoBitmap(null)
+            val chosen = java.io.File(vm.path, "cover-time.txt").isFile
+            val first = at(vm.coverAt)
+            // a video that opens in black would be a black square in the list: a later frame says more
+            val pic = if (chosen || first == null || !Media.nearlyBlack(first)) first
+            else listOf(t.durationUs / 10, t.durationUs / 4, t.durationUs / 2).firstNotNullOfOrNull { us -> at(us)?.takeIf { !Media.nearlyBlack(it) } } ?: first
+            pic?.let { Media.saveCover(vm.path, it) }
         }
     }
 }

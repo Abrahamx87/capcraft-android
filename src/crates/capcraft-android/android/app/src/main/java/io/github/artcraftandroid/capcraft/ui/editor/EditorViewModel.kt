@@ -757,6 +757,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     var exportMbps: Int? by mutableStateOf(null)
     /** The export settings sheet is down. */
     var exportSheet by mutableStateOf(false)
+    /** Every tool of the bar, laid out in a sheet by groups; null while it is closed. */
+    var allTools: List<Tool>? by mutableStateOf(null)
     /** The export makes a GIF rather than a video. */
     var exportGif by mutableStateOf(false)
     /** The export a still of the frame under the playhead, as a picture, rather than a video or GIF. */
