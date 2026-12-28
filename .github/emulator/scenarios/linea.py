@@ -111,7 +111,7 @@ def run(d):
     d.swipe(right + 18, LANE, right - 132, LANE, 600)
     time.sleep(1.5)
     now = orange(d, "recortado")
-    must(100 < right - now[0][1] < 170, "arrastrar la orilla recorta")
+    must(125 < right - now[0][1] < 160, "arrastrar la orilla recorta, sin perder el arranque del dedo")
 
     # la copia queda elegida y su tirador tapa el final del primero: tocarlo ahí elige el primero
     scroll_tap(d, "Duplicar")
