@@ -19,7 +19,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 
 use concat_core::frame::Frame;
 use concat_core::shader::RevealMap;
@@ -93,7 +94,8 @@ fn rects_of(words: &[WordRect]) -> Arc<Vec<(i32, i32, u32, u32)>> {
 pub struct Titles {
     dir: PathBuf,
     /// The system's faces plus the project's files, loaded once each.
-    fonts: Mutex<Option<Fonts>>,
+    /// Read by as many painters as there are; written only to load one.
+    fonts: RwLock<Option<Fonts>>,
     loaded_files: Mutex<HashSet<String>>,
     /// What is known to be on disk, by key.
     memo: Mutex<HashMap<u64, Art>>,
@@ -215,7 +217,7 @@ impl Titles {
         sweep(&dir, TITLES_KEPT);
         Titles {
             dir,
-            fonts: Mutex::new(None),
+            fonts: RwLock::new(None),
             loaded_files: Mutex::new(HashSet::new()),
             memo: Mutex::new(HashMap::new()),
             live: Mutex::new(LivePaintings::new(LIVE_BYTES, LIVE_CEILING)),
@@ -236,6 +238,63 @@ impl Titles {
         self.clips_with(project, width, height, false, &|clip| {
             time >= clip.start && time < clip.start + clip.duration
         })
+    }
+
+    /// [`Titles::clips`] without the wait: the titles `now` asks for are
+    /// painted here, and of the rest only those painted already are in the
+    /// list. The second answer is whether that was all of them;
+    /// [`Titles::paint_all`] is what paints the missing ones.
+    pub fn clips_ready(
+        &self,
+        project: &Project,
+        width: u32,
+        height: u32,
+        now: &dyn Fn(&concat_project::model::Clip) -> bool,
+    ) -> (Vec<TitleClip>, bool) {
+        let whole = std::cell::Cell::new(true);
+        let clips = self.clips_with(project, width, height, false, &|clip| {
+            if now(clip) {
+                return true;
+            }
+            let known = with_painting(clip, |painting| self.known(project, painting, width, height));
+            if known == Some(false) {
+                whole.set(false);
+            }
+            known == Some(true)
+        });
+        (clips, whole.get())
+    }
+
+    /// Paints every title and shape on the active timeline that is not
+    /// painted yet, several at once, and comes back when they are done or
+    /// `stop` says to leave it.
+    pub fn paint_all(&self, project: &Project, width: u32, height: u32, stop: &(dyn Fn() -> bool + Sync)) {
+        let clips: Vec<_> = project
+            .active()
+            .clips
+            .iter()
+            .filter(|clip| matches!(clip.kind, ModelClipKind::Text | ModelClipKind::Shape))
+            .collect();
+        // half the cores, so the picture and the hand on it keep theirs
+        let painters = std::thread::available_parallelism()
+            .map_or(1, |cores| cores.get() / 2)
+            .clamp(1, 4);
+        let next = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..painters {
+                scope.spawn(|| {
+                    while !stop() {
+                        let Some(clip) = clips.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                            break;
+                        };
+                        // one that will not paint is said where it is shown
+                        let _ = with_painting(clip, |painting| {
+                            self.painted(project, painting, width, height).is_ok()
+                        });
+                    }
+                });
+            }
+        });
     }
 
     /// [`Titles::clips`] for a monitor showing a change as it is made:
@@ -451,9 +510,7 @@ impl Titles {
         let rendered = match painting {
             Painting::Title(style) => {
                 let title = title_style(style);
-                let mut fonts = self.fonts.lock().unwrap_or_else(|e| e.into_inner());
-                let fonts = self.fonts_for(project, &mut fonts);
-                concat_text::render_frame(fonts, &title, width, height)
+                self.with_fonts(project, |fonts| concat_text::render_frame(fonts, &title, width, height))
                     .map_err(|error| error.to_string())?
             }
             Painting::Shape(style) => {
@@ -515,16 +572,13 @@ impl Titles {
         let rendered = match painting {
             Painting::Title(style) => {
                 let title = title_style(style);
-                let mut fonts = self.fonts.lock().unwrap_or_else(|e| e.into_inner());
-                let fonts = self.fonts_for(project, &mut fonts);
-                concat_text::render(fonts, &title, width, height)
+                self.with_fonts(project, |fonts| concat_text::render(fonts, &title, width, height))
                     .map_err(|error| error.to_string())?
             }
             Painting::Shape(style) => concat_text::render_shape(&shape_style(style), width, height)
                 .map_err(|error| error.to_string())?,
         };
         std::fs::create_dir_all(&self.dir).map_err(|error| error.to_string())?;
-        std::fs::write(&png, &rendered.png).map_err(|error| error.to_string())?;
         let art = Art {
             block: (rendered.block_width, rendered.block_height),
             offset: (rendered.block_dx, rendered.block_dy),
@@ -550,21 +604,63 @@ impl Titles {
                 words.join(",")
             ),
         );
+        // The picture last, and whole: put in place under its name only once
+        // written, so another painter (or a reader) never meets half a file.
+        static PART: AtomicUsize = AtomicUsize::new(0);
+        let part = self.dir.join(format!(
+            "{key:016x}.{}.part",
+            PART.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::write(&part, &rendered.png).map_err(|error| error.to_string())?;
+        std::fs::rename(&part, &png).map_err(|error| error.to_string())?;
         self.remember(key, art.clone());
         Ok((png, art))
     }
 
-    /// The faces, loaded once, with the project's own files added - each
-    /// loaded once for the process.
-    fn fonts_for<'a>(&self, project: &Project, held: &'a mut Option<Fonts>) -> &'a Fonts {
-        let fonts = held.get_or_insert_with(Fonts::new);
-        let mut loaded = self.loaded_files.lock().unwrap_or_else(|e| e.into_inner());
-        for font in &project.fonts {
-            if !font.path.is_empty() && loaded.insert(font.path.clone()) {
-                fonts.add_file(Path::new(&font.path));
+    /// Runs `paint` with the faces, loaded once, the project's own files
+    /// added - each loaded once for the process. Several titles may be
+    /// painting at the same time.
+    fn with_fonts<R>(&self, project: &Project, paint: impl FnOnce(&Fonts) -> R) -> R {
+        {
+            let held = self.fonts.read().unwrap_or_else(|e| e.into_inner());
+            if let Some(fonts) = held.as_ref() {
+                let loaded = self.loaded_files.lock().unwrap_or_else(|e| e.into_inner());
+                let ready = project
+                    .fonts
+                    .iter()
+                    .all(|font| font.path.is_empty() || loaded.contains(&font.path));
+                drop(loaded);
+                if ready {
+                    return paint(fonts);
+                }
             }
         }
-        fonts
+        {
+            let mut held = self.fonts.write().unwrap_or_else(|e| e.into_inner());
+            let fonts = held.get_or_insert_with(Fonts::new);
+            let mut loaded = self.loaded_files.lock().unwrap_or_else(|e| e.into_inner());
+            for font in &project.fonts {
+                if !font.path.is_empty() && loaded.insert(font.path.clone()) {
+                    fonts.add_file(Path::new(&font.path));
+                }
+            }
+        }
+        let held = self.fonts.read().unwrap_or_else(|e| e.into_inner());
+        match held.as_ref() {
+            Some(fonts) => paint(fonts),
+            // never emptied once filled, just above
+            None => paint(&Fonts::new()),
+        }
+    }
+
+    /// What is known of a painting without painting it.
+    fn known(&self, project: &Project, painting: Painting<'_>, width: u32, height: u32) -> bool {
+        let key = key_of(project, painting, width, height);
+        self.memo
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(&key)
+            && self.dir.join(format!("{key:016x}.png")).is_file()
     }
 
     fn remember(&self, key: u64, art: Art) {
@@ -572,6 +668,19 @@ impl Titles {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(key, art);
+    }
+}
+
+/// Runs `with` on what `clip` paints; `None` for a clip that is no title or
+/// shape.
+fn with_painting<R>(
+    clip: &concat_project::model::Clip,
+    with: impl FnOnce(Painting<'_>) -> R,
+) -> Option<R> {
+    match clip.kind {
+        ModelClipKind::Text => Some(with(Painting::Title(&clip.text.clone().unwrap_or_default()))),
+        ModelClipKind::Shape => Some(with(Painting::Shape(&clip.shape.clone().unwrap_or_default()))),
+        _ => None,
     }
 }
 
@@ -619,7 +728,7 @@ fn key_of(project: &Project, painting: Painting<'_>, width: u32, height: u32) ->
 /// How many painted titles the directory keeps. Each is a frame-sized PNG -
 /// larger for a title whose ink runs past the frame - mostly transparent, so this is tens of megabytes at most; above it the
 /// oldest go, and a title that is still in use paints again.
-const TITLES_KEPT: usize = 400;
+const TITLES_KEPT: usize = 1200;
 
 /// Removes the oldest painted titles until `keep` remain. Sidecars go with
 /// their PNGs. Best effort throughout: a file that will not go is left.
@@ -680,7 +789,7 @@ fn read_block(side: &Path, width: u32, height: u32) -> Option<Art> {
         ),
         offset: (offset("x"), offset("y")),
         canvas,
-        reveal: Arc::new(RevealMap::from_rects(canvas.0, canvas.1, &rects)),
+        reveal: revealed(canvas.0, canvas.1, &rects),
         rects: Arc::new(rects),
     })
 }
@@ -700,7 +809,18 @@ fn reveal_of(words: &[WordRect], width: u32, height: u32) -> Arc<RevealMap> {
         .iter()
         .map(|w| (w.x, w.y, w.width, w.height))
         .collect();
-    Arc::new(RevealMap::from_rects(width, height, &rects))
+    revealed(width, height, &rects)
+}
+
+/// The reveal map of `rects`. One word, or none, comes in at once: its map
+/// is the same value all over, which four pixels say as well as the two
+/// megabytes of a whole frame - and a song has hundreds of them.
+fn revealed(width: u32, height: u32, rects: &[(i32, i32, u32, u32)]) -> Arc<RevealMap> {
+    Arc::new(if rects.len() > 1 {
+        RevealMap::from_rects(width, height, rects)
+    } else {
+        RevealMap::from_rects(2, 2, &[])
+    })
 }
 
 /// The document's style, field for field, in the painter's terms.

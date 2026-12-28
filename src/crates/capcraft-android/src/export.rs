@@ -134,6 +134,14 @@ impl MobileSession {
         &self,
         settings: &ExportSettings,
     ) -> Result<concat_export::ExportRequest, MobileError> {
+        // the titles at the file's size first, several at once and without
+        // holding the project: at 4K they are none of the preview's
+        if let Ok(context) = context() {
+            let (project, canvas) =
+                self.with_session(|session| Ok((session.project().clone(), session.settings())))?;
+            let size = export_size(canvas.width, canvas.height, settings.resolution);
+            context.titles.paint_all(&project, size[0], size[1], &|| false);
+        }
         self.with_session(|session| {
             let canvas = session.settings();
             let size = export_size(canvas.width, canvas.height, settings.resolution);
