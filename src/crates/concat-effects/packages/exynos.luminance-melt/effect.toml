@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.luminance-melt"
+name = "Luminance Melt"
+kind = "transition"
+category = "Dissolve"
+order = -932
+description = "The outgoing image melts away in noisy vertical streaks, depending on its brightness"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "dissolve"

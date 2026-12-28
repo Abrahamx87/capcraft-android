@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.spectrum"
+name = "Spectrum"
+kind = "transition"
+category = "Light"
+order = -947
+description = "The outgoing picture is squeezed into a slit of light that a prism spreads out into a rainbow across the whole frame; then the rainbow is gathered back into white light, and it is the incoming picture"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.dreamy-zoom"
+name = "Dreamy Zoom"
+kind = "transition"
+category = "Zoom"
+order = -994
+description = "Zooms and rotates into a bright flash, then out to the incoming image"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "zoomin"

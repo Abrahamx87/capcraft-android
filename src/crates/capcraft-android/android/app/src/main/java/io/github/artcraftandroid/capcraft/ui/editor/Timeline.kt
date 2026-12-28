@@ -137,6 +137,8 @@ private fun foldColour(kind: RowKind): Color = when (kind) {
  * selected clip off the main track keeps its own kind open the same way. Null when nothing folds.
  */
 private fun openKinds(vm: EditorViewModel): Set<RowKind>? {
+    // few lanes all fit: each keeps its place whatever is open or selected, and nothing jumps under the finger
+    if (fewLanes(vm)) return null
     // several chosen together: the lanes they sit on stay open, so their handles can be reached
     vm.chosen?.takeIf { it.isNotEmpty() }?.let { set ->
         val kinds = vm.timeline?.rows?.filter { row -> row.clips.any { it.id in set } }?.map { it.kind }.orEmpty().toSet()
@@ -149,6 +151,9 @@ private fun openKinds(vm: EditorViewModel): Set<RowKind>? {
     row?.let { return setOf(it) }
     return groupKinds(vm)
 }
+
+/** Whether the lanes under the main track are few enough to stand one by one, always. */
+private fun fewLanes(vm: EditorViewModel): Boolean = (vm.timeline?.rows?.count { it.kind != RowKind.MAIN } ?: 0) <= Track.MANY
 
 private fun groupKinds(vm: EditorViewModel): Set<RowKind>? = when (val level = vm.dock.lastOrNull().takeIf { vm.panel != Panel.LyricGuide }) {
     // la Guía de letra llena los textos: todas sus filas a la vista
@@ -383,7 +388,8 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
 
     val timeline = vm.timeline
     // with nothing open, one row per kind; a group or a selection opens its kind's lanes
-    val resting = openKinds(vm) == null
+    // (few lanes stand apart: laid over each other, a long title showed only in the gaps between the captions on it)
+    val resting = openKinds(vm) == null && !fewLanes(vm)
     val rows = remember(timeline, resting) {
         timeline?.rows?.let(::orderedRows)?.let { if (resting) mergedRows(it) else it }.orEmpty()
     }
@@ -1152,7 +1158,8 @@ private fun DrawScope.drawClip(
             drawRoundRect(Palette.AudioClip, inner.topLeft, inner.size, CornerRadius(radius))
             clipRectRounded(inner, radius) {
                 drawWave(vm, clip, inner, layout)
-                drawLabel(clip.name, musicIcon, inner, measurer, dp)
+                // named at its start only, and it scrolls away with it: held in sight it covered the wave
+                drawLabel(soundName(clip.name), musicIcon, inner, measurer, dp, stays = false)
             }
             // fades: the silence shaded off, with the ramp drawn
             clipRectRounded(inner, radius) {
@@ -1259,34 +1266,35 @@ private fun DrawScope.drawChip(
     return x + m.size.width + 12 * dp
 }
 
+/** A sound's name without its ending; one that is only a code, as downloads and imports have, says nothing and is left as "Audio". */
+private fun soundName(name: String): String {
+    val bare = name.substringBeforeLast('.')
+    val code = bare.length >= 16 && ' ' !in bare && bare.count { it.isDigit() } >= 4 && bare.none { it.isLowerCase() && it !in 'a'..'f' }
+    return if (code) io.github.artcraftandroid.capcraft.ui.i18n.Es.t("Audio") else bare
+}
+
 private fun DrawScope.drawLabel(
     text: String,
     icon: androidx.compose.ui.graphics.vector.VectorPainter?,
     r: Rect,
     measurer: androidx.compose.ui.text.TextMeasurer,
     dp: Float,
+    stays: Boolean = true,
 ) {
     val s = if (icon == null) -2 * dp else 13 * dp
-    val left = max(r.left, 0f) + 6 * dp
+    val left = (if (stays) max(r.left, 0f) else r.left) + 6 * dp
+    if (left + 200 * dp < 0f) return
     if (icon != null) {
         translate(left, r.top + (r.height - s) / 2) {
             with(icon) { draw(Size(s, s), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White)) }
         }
     }
-    val room = (r.right - left - s - 10 * dp).coerceAtMost(MAX_LABEL_PX).roundToInt()
-    if (room <= 8) return
-    val style = TextStyle(color = Color.White, fontSize = 11.sp)
-    // whole when it fits; else cut in steps, as the room shrinks a pixel at a time while the clip slides off
-    val whole = measurer.measure(text, style, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
-    val stepPx = (8 * dp).roundToInt().coerceAtLeast(1)
-    val m = if (whole.size.width <= room) whole else measurer.measure(
-        text,
-        style,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        constraints = androidx.compose.ui.unit.Constraints(maxWidth = if (room > stepPx) room / stepPx * stepPx else room),
-    )
-    drawText(m, topLeft = Offset(left + s + 4 * dp, r.top + (r.height - m.size.height) / 2))
+    val room = r.right - left - s - 5 * dp
+    if (room <= 4 * dp) return
+    // as much of the words as fits, cut at the clip's edge: dots took the room of two or three letters
+    val m = measurer.measure(text.take(160), TextStyle(color = Color.White, fontSize = 11.sp), maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+    val at = Offset(left + s + 4 * dp, r.top + (r.height - m.size.height) / 2)
+    if (m.size.width <= room) drawText(m, topLeft = at) else clipRect(at.x, r.top, r.right - 1 * dp, r.bottom) { drawText(m, topLeft = at) }
 }
 
 /** A clip's pictures: square tiles from a filmstrip of its stretch of the file. */
@@ -1349,12 +1357,14 @@ private fun DrawScope.drawWave(vm: EditorViewModel, clip: ClipView, r: Rect, lay
     val mid = r.top + r.height / 2
     // Bars on whole pixels, of a whole width: at a fraction of a pixel each is smeared across two, and as
     // the timeline scrolls the smear changes from frame to frame, which shimmers.
-    val barW = max(1f, (w * 0.6f).roundToInt().toFloat())
+    // side by side with no gaps, and measured against its own loudest moment, so a quiet file shows its beats too
+    val barW = ceil(w) + 1f
+    val loudest = (wave.maxOrNull() ?: 1f).coerceAtLeast(0.05f)
     val firstBar = (-r.left / w).toInt().coerceIn(0, wave.size)
     val lastBar = ((layout.width - r.left) / w).toInt().coerceIn(-1, wave.size - 1)
     for (i in firstBar..lastBar) {
         val x = r.left + i * w
-        val h = (wave[i] * (r.height - 6 * dp) * (clip.volume.toFloat().coerceIn(0f, 2f) / 2f + 0.5f)).coerceAtLeast(1 * dp)
+        val h = (wave[i] / loudest * (r.height - 5 * dp) * (clip.volume.toFloat().coerceIn(0f, 2f) / 2f + 0.5f)).coerceAtLeast(1 * dp)
         drawRect(Palette.AudioWave, Offset(x.roundToInt().toFloat(), mid - h / 2), Size(barW, h))
     }
 }

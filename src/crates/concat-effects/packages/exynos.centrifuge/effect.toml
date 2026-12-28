@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.centrifuge"
+name = "Centrifuge"
+kind = "transition"
+category = "Spin"
+order = -955
+description = "The outgoing picture is spun like a sample in a centrifuge and separates by weight: its darkest parts let go first and are flung outward in curving spiral streaks, lighter and lighter parts follow, and the incoming picture shows where they left"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "radial"

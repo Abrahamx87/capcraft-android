@@ -328,6 +328,23 @@ mod tests {
         assert!(error.contains("NaN"), "{error}");
     }
 
+    /// A project keeps the id of the transition it was given for good: taken out of the pickers one must
+    /// still be drawn, or the cut goes hard with nothing said.
+    #[test]
+    fn transitions_out_of_the_picker_still_resolve() {
+        for id in [
+            "capcraft.fade-black",
+            "capcraft.blinds",
+            "concat.fade-black",
+            "concat.blur-dissolve",
+            "concat.zoom-transition",
+            "exynos.whip-pan",
+        ] {
+            let package = Catalogue::builtin().get(id);
+            assert!(package.is_some_and(|package| package.transition().is_some()), "{id}");
+        }
+    }
+
     #[test]
     fn built_in_ids_are_namespaced_and_bare_aliases_still_resolve() {
         let catalogue = Catalogue::builtin();

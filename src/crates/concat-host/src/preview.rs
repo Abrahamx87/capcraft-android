@@ -25,10 +25,10 @@ use concat_project::DocumentSettings;
 use concat_project::model::ColorSpace;
 
 /// How far ahead of the playhead playback opens the file a cut leads to;
-/// see [`Monitor::prefetch`]. A second and a half: opening a long-GOP HEVC
+/// see [`Monitor::prefetch`]. Two seconds: opening a long-GOP HEVC
 /// file at an offset decodes from its last whole picture, which can take
 /// a few hundred milliseconds.
-const NEXT_CUT: f64 = 1.5;
+const NEXT_CUT: f64 = 2.0;
 
 /// A frame request: the instant and the size, with the clips coming from
 /// the session that owns them.
@@ -401,6 +401,16 @@ impl Monitor {
             1.0 / fps,
             moments,
         );
+    }
+
+    /// Lets every file read early be read early again. A picture at rest warms the files a play from it
+    /// would need, but by the time play is pressed others may have taken their readers: counted as sent,
+    /// they were not opened anew, and the cut froze until they were.
+    pub fn forget_early(&self) {
+        self.early
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
     }
 
     /// Forgets the kept plan, so the next frame builds it again: for when

@@ -31,6 +31,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.drawText
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -278,10 +280,10 @@ private fun TopBar(vm: EditorViewModel, onClose: () -> Unit, onExport: () -> Uni
         Box(
             Modifier
                 .height(32.dp)
-                .width(65.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .background(Palette.Accent)
-                .clickable(onClick = onExport),
+                .clickable(onClick = onExport)
+                .padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text("Export", style = Type.BodyStrong.copy(color = Palette.OnAccent, fontSize = 15.sp, fontWeight = FontWeight.Medium))
@@ -534,7 +536,7 @@ private fun PlayBar(vm: EditorViewModel, usual: Float, tallest: Float) {
             }
         }
         Box(Modifier.size(44.dp).clickable { vm.togglePlay() }, contentAlignment = Alignment.Center) {
-            Glyph(if (vm.playing) LucideIcons.Pause else LucideIcons.Play, Palette.DockText, size = 28.dp, description = if (vm.playing) "Pause" else "Play")
+            if (vm.playing) PauseBars() else Glyph(LucideIcons.Play, Palette.DockText, size = 25.dp, description = "Play")
         }
         Row(Modifier.weight(1f), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             val canUndo = t?.canUndo == true
@@ -568,6 +570,21 @@ private fun PlayBar(vm: EditorViewModel, usual: Float, tallest: Float) {
             Box(Modifier.size(36.dp).clickable(enabled = canRedo) { vm.stop(); vm.step(back = false) }, contentAlignment = Alignment.Center) {
                 Glyph(LucideIcons.Redo2, if (canRedo) Palette.DockText else Palette.Disabled, size = 23.dp, description = "Redo")
             }
+        }
+    }
+}
+
+/** Pause as two slim bars: the outlined icon read as a pair of boxes. */
+@Composable
+private fun PauseBars() {
+    androidx.compose.foundation.Canvas(
+        Modifier.size(25.dp).semantics { contentDescription = "Pause" },
+    ) {
+        val w = 2.2f.dp.toPx()
+        val half = 4.6f.dp.toPx()
+        val tall = 7.5f.dp.toPx()
+        for (x in listOf(center.x - half, center.x + half)) {
+            drawLine(Palette.DockText, Offset(x, center.y - tall), Offset(x, center.y + tall), w, androidx.compose.ui.graphics.StrokeCap.Round)
         }
     }
 }

@@ -29,8 +29,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val FROM = Color(0xFF2EC4D6)
-private val TO = Color(0xFFE5487A)
+private val FROM = Color(0xFF2A3A4A)
+private val TO = Color(0xFF4A2A3A)
 
 /** How a transition package moves, judged from its id, for drawing its tile. */
 private enum class Motion { Fade, Flash, Wipe, Clock, Iris, Push, Slide, Zoom, Spin, Cube, Glitch }
@@ -77,13 +77,15 @@ fun TransitionGlyph(
                 1f,
                 infiniteRepeatable(
                     keyframes {
-                        durationMillis = 1800
+                        durationMillis = 1500
                         0f at 0
-                        0f at 350
-                        1f at 1450
-                        1f at 1800
+                        0f at 250
+                        1f at 1150
+                        1f at 1500
                     },
                     RepeatMode.Restart,
+                    // each at its own moment: in step, the whole shelf stood still showing one same picture
+                    androidx.compose.animation.core.StartOffset(Math.floorMod(id.hashCode(), 1500), androidx.compose.animation.core.StartOffsetType.FastForward),
                 ),
                 label = "t",
             )

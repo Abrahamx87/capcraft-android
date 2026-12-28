@@ -1216,7 +1216,12 @@ impl MobileSession {
             warm.moving = true;
             // what play would read, so the readers it needs are the ones warmed
             warm.proxy = true;
-            std::thread::spawn(move || monitor.prefetch(clips, &settings, warm, ahead));
+            std::thread::spawn(move || {
+                monitor.prefetch(clips, &settings, warm, ahead);
+                if motion == Motion::Still {
+                    monitor.forget_early();
+                }
+            });
         }
         Ok(Picture {
             width,

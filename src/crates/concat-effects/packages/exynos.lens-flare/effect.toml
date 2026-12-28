@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.lens-flare"
+name = "Lens Flare"
+kind = "transition"
+category = "Light"
+order = -991
+description = "A bright light sweeps across the frame and flares the lens: a long thin horizontal streak, a glowing core and a trail of colored ghost reflections; at its peak the incoming image spreads out from the light under its glare"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

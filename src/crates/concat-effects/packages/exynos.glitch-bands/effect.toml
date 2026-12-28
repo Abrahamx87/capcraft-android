@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.glitch-bands"
+name = "Glitch Bands"
+kind = "transition"
+category = "Glitch"
+order = -945
+description = "A crossfade with glitchy horizontal bands and color shifts"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "pixelize"

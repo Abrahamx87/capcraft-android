@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.camera-shake"
+name = "Camera Shake Pro"
+kind = "transition"
+category = "Slide"
+order = -983
+description = "The camera jolts violently in random directions, with motion blur and color fringes along each jolt; the cut happens at the peak of the shake, which then settles on the incoming image"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "slideleft"

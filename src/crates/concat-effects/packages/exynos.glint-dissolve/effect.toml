@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.glint-dissolve"
+name = "Glint Dissolve"
+kind = "transition"
+category = "Light"
+order = -951
+description = "The bright points of the outgoing image sparkle into crisp four-point star glints that swell and twinkle up to the cut, then shrink back into the highlights of the incoming image, which stays sharp"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fadewhite"

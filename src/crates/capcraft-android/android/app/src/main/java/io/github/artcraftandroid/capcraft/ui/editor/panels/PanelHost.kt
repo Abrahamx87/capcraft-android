@@ -1009,8 +1009,9 @@ internal fun cutFrame(c: io.github.artcraftandroid.capcraft.core.ClipView, end: 
 @Composable
 private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
     val clip = vm.clip(clipId) ?: run { vm.panel = null; return }
-    // only the Exynos catalogue is shown; the few old transitions the engine and its tests lean on stay out of sight
-    val packages = rememberPackages("transition").filter { it.id.startsWith("exynos.") }
+    // only the current catalogue is offered; the older ones stay in the engine for the projects that have them
+    val known = rememberPackages("transition")
+    val packages = remember(known) { known.filter { it.id.startsWith("exynos.cc-") } }
     val json = remember(clip.json) { vm.clipJson(clip.id)?.optJSONObject("transitionIn") }
     val main = vm.timeline?.rows?.firstOrNull { it.kind == RowKind.MAIN }
     val at = main?.clips?.indexOfFirst { it.id == clipId } ?: -1
@@ -1023,6 +1024,11 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
     var chosen by remember(clipId) { mutableStateOf(json?.optString("id")?.takeIf { it.isNotEmpty() }) }
     // the sheet stands tall for browsing and sinks once one is chosen, to show it on the picture
     var browsing by remember(clipId) { mutableStateOf(chosen == null) }
+    // the one the cut came with leads the shelf, ringed, so what is on it is seen without looking for it
+    val had = remember(clipId) { chosen }
+    // whether a choice goes to every cut
+    var toAll by remember(clipId) { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var tab by remember { mutableIntStateOf(0) }
     val categories = remember(packages) {
@@ -1032,21 +1038,17 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var keptTab by remember { mutableStateOf(false) }
     val kept = remember(Favorites.version.intValue) { Favorites.of(context, "transition") }
-    val shown = remember(packages, query, tab, categories, keptTab, kept) {
+    val shown = remember(known, packages, had, query, tab, categories, keptTab, kept) {
         when {
             query.isNotBlank() -> packages.filter { io.github.artcraftandroid.capcraft.ui.i18n.Es.hit(it.name, query) }
-            keptTab -> packages.filter { it.id in kept }
-            tab == 0 -> packages
+            keptTab -> known.filter { it.id in kept }
+            tab == 0 -> known.filter { it.id == had } + packages.filter { it.id != had }
             else -> packages.filter { it.category == categories.getOrNull(tab) }
         }
     }
-    // the frames either side of the cut, once they are made
-    @Suppress("UNUSED_VARIABLE") val thumbs = Thumbs.version.intValue
     @Suppress("UNUSED_VARIABLE") val tiles = TransitionTiles.version.intValue
-    val fromBitmap = before?.let { cutFrame(it, end = true) }
-    val toBitmap = after?.let { cutFrame(it, end = false) }
-    val from = remember(fromBitmap) { fromBitmap?.asImageBitmap() }
-    val to = remember(toBitmap) { toBitmap?.asImageBitmap() }
+    val from = remember { TransitionTiles.day.asImageBitmap() }
+    val to = remember { TransitionTiles.night.asImageBitmap() }
     fun applyTo(id: String?, d: Float, all: Boolean) {
         val value: Any = if (id == null) JSONObject.NULL else JSONObject().put("id", id).put("duration", d.toDouble())
         val targets = if (all) main?.clips?.drop(1)?.map { it.id } ?: return else listOf(clipId)
@@ -1054,27 +1056,55 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
         targets.forEach { batch.put(JSONObject().put("op", "updateClip").put("clipId", it).put("patch", JSONObject().put("transitionIn", value))) }
         vm.edit { applyBatch(batch.toString()) }
         // the cut then plays on the picture, as CapCut does when one is chosen
-        if (id != null && !all) {
+        if (id != null) {
             val into = vm.clip(clipId)
             if (into != null) vm.previewCut(into.startUs, (d * 1_000_000L).toLong())
         }
     }
     PanelFrame("Transitions", vm, tall = !browsing, towering = browsing, titleOnTop = true, header = {
-        SearchField(query, { query = it }, "Search transitions")
-    }) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.padding(start = 10.dp).size(36.dp).clickable { keptTab = true; query = "" }, contentAlignment = Alignment.Center) {
-                Glyph(LucideIcons.Bookmark, if (keptTab && query.isBlank()) Palette.Text else Palette.TextSecondary, size = 19.dp, description = "Favorites")
-            }
-            Box(Modifier.weight(1f)) {
-                Tabs(categories, if (query.isBlank() && !keptTab) tab else -1) {
-                    tab = it
-                    keptTab = false
-                    query = ""
+        // one bar for it all: the magnifier, the bookmark and the shelves, so the tiles have the room
+        if (searching) {
+            SearchField(query, { query = it }, "Search transitions", autoFocus = true)
+            androidx.activity.compose.BackHandler { searching = false; query = "" }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.padding(start = 6.dp).size(40.dp).clickable { searching = true; browsing = true }, contentAlignment = Alignment.Center) {
+                    Glyph(LucideIcons.Search, Palette.DockText, size = 20.dp, description = "Search transitions")
+                }
+                Box(Modifier.size(36.dp).clickable { keptTab = true }, contentAlignment = Alignment.Center) {
+                    Glyph(LucideIcons.Bookmark, if (keptTab) Palette.Text else Palette.TextSecondary, size = 19.dp, description = "Favorites")
+                }
+                Box(Modifier.weight(1f)) {
+                    Tabs(categories, if (keptTab) -1 else tab) {
+                        tab = it
+                        keptTab = false
+                    }
                 }
             }
         }
-        Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 2.dp).size(24.dp, 3.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF4A4A4A)))
+    }) {
+        Row(
+            Modifier
+                .padding(start = 12.dp, top = 6.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .clickable {
+                    toAll = !toAll
+                    if (toAll && chosen != null) {
+                        applyTo(chosen, duration, true)
+                        vm.message = "Applied to all"
+                    }
+                }
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(18.dp).clip(CircleShape)
+                    .then(if (toAll) Modifier.background(Palette.Accent) else Modifier.border(1.5.dp, Palette.TextSecondary, CircleShape)),
+                contentAlignment = Alignment.Center,
+            ) { if (toAll) Glyph(LucideIcons.Check, Palette.OnAccent, size = 13.dp) }
+            Spacer(Modifier.width(8.dp))
+            Text("Apply to all", style = Type.Body.copy(color = Palette.Text))
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val none = if (query.isBlank() && !keptTab) 1 else 0
             if (keptTab && query.isBlank() && shown.isEmpty()) {
@@ -1082,7 +1112,7 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
             }
             ChoiceGrid(shown.size + none, Modifier.fillMaxSize()) { i ->
                 if (i < none) {
-                    GridTile("None", chosen == null, onClick = { chosen = null; applyTo(null, duration, false) }) {
+                    GridTile("None", chosen == null, onClick = { chosen = null; applyTo(null, duration, toAll) }) {
                         Glyph(LucideIcons.CircleSlash, Palette.TextSecondary, size = 26.dp)
                     }
                 } else {
@@ -1093,12 +1123,12 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
                         onClick = {
                             chosen = p.id
                             browsing = false
-                            applyTo(p.id, duration, false)
+                            applyTo(p.id, duration, toAll)
                         },
                         onLongClick = { vm.message = if (Favorites.toggle(context, "transition", p.id)) "Added to favorites" else "Removed from favorites" },
                     ) {
-                        val real = if (fromBitmap != null && toBitmap != null) TransitionTiles.frames(p.id, fromBitmap, toBitmap) else null
-                        val waiting = real == null && fromBitmap != null && toBitmap != null && !TransitionTiles.failed(p.id, fromBitmap, toBitmap)
+                        val real = TransitionTiles.frames(p.id, TransitionTiles.day, TransitionTiles.night)
+                        val waiting = real == null && !TransitionTiles.failed(p.id, TransitionTiles.day, TransitionTiles.night)
                         TransitionGlyph(p.id, playing = true, from = from, to = to, modifier = Modifier.fillMaxSize(), real = real, waiting = waiting)
                         if (p.id in kept) {
                             Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
@@ -1108,25 +1138,6 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
                     }
                 }
             }
-            if (chosen != null) {
-                Row(
-                    Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(12.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color(0xF2333333))
-                        .clickable {
-                            applyTo(chosen, duration, true)
-                            vm.message = "Applied to all"
-                        }
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Glyph(LucideIcons.Layers, Palette.Text, size = 16.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Apply to all", style = Type.Body.copy(color = Palette.Text))
-                }
-            }
         }
         if (chosen != null) {
             Row(
@@ -1134,7 +1145,7 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("0.1s", style = Type.Small.copy(color = Palette.TextSecondary))
-                CapSlider(duration, 0.1f..longest, { "%.1fs".format(it) }, { duration = it }, { applyTo(chosen, duration, false) }, Modifier.weight(1f).padding(horizontal = 12.dp))
+                CapSlider(duration, 0.1f..longest, { "%.1fs".format(it) }, { duration = it }, { applyTo(chosen, duration, toAll) }, Modifier.weight(1f).padding(horizontal = 12.dp))
                 Text("%.1fs".format(longest), style = Type.Small.copy(color = Palette.TextSecondary))
             }
         }

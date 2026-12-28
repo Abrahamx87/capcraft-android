@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.warp-speed"
+name = "Warp Speed"
+kind = "transition"
+category = "Zoom"
+order = -975
+description = "The camera jumps to light speed: star streaks shoot out from the center and stretch longer and longer while the outgoing image is pulled into a radial smear, then after a flash the incoming image emerges from the center as the streaks shrink back"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "zoomin"

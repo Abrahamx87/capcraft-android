@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.shatter"
+name = "Shatter"
+kind = "transition"
+category = "Dissolve"
+order = -929
+description = "The outgoing image cracks like a pane of glass from an impact point, then its shards break loose from the impact outward, tumbling in 3D and falling away with gravity to reveal the incoming image behind"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "dissolve"

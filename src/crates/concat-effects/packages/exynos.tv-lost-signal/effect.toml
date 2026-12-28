@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.tv-lost-signal"
+name = "Tv Lost Signal"
+kind = "transition"
+category = "Glitch"
+order = -943
+description = "A crossfade with drifting tracking lines and tearing, like a TV losing its signal"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "pixelize"

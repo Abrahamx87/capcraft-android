@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.lens-push"
+name = "Lens Push"
+kind = "transition"
+category = "Slide"
+order = -986
+description = "The incoming image pushes the outgoing one out of frame as if seen through a wide-angle lens: the frame bulges and bends the seam while the images speed past, with motion blur, color fringes toward the edges and a light vignette, then flattens back as the push lands"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "slideleft"

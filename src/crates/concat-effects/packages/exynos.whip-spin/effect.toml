@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.whip-spin"
+name = "Whip Spin"
+kind = "transition"
+category = "Spin"
+order = -998
+description = "The camera rolls faster and faster around the center of the frame, streaking the outgoing image in a spin blur, then the incoming one takes over mid-spin and slows to a stop"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "radial"

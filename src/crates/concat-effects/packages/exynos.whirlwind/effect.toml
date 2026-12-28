@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.whirlwind"
+name = "Whirlwind"
+kind = "transition"
+category = "Spin"
+order = -976
+description = "A whirlwind crosses the frame from left to right: it winds the outgoing image into a spiral around its eye and draws it inward as it passes, and leaves the incoming image in its wake, which unwinds and straightens out behind it"
+
+[transition]
+entry = "effect.wgsl"
+xfade = "radial"
