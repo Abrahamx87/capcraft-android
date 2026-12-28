@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.pro-burn"
+name = "Ember Burn"
+kind = "transition"
+category = "Cinema Pro"
+order = -2998
+description = "The shot burns through like film in the gate, its edge alight, embers rising off it."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fade"

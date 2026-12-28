@@ -1,0 +1,128 @@
+format = 2
+
+# Exynos's title motion: how a title comes in, how it goes, and how it lives
+# in between - on the beat, worn, or in metal - all in one pass, so a lyric
+# video with three titles up costs three draws and not twelve. Set from the
+# text Animations' shelves, never listed. Written for Exynos
+# (AGPL-3.0-or-later).
+
+[effect]
+id = "exynos.text-motion"
+name = "Text Motion"
+version = 1
+kind = "effect"
+category = "Text"
+order = 68
+intensity = "blur"
+description = "Cinematic ways for a title to come in, live on the beat, and go."
+
+# The light at the edges: embers, the sweep, a strike's flash.
+[[param]]
+key = "accent"
+label = "Accent"
+type = "color"
+min = 0
+max = 4294967295
+default = 4288362239
+
+# 0 none, 1 slam, 2 whip from the left, 3 from the right, 4 from below, 5
+# from above, 6 burn, 7 smoke, 8 glitch, 9 wave, 10 tilt, 11 focus, 12 neon,
+# 13 light. The same numbers for the way out.
+[[param]]
+key = "enter"
+label = "In"
+type = "int"
+min = 0
+max = 13
+default = 0
+step = 1
+
+[[param]]
+key = "enter_span"
+label = "In length"
+min = 0.05
+max = 5
+default = 0.4
+step = 0.05
+unit = "s"
+
+[[param]]
+key = "leave"
+label = "Out"
+type = "int"
+min = 0
+max = 13
+default = 0
+step = 1
+
+[[param]]
+key = "leave_span"
+label = "Out length"
+min = 0.05
+max = 5
+default = 0.3
+step = 0.05
+unit = "s"
+
+[[param]]
+key = "blur"
+label = "Motion blur"
+type = "int"
+min = 0
+max = 100
+default = 60
+step = 1
+unit = "%"
+
+# The song's pulse, counted from the timeline's start.
+[[param]]
+key = "bpm"
+label = "BPM"
+min = 40
+max = 220
+default = 120
+step = 0.1
+
+[[param]]
+key = "beat"
+label = "On the beat"
+type = "int"
+min = 0
+max = 100
+default = 0
+step = 1
+unit = "%"
+
+# How far the title creeps towards the viewer in a second.
+[[param]]
+key = "push"
+label = "Push in"
+min = 0
+max = 10
+default = 0
+step = 0.1
+unit = "%"
+
+[[param]]
+key = "worn"
+label = "Worn"
+type = "int"
+min = 0
+max = 100
+default = 0
+step = 1
+unit = "%"
+
+[[param]]
+key = "metal"
+label = "Metal"
+type = "int"
+min = 0
+max = 100
+default = 0
+step = 1
+unit = "%"
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"

@@ -66,8 +66,16 @@ import org.json.JSONObject
 
 // ── Animation ──
 
-/** One animation preset: the keys it puts on a clip, as (property, at 0..1 of its run, value). */
-private data class Anim(val name: String, val category: String, val keys: (base: Base) -> List<Triple<String, Double, Double>>)
+/**
+ * One animation preset: the keys it puts on a clip, as (property, at 0..1 of its run, value). One drawn by
+ * the [MOTION] package puts none, and [tile] is what its tile plays in their place.
+ */
+private data class Anim(
+    val name: String,
+    val category: String,
+    val tile: ((base: Base) -> List<Triple<String, Double, Double>>)? = null,
+    val keys: (base: Base) -> List<Triple<String, Double, Double>>,
+)
 
 /** The clip's resting values the keys lead to or from. */
 private data class Base(val scale: Double, val x: Double, val y: Double, val rotation: Double, val opacity: Double)
@@ -192,6 +200,34 @@ private val WORD_INS = listOf(
 )
 private val WORD_NAMES = WORD_INS.map { it.name }.toSet()
 
+/** The package that moves a title as a film's are moved: real motion blur, burns, metal, the beat. */
+internal const val MOTION = "exynos.text-motion"
+
+/** A preset the [MOTION] package draws: no keys of its own, and what its tile shows. */
+private fun pro(name: String, tile: (Base) -> List<Triple<String, Double, Double>>) = Anim(name, "Pro", tile) { emptyList() }
+
+/** The [MOTION] package's ways in and out, in its own numbering from 1. */
+private val PRO = listOf(
+    pro("Slam") { run("scale", 0.0 to 1.85, 0.6 to 1.0) + run("opacity", 0.0 to 0.0, 0.25 to 1.0) },
+    pro("Whip right") { run("offsetX", 0.0 to -0.9, 0.55 to 0.05, 0.8 to 0.0) + run("opacity", 0.0 to 0.0, 0.3 to 1.0) },
+    pro("Whip left") { run("offsetX", 0.0 to 0.9, 0.55 to -0.05, 0.8 to 0.0) + run("opacity", 0.0 to 0.0, 0.3 to 1.0) },
+    pro("Whip up") { run("offsetY", 0.0 to 0.8, 0.55 to -0.05, 0.8 to 0.0) + run("opacity", 0.0 to 0.0, 0.3 to 1.0) },
+    pro("Whip down") { run("offsetY", 0.0 to -0.8, 0.55 to 0.05, 0.8 to 0.0) + run("opacity", 0.0 to 0.0, 0.3 to 1.0) },
+    pro("Burn") { run("opacity", 0.0 to 0.0, 0.3 to 0.5, 0.4 to 0.3, 1.0 to 1.0) },
+    pro("Smoke") { run("opacity", 0.0 to 0.0, 1.0 to 1.0) + run("offsetY", 0.0 to 0.08, 1.0 to 0.0) },
+    pro("Broken signal") { (0..10).map { i -> Triple("offsetX", i / 10.0, (if (i % 2 == 0) 1 else -1) * 0.12 * (1 - i / 10.0)) } },
+    pro("Wave") { run("offsetY", 0.0 to 0.6, 0.6 to -0.06, 0.8 to 0.0) + run("opacity", 0.0 to 0.0, 0.4 to 1.0) },
+    pro("Tilt 3D") { run("scale", 0.0 to 0.3, 0.8 to 1.0) + run("opacity", 0.0 to 0.0, 0.35 to 1.0) },
+    pro("Focus pull") { run("scale", 0.0 to 1.28, 1.0 to 1.0) + run("opacity", 0.0 to 0.0, 0.6 to 1.0) },
+    pro("Neon strike") { run("opacity", 0.0 to 0.1, 0.2 to 0.1, 0.22 to 1.0, 0.3 to 1.0, 0.32 to 0.1, 0.55 to 0.1, 0.57 to 1.0) },
+    pro("Blade of light") { run("opacity", 0.0 to 0.0, 0.7 to 1.0) + run("offsetX", 0.0 to -0.1, 0.7 to 0.0) },
+)
+private val PRO_KIND = PRO.withIndex().associate { (i, a) -> a.name to i + 1 }
+
+/** The [MOTION] package's loops: the beat, whose Speed is one count of the song. */
+private const val ON_THE_BEAT = "On the beat"
+private val PRO_LOOPS = listOf(pro(ON_THE_BEAT) { run("scale", 0.0 to 1.12, 0.45 to 1.0, 0.5 to 1.12, 0.95 to 1.0) })
+
 /** Whether [clipId] is a title or sticker, which loop where a picture has combos. */
 private fun loops(vm: EditorViewModel, clipId: String) = vm.rowOf(clipId)?.kind == io.github.artcraftandroid.capcraft.core.RowKind.TEXT
 
@@ -308,8 +344,10 @@ internal fun animationOps(
             }
         }
         val combo = comboAnim?.let { c -> COMBO.firstOrNull { it.name == c.name } }
-        val loop = loopAnim?.let { c -> LOOP.firstOrNull { it.name == c.name } }
-        if (loop != null) {
+        val loop = loopAnim?.let { c -> (LOOP + PRO_LOOPS).firstOrNull { it.name == c.name } }
+        if (loop != null && loop.name == ON_THE_BEAT) {
+            // the package keeps the time itself
+        } else if (loop != null) {
             // round after round for the clip's length, each as long as the speed says
             val rounds = (maxSeconds / loopAnim!!.seconds.coerceAtLeast(0.1f)).roundToInt().coerceIn(1, 60)
             for (i in 0 until rounds) lay(loop, i.toDouble() / rounds, 1.0 / rounds)
@@ -324,26 +362,42 @@ internal fun animationOps(
                 spanIn *= k
                 spanOut *= k
             }
-            inAnim?.let { c -> (IN + WORD_INS).firstOrNull { it.name == c.name } }?.let { lay(it, 0.0, spanIn.coerceAtLeast(0.01)) }
-            outAnim?.let { c -> OUT.firstOrNull { it.name == c.name } }?.let { lay(it, 1.0 - spanOut, spanOut.coerceAtLeast(0.01)) }
+            inAnim?.let { c -> (IN + PRO + WORD_INS).firstOrNull { it.name == c.name } }?.let { lay(it, 0.0, spanIn.coerceAtLeast(0.01)) }
+            outAnim?.let { c -> (OUT + PRO).firstOrNull { it.name == c.name } }?.let { lay(it, 1.0 - spanOut, spanOut.coerceAtLeast(0.01)) }
         }
 
-        // word by word: the package on the title's chain, over the In's length
+        // the packages on the title's chain, ahead of its glow, shadow and curve: word by word over the In's
+        // length, and the motion one with what the looks set on it (its metal, its wear) kept
         val words = inAnim?.name?.takeIf { it in WORD_NAMES }
+        val enter = PRO_KIND[inAnim?.name] ?: 0
+        val leave = PRO_KIND[outAnim?.name] ?: 0
+        val beats = loopAnim?.takeIf { it.name == ON_THE_BEAT }
         val chain = chainBase ?: json.optJSONArray("videoEffects") ?: JSONArray()
-        val hadWords = (0 until chain.length()).any { chain.getJSONObject(it).optString("id") == WORDS }
-        if (words != null || hadWords) {
-            // first on the chain, before the title's glow, shadow and curve
+        val links = (0 until chain.length()).map { chain.getJSONObject(it) }
+        val hadWords = links.any { it.optString("id") == WORDS }
+        val motion = links.firstOrNull { it.optString("id") == MOTION }
+        val moves = enter > 0 || leave > 0 || beats != null
+        if (words != null || hadWords || moves || motion != null) {
             val next = JSONArray()
             if (words != null) {
                 val params = JSONObject().put("span", inAnim!!.seconds.toDouble()).put("karaoke", if (words == "Karaoke") 1 else 0)
                 next.put(JSONObject().put("id", WORDS).put("params", params))
             }
-            for (i in 0 until chain.length()) chain.getJSONObject(i).let { if (it.optString("id") != WORDS) next.put(it) }
+            val params = motion?.optJSONObject("params")?.let { JSONObject(it.toString()) } ?: JSONObject()
+            params.put("enter", enter).put("leave", leave)
+            if (enter > 0) params.put("enter_span", inAnim!!.seconds.toDouble())
+            if (leave > 0) params.put("leave_span", outAnim!!.seconds.toDouble())
+            // the beat chosen here goes when another loop takes its place; one a template set stays
+            val beatNoted = all.optJSONObject(clipId)?.optJSONObject("loop")?.optString("name") == ON_THE_BEAT
+            if (beats != null) params.put("beat", 70).put("bpm", (60.0 / beats.seconds.coerceAtLeast(0.1f)).coerceIn(40.0, 220.0))
+            else if (beatNoted) params.put("beat", 0)
+            val look = params.optDouble("metal", 0.0) > 0 || params.optDouble("worn", 0.0) > 0 ||
+                params.optDouble("beat", 0.0) > 0 || params.optDouble("push", 0.0) > 0
+            if (moves || look) next.put(JSONObject().put("id", MOTION).put("params", params))
+            links.forEach { if (it.optString("id") != WORDS && it.optString("id") != MOTION) next.put(it) }
             batch.put(JSONObject().put("op", "updateClip").put("clipId", clipId).put("patch", JSONObject().put("videoEffects", next)))
             wroteChain = true
         }
-
 
         val mine = JSONObject()
         fun keep(part: String, c: Chosen?) = c?.let { mine.put(part, JSONObject().put("name", it.name).put("seconds", it.seconds.toDouble())) }
@@ -427,7 +481,11 @@ fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null,
             AnimHeader(if (looping) "Loop" else "Combo", own, ownQuery, ownKept, onTab = { own = it; ownKept = false }, onQuery = { ownQuery = it }, onKept = { ownKept = true })
         }
         // word by word only for a title: a sticker loops like one but has no words
-        val shelf = when (tab) { 0 -> if (clip.kind == "text") IN + WORD_INS else IN; 1 -> OUT; else -> if (looping) LOOP else COMBO }
+        val shelf = when (tab) {
+            0 -> if (clip.kind == "text") PRO + IN + WORD_INS else PRO + IN
+            1 -> PRO + OUT
+            else -> if (looping) PRO_LOOPS + LOOP else COMBO
+        }
         val categories = remember(tab) { listOf("All") + shelf.map { it.category }.distinct() }
         var category by remember(tab) { mutableIntStateOf(0) }
         // the clip's own panel sorts them into kinds; a title's tab shows them all, as the reference's
@@ -522,7 +580,7 @@ private fun AnimGlyph(
     } else {
         0.45f
     }
-    val keys = remember(anim) { anim.keys(Base(1.0, 0.0, 0.0, 0.0, 1.0)) }
+    val keys = remember(anim) { (anim.tile ?: anim.keys)(Base(1.0, 0.0, 0.0, 0.0, 1.0)) }
 
     fun at(property: String, fallback: Double): Double {
         val run = keys.filter { it.first == property }.sortedBy { it.second }
@@ -852,7 +910,7 @@ private fun CaptionsPanelImpl(vm: EditorViewModel) {
 
 
 /** The In animations a caption is offered, in the order they are shown: all of them are on the shelves above. */
-internal val CAPTION_ANIMATIONS = listOf("Fade in", "Pop", "Bounce in", "Rise", "Zoom in", "Slide up", "Typewriter", "Karaoke")
+internal val CAPTION_ANIMATIONS = listOf("Slam", "Whip up", "Focus pull", "Burn", "Blade of light", "Fade in", "Pop", "Bounce in", "Rise", "Zoom in", "Slide up", "Typewriter", "Karaoke")
 
 /** What the timeline noted for [clipId]'s animations: its In, Out, Combo and Loop. */
 internal fun storedAnimations(all: JSONObject, clipId: String): List<Chosen?> {

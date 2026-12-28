@@ -1,0 +1,13 @@
+format = 2
+
+[effect]
+id = "exynos.pro-leak"
+name = "Amber Leak"
+kind = "transition"
+category = "Cinema Pro"
+order = -2993
+description = "Light gets into the camera, floods the shot, and the next is there when it clears."
+
+[transition]
+entry = "effect.wgsl"
+xfade = "fade"

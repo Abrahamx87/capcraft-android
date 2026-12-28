@@ -1,0 +1,63 @@
+format = 2
+
+[effect]
+id = "exynos.pro-camera"
+name = "Beat Camera"
+version = 1
+kind = "effect"
+category = "Motion"
+order = -20
+intensity = "punch"
+description = "A hand-held camera that leaps towards the shot on every beat, its edges splitting as it does."
+
+[[param]]
+key = "punch"
+label = "On the beat"
+type = "int"
+min = 0
+max = 100
+default = 50
+step = 1
+unit = "%"
+
+[[param]]
+key = "bpm"
+label = "BPM"
+min = 40
+max = 220
+default = 120
+step = 0.1
+
+[[param]]
+key = "every"
+label = "Every"
+type = "int"
+min = 1
+max = 8
+default = 1
+step = 1
+unit = "beats"
+
+[[param]]
+key = "hand"
+label = "Hand-held"
+type = "int"
+min = 0
+max = 100
+default = 40
+step = 1
+unit = "%"
+
+[[param]]
+key = "split"
+label = "Colour split"
+type = "int"
+min = 0
+max = 100
+default = 40
+step = 1
+unit = "%"
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"

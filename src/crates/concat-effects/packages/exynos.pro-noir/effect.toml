@@ -1,0 +1,74 @@
+format = 2
+
+[effect]
+id = "exynos.pro-noir"
+name = "Gothic Noir"
+version = 1
+kind = "effect"
+category = "Cinematic"
+order = -19
+intensity = "amount"
+description = "Teal in the shadows, candlelight above: a dark print, vignetted and grained, that can turn to a sepia negative."
+
+[[param]]
+key = "amount"
+label = "Amount"
+type = "int"
+min = 0
+max = 100
+default = 100
+step = 1
+unit = "%"
+
+[[param]]
+key = "dark"
+label = "Darkness"
+type = "int"
+min = 0
+max = 100
+default = 20
+step = 1
+unit = "%"
+
+[[param]]
+key = "bloom"
+label = "Bloom"
+type = "int"
+min = 0
+max = 100
+default = 40
+step = 1
+unit = "%"
+
+[[param]]
+key = "vignette"
+label = "Vignette"
+type = "int"
+min = 0
+max = 100
+default = 50
+step = 1
+unit = "%"
+
+[[param]]
+key = "grain"
+label = "Grain"
+type = "int"
+min = 0
+max = 100
+default = 35
+step = 1
+unit = "%"
+
+[[param]]
+key = "negative"
+label = "Negative"
+type = "int"
+min = 0
+max = 1
+default = 0
+step = 1
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
