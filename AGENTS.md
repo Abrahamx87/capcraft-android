@@ -65,7 +65,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
 - Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
 - Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
-- Versión actual: **0.0.67-beta** (`capcraft.version` y `capcraft.versionCode` en
+- Versión actual: **0.0.68-beta** (`capcraft.version` y `capcraft.versionCode` en
   `src/crates/capcraft-android/android/gradle.properties`).
 
 ### Cómo se publica
@@ -134,6 +134,21 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
   todos menos los de estilo propio (`capcraftCaptionOwn`); mover/escalar deja aparte las palabras sueltas.
 - Etapa 2 (pendiente): cortes de clips, efectos y transiciones. Etapa 3: exportar.
 
+### Comparativa con CapCut en video (0.0.68, 28 dic)
+Abraham grabó CapCut y Exynos lado a lado. La fluidez no era el problema (línea a 120 cuadros por segundo; CapCut a 60). Sí lo eran:
+- **Transiciones mudas:** la 0.0.31 borró 100 transiciones y los proyectos que las tenían cortaban en seco (4 de 6 en
+  «1125-01»). Regresaron a `concat-effects/packages`, ocultas: el panel solo ofrece `exynos.cc-*`. **Nunca borres un
+  paquete del motor: ocúltalo**, porque los proyectos guardan su id. Lo cuida `transitions_out_of_the_picker_still_resolve`.
+- **Congelón al dar play cerca de un corte** (0.5 s en 1:52 del video): el archivo siguiente se daba por abierto desde la
+  pausa aunque ya hubiera perdido su lector. `Monitor::forget_early`, y se abre 2 s antes. Causa deducida del código;
+  **sin confirmar en el celular**.
+- Panel de transiciones: la puesta va primero y marcada, muestras fijas (día y noche) en vez de los cuadros del
+  proyecto, «Aplicar a todo» como interruptor, y la lupa en la misma barra.
+- Línea de tiempo: con 4 carriles o menos cada uno queda en su lugar siempre (`fewLanes`); con más, se juntan como antes.
+  Onda llena, nombre del audio solo al inicio («Audio» si es un código) y letreros sin puntos suspensivos.
+- Prueba: `.github/emulator/scenarios/transicion.py`.
+- En «1125-01» el subtítulo «su mano y un mesito inesperado» tiene un keyframe suelto que lo baja; no se tocó.
+
 ### Línea de tiempo (0.0.66)
 Abraham reportó que se trababa o brincaba al moverla, y que a veces no respondía al tocar o hacer zoom. Causas y arreglos:
 - `Timeline.kt`: el tirador de un clip tapaba al vecino y se tragaba el toque; un toque con temblor recortaba. Ahora un
@@ -186,7 +201,7 @@ Abraham reportó que se trababa o brincaba al moverla, y que a veces no respond�
 - Se prueba con el escenario `guia` del emulador. Falta: probarla en el celular de Abraham.
 
 ### Estado y pendientes (27 dic 2026)
-- Última versión: 0.0.67 (Guía de letra), encima de la 0.0.66 (línea de tiempo). Falta que Abraham las pruebe en su S25 Ultra.
+- Última versión: 0.0.68 (comparativa con CapCut). Falta que Abraham la pruebe en su S25 Ultra.
 - **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**
   0.0.66 línea de tiempo (hecha) →
   0.0.67 Guía de letra (hecha, de otro chat) → 0.0.68 paneles (texto, animaciones y efectos con menos toques y miniaturas en movimiento) → velocidad de exportación.

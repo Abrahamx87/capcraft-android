@@ -105,6 +105,8 @@ def run(d):
     d.launch()
     sh("adb", "shell", "am", "force-stop", PKG)
     install()
+    # apagadas en el emulador, dejarían quietas las miniaturas
+    sh("adb", "shell", "settings", "put", "global", "animator_duration_scale", "1")
     d.launch()
     if not d.find("Prueba de cortes"):
         d.tap_text("Proyectos", exact=True)
@@ -141,7 +143,11 @@ def run(d):
             dump(d, "panel")
             must(d.find("Aplicar a todo") is not None, "el botón del corte abre las transiciones")
             time.sleep(4)
-            d.shot("panel-lleno")
+            for n in range(3):
+                d.shot(f"panel-lleno{n}")
+            d.swipe(540, 2050, 540, 1750, 600)
+            time.sleep(3)
+            d.shot("panel-abajo")
             d.tap_text("Done", exact=True)
             time.sleep(2)
 
