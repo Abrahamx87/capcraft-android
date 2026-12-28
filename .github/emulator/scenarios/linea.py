@@ -132,7 +132,8 @@ def run(d):
     must(grown > 1.25 or b[0][0] == 0, f"dos dedos agrandan ({grown:.2f})")
     pinch(d, 2000, 220, 100, then=200)
     c = orange(d, "zoom-y-sigue")
-    must(abs(c[0][1] - a[0][1]) > 60, "al alzar un dedo, el otro sigue moviendo la línea")
+    # el segundo texto: el cabezal puede partir el primero en dos tramos
+    must(c[-1][0] - a[-1][0] > 100, "al alzar un dedo, el otro sigue moviendo la línea")
 
     # play mientras todavía se desliza
     play = d.find("Play", exact=True)
