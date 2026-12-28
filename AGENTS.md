@@ -65,7 +65,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
 - Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
 - Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
-- Versión actual: **0.0.68-beta** (`capcraft.version` y `capcraft.versionCode` en
+- Versión actual: **0.0.69-beta** (`capcraft.version` y `capcraft.versionCode` en
   `src/crates/capcraft-android/android/gradle.properties`).
 
 ### Cómo se publica
@@ -134,6 +134,15 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
   todos menos los de estilo propio (`capcraftCaptionOwn`); mover/escalar deja aparte las palabras sueltas.
 - Etapa 2 (pendiente): cortes de clips, efectos y transiciones. Etapa 3: exportar.
 
+### Paneles de texto, animaciones y efectos (0.0.69)
+- **Lo elegido se reproduce** (`vm.previewStretch`) y el cabezal descansa donde el texto se ve. Antes, una entrada elegida en
+  el primer cuadro dejaba el texto invisible. Al abrir Estilo en un texto que apenas aparece, el cabezal se mueve a donde se ve.
+- Efectos: miniaturas en movimiento sobre una imagen de muestra (`effect_preview` en `frames.rs`, `TransitionTiles.effect`),
+  y lupa, guardados y categorías en una sola barra. Los filtros siguen usando el cuadro del proyecto, que ahí sí ayuda.
+- Texto: Estilos y Animaciones ya no tapan el video; la rayita del panel ahora sí se arrastra para cambiar su altura.
+- El efecto o la animación que ya tenía el clip sale primero, y Animaciones abre en la pestaña donde está.
+- Prueba: `.github/emulator/scenarios/paneles.py`. Sin probar en el celular real.
+
 ### Comparativa con CapCut en video (0.0.68, 28 dic)
 Abraham grabó CapCut y Exynos lado a lado. La fluidez no era el problema (línea a 120 cuadros por segundo; CapCut a 60). Sí lo eran:
 - **Transiciones mudas:** la 0.0.31 borró 100 transiciones y los proyectos que las tenían cortaban en seco (4 de 6 en
@@ -201,7 +210,7 @@ Abraham reportó que se trababa o brincaba al moverla, y que a veces no respond�
 - Se prueba con el escenario `guia` del emulador. Falta: probarla en el celular de Abraham.
 
 ### Estado y pendientes (27 dic 2026)
-- Última versión: 0.0.68 (comparativa con CapCut). Falta que Abraham la pruebe en su S25 Ultra.
+- Última versión: 0.0.69 (paneles). Falta que Abraham la pruebe en su S25 Ultra.
 - **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**
   0.0.66 línea de tiempo (hecha) →
   0.0.67 Guía de letra (hecha, de otro chat) → 0.0.68 paneles (texto, animaciones y efectos con menos toques y miniaturas en movimiento) → velocidad de exportación.
