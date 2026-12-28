@@ -356,6 +356,7 @@ impl Painter {
             line_height: 1.1,
             tracking: 0.0,
             max_width: 0.0,
+            room: 0.0,
             max_height: 0.0,
             vertical: false,
             background_shape: concat_text::PlateShape::Box,

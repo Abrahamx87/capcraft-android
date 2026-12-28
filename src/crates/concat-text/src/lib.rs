@@ -312,6 +312,13 @@ pub struct TitleStyle {
     /// wide - a word no line can hold still widens it - and the lines
     /// align inside the box rather than against each other.
     pub max_width: f64,
+    /// How much nearer than the frame's middle the anchored edge of a left-
+    /// or right-aligned block is to its own side of the frame, as a fraction
+    /// of frame width: zero for a clip in the middle, 0.5 for one whose
+    /// anchor is on the frame's edge. That much more is what its lines have
+    /// before they wrap, and the block before it slides back in. A centred
+    /// block does not read it.
+    pub room: f64,
     /// The box's height as a fraction of frame height; zero for the words'
     /// own. With a height the block is a box that tall, at least, and the
     /// words sit centred in it.
@@ -1976,6 +1983,10 @@ fn overscan_of(canvas: &Pixmap, width: u32, height: u32) -> f64 {
         .max(1.0)
 }
 
+/// How far past its ink a block anchored to a side of the frame keeps clear
+/// canvas, as a fraction of frame height: as far as the widest glow goes.
+const GLOW_AIR: f32 = 0.3;
+
 /// Where ink lands, as left, top, right and bottom edges in pixels: what
 /// the canvas has to hold. Empty until something is added.
 #[derive(Clone, Copy)]
@@ -2096,12 +2107,13 @@ fn paint(
     // title lost its end. They wrap at the frame's edge instead - the
     // whole width for a centred block, half of it for one anchored at the
     // centre and growing one way - less the plate's air on either side.
+    let spare_room = (style.room.clamp(0.0, 0.5) as f32) * width as f32;
     let wrap_w = if max_w > 0.0 {
         max_w
     } else {
         let room = match style.align {
             Align::Center => width as f32,
-            Align::Left | Align::Right => width as f32 / 2.0,
+            Align::Left | Align::Right => width as f32 / 2.0 + spare_room,
         };
         (room - 2.0 * pad_x).max(em)
     };
@@ -2188,9 +2200,13 @@ fn paint(
         // caption came out cut where a centred one did not. It slides back
         // in instead, as far as the canvas allows; one that fits stays on
         // its anchor.
-        Align::Left => anchor_x.min(width as f32 - outer_w).max(0.0),
+        Align::Left => anchor_x
+            .min(width as f32 + spare_room - outer_w)
+            .max(spare_room),
         Align::Center => anchor_x - outer_w / 2.0,
-        Align::Right => (anchor_x - outer_w).max(0.0).min(width as f32 - outer_w),
+        Align::Right => (anchor_x - outer_w)
+            .max(-spare_room)
+            .min(width as f32 - spare_room - outer_w),
     };
     let left = outer_left + spare_x + pad_x;
     // The words are centred in a box taller than they are.
@@ -2341,6 +2357,23 @@ fn paint(
                     }
                 }
             }
+        }
+    }
+    // A block that runs past its half also needs air at its far end, for a
+    // glow or a move put on it afterwards not to stop dead at the canvas's
+    // edge. Never past what the frame shows from where the clip sits.
+    if spare_room > 0.0
+        && let Ink(Some([ink_left, _, ink_right, _])) = &mut ink
+    {
+        let air = GLOW_AIR * frame_h;
+        match style.align {
+            Align::Left => {
+                *ink_right = ink_right.max((*ink_right + air).min(width as f32 + spare_room));
+            }
+            Align::Right => {
+                *ink_left = ink_left.min((*ink_left - air).max(-spare_room));
+            }
+            Align::Center => {}
         }
     }
     let (margin_x, margin_y) = ink.margins(width, height);
@@ -2540,6 +2573,7 @@ fn paint_turned(
         tracking: style.tracking * k,
         max_width: style.max_height,
         max_height: style.max_width,
+        room: 0.0,
         ..style.clone()
     };
     let (turned, (block_w, block_h, block_dx, block_dy), words) =
@@ -2995,6 +3029,7 @@ mod tests {
             line_height: 1.2,
             tracking: 0.0,
             max_width: 0.0,
+            room: 0.0,
             max_height: 0.0,
             vertical: false,
             background_shape: PlateShape::Box,
@@ -3140,6 +3175,34 @@ mod tests {
         // the block is at the half of the width the left alignment anchors it on
         let ink_left = out.words.iter().map(|w| w.x).min().unwrap();
         assert!((ink_left - 259).abs() <= 8, "left edge at {ink_left}");
+    }
+
+    /// A block anchored near its own side of the frame has the whole frame
+    /// to run across: it stays on one line and on its anchor, where one in
+    /// the middle has half and wraps.
+    #[test]
+    fn an_anchored_block_uses_the_room_its_place_leaves() {
+        let fonts = Fonts::new();
+        for (align, side) in [(Align::Left, 1), (Align::Right, -1)] {
+            let mut title = style("PALABRA MUY LARGA");
+            title.align = align;
+            title.font_size = 0.12;
+            title.shadow = false;
+            let middle = render_frame(&fonts, &title, 640, 360).expect("paints");
+            title.room = 0.45;
+            let edge = render_frame(&fonts, &title, 640, 360).expect("paints");
+            let rows = |out: &RenderedFrame| {
+                let mut ys: Vec<i32> = out.words.iter().map(|w| w.y).collect();
+                ys.dedup();
+                ys.len()
+            };
+            assert!(rows(&middle) > 1, "half a frame is not enough for it");
+            assert_eq!(rows(&edge), 1, "nearly a whole one is");
+            assert!(edge.block_width > 320, "{}", edge.block_width);
+            // the anchored edge is on the canvas's centre, to a rounding
+            let near = side * edge.block_dx - edge.block_width as i32 / 2;
+            assert!(near.abs() <= 2, "the edge moved by {near}");
+        }
     }
 
     /// A gradient runs the words from the fill at the top of the block to

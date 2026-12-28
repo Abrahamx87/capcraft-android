@@ -58,7 +58,9 @@ pub struct TitleClip {
 /// both, since they are cached, keyed and handed on the same way.
 #[derive(Clone, Copy)]
 enum Painting<'a> {
-    Title(&'a TextStyle),
+    /// The words, and the room their place on the frame leaves them; see
+    /// [`room_of`].
+    Title(&'a TextStyle, f64),
     Shape(&'a ShapeStyle),
 }
 
@@ -319,7 +321,7 @@ impl Titles {
         height: u32,
     ) -> Option<((u32, u32), Vec<(i32, i32, u32, u32)>)> {
         let (_, art) = self
-            .painted(project, Painting::Title(style), width, height)
+            .painted(project, Painting::Title(style, 0.0), width, height)
             .ok()?;
         Some((art.canvas, art.rects.as_ref().clone()))
     }
@@ -345,7 +347,7 @@ impl Titles {
             let painting = match clip.kind {
                 ModelClipKind::Text => {
                     text = clip.text.clone().unwrap_or_default();
-                    Painting::Title(&text)
+                    Painting::Title(&text, room_of(clip))
                 }
                 ModelClipKind::Shape => {
                     shape = clip.shape.clone().unwrap_or_default();
@@ -378,7 +380,7 @@ impl Titles {
             // A caption made from lyrics knows when each of its words is
             // sung: its reveal map brings them in then, not at even steps.
             let timed = match painting {
-                Painting::Title(_) if clip.duration > 0.0 => {
+                Painting::Title(..) if clip.duration > 0.0 => {
                     let starts: Vec<f64> = timeline
                         .extra
                         .get(CAPTION_WORDS)
@@ -411,7 +413,7 @@ impl Titles {
             // a block as big as that box, however few words it holds; the frame
             // should hug the words. A title on a plate keeps the plate's own.
             let (block, offset) = match painting {
-                Painting::Title(text)
+                Painting::Title(text, _)
                     if text.background.is_empty()
                         && (text.max_width > 0.0 || text.max_height > 0.0) =>
                 {
@@ -450,17 +452,17 @@ impl Titles {
                     // A shape is pulled: that is how a square becomes
                     // the rectangle that was wanted.
                     stretch_x: match painting {
-                        Painting::Title(_) => 1.0,
+                        Painting::Title(..) => 1.0,
                         Painting::Shape(_) => clip.stretch_x,
                     },
                     stretch_y: match painting {
-                        Painting::Title(_) => 1.0,
+                        Painting::Title(..) => 1.0,
                         Painting::Shape(_) => clip.stretch_y,
                     },
                     // The style's own opacity multiplies the clip's: a
                     // half-transparent title fades to half, not to solid.
                     opacity: match painting {
-                        Painting::Title(text) => {
+                        Painting::Title(text, _) => {
                             (export_base(clip, KeyProperty::Opacity) * text.opacity).clamp(0.0, 1.0)
                         }
                         Painting::Shape(_) => {
@@ -478,7 +480,7 @@ impl Titles {
                     has_audio: Some(false),
                     // A shape has no words to reveal one at a time.
                     reveal_map: match painting {
-                        Painting::Title(_) => {
+                        Painting::Title(..) => {
                             Some(timed.unwrap_or_else(|| Arc::clone(&art.reveal)))
                         }
                         Painting::Shape(_) => None,
@@ -508,8 +510,11 @@ impl Titles {
             return Ok((path, art, frame));
         }
         let rendered = match painting {
-            Painting::Title(style) => {
-                let title = title_style(style);
+            Painting::Title(style, room) => {
+                let title = TitleStyle {
+                    room,
+                    ..title_style(style)
+                };
                 self.with_fonts(project, |fonts| concat_text::render_frame(fonts, &title, width, height))
                     .map_err(|error| error.to_string())?
             }
@@ -570,8 +575,11 @@ impl Titles {
         }
 
         let rendered = match painting {
-            Painting::Title(style) => {
-                let title = title_style(style);
+            Painting::Title(style, room) => {
+                let title = TitleStyle {
+                    room,
+                    ..title_style(style)
+                };
                 self.with_fonts(project, |fonts| concat_text::render(fonts, &title, width, height))
                     .map_err(|error| error.to_string())?
             }
@@ -678,10 +686,37 @@ fn with_painting<R>(
     with: impl FnOnce(Painting<'_>) -> R,
 ) -> Option<R> {
     match clip.kind {
-        ModelClipKind::Text => Some(with(Painting::Title(&clip.text.clone().unwrap_or_default()))),
+        ModelClipKind::Text => Some(with(Painting::Title(
+            &clip.text.clone().unwrap_or_default(),
+            room_of(clip),
+        ))),
         ModelClipKind::Shape => Some(with(Painting::Shape(&clip.shape.clone().unwrap_or_default()))),
         _ => None,
     }
+}
+
+/// The room a left- or right-aligned title gains by where it sits: how far
+/// its clip is from the middle towards the side it is anchored on, as a
+/// fraction of the frame's width. In steps, rounded up, so a drag paints a
+/// title a few times and not once per pixel. A clip whose position is keyed
+/// has no one place, and keeps the middle's.
+fn room_of(clip: &concat_project::model::Clip) -> f64 {
+    const STEPS: f64 = 40.0;
+    let Some(text) = clip.text.as_ref() else {
+        return 0.0;
+    };
+    if text.vertical || text.window || clip.keys.iter().any(|key| key.property == KeyProperty::OffsetX) {
+        return 0.0;
+    }
+    let towards = match text.align {
+        TextAlign::Left => -clip.offset_x,
+        TextAlign::Right => clip.offset_x,
+        TextAlign::Center => 0.0,
+    };
+    if towards.is_nan() || towards <= 0.0 {
+        return 0.0;
+    }
+    ((towards * STEPS - 1e-6).ceil() / STEPS).min(0.5)
 }
 
 /// Everything the pixels depend on, hashed. Placement and timing are left
@@ -696,8 +731,12 @@ fn key_of(project: &Project, painting: Painting<'_>, width: u32, height: u32) ->
     // keep a serialiser in step with the struct. A shape's is prefixed, so
     // it can never collide with a title's.
     match painting {
-        Painting::Title(style) => {
+        Painting::Title(style, room) => {
             bytes.extend_from_slice(serde_json::to_string(style).unwrap_or_default().as_bytes());
+            if room > 0.0 {
+                bytes.extend_from_slice(b"room:");
+                bytes.extend_from_slice(&room.to_le_bytes());
+            }
         }
         Painting::Shape(style) => {
             bytes.extend_from_slice(b"shape:");
@@ -721,7 +760,8 @@ fn key_of(project: &Project, painting: Painting<'_>, width: u32, height: u32) ->
     // 6: a canvas grows past the frame to hold ink that runs past it, and
     // the sidecar says how big it is. 7: bubbles - an oval with the same
     // margin all round, a tail that meets it without a gap - grow it too.
-    bytes.extend_from_slice(&7u32.to_le_bytes());
+    // 8: a side-anchored block has the room its place leaves, and air.
+    bytes.extend_from_slice(&8u32.to_le_bytes());
     crate::media::fnv1a(&bytes)
 }
 
@@ -853,6 +893,8 @@ fn title_style(style: &TextStyle) -> TitleStyle {
         background_padding_y: style.background_padding_y,
         line_height: style.line_height,
         max_width: style.max_width,
+        // the clip's place says; see `room_of`
+        room: 0.0,
         max_height: style.max_height,
         tracking: style.tracking,
         vertical: style.vertical,

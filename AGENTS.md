@@ -242,3 +242,8 @@ capas de efecto, una por toma: `exynos.pro-cut` debajo de los textos (zoom, barr
 (fuga ámbar, grano y `plate`, la película quemada con filo recto que baña también la letra). En `PRO`
 (`OtherPanels.kt`) el orden de la lista es el número del shader: lo nuevo va al final. En Texto > Brillo hay dos
 luces y solo una a la vez: la suave (`GLOW`) y Letras de luz (`LIGHT`).
+
+**Textos alineados a la izquierda o derecha:** el pintor les daba siempre media pantalla, así que uno puesto en la orilla
+se partía en dos renglones o se empujaba fuera de cuadro. Ahora `room_of` (`concat-host/src/titles.rs`) le dice cuánto
+espacio deja su posición (`TitleStyle::room`), el borde anclado no se mueve y el lienzo lleva aire para el brillo
+(`GLOW_AIR` en `concat-text`). Un texto en el centro se pinta igual que antes; con la posición animada por claves también.
