@@ -974,7 +974,8 @@ private fun DrawScope.drawLeadingTiles(
         val label = measurer.measure(
             io.github.artcraftandroid.capcraft.ui.i18n.Es.t(if (muted) "Unmute\nclip" else "Mute\nclip"),
             TextStyle(color = Palette.DockText, fontSize = 11.sp, lineHeight = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-            constraints = androidx.compose.ui.unit.Constraints(maxWidth = mute.width.roundToInt().coerceAtLeast(1)),
+            // its two lines are set by hand: a longer word spreads past the tile rather than breaking
+            softWrap = false,
         )
         drawText(label, topLeft = Offset(mute.left + (mute.width - label.size.width) / 2, mute.top + 28 * dp))
     }

@@ -261,7 +261,7 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
                                     vm.select(null)
                                 }
                                 1 -> if (text) vm.panel = Panel.Text(id) else if (sticker(vm, id)) vm.panel = Panel.Animation
-                                3 -> vm.edit(select = { it.createdId.ifEmpty { null } }) { duplicate(id) }
+                                3 -> vm.duplicateClip(id)
                             }
                         }
                         return@awaitEachGesture
