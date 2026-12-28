@@ -29,6 +29,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.drawText
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -163,8 +165,10 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 // the preview and the timeline share what the bars leave, about 60:40
                 val free = maxHeight - EditorMetrics.PlayBarHeight
-                val timelineHeight = maxOf(EditorMetrics.TimelineHeight, free * 0.4f)
-                vm.timelineHeight = timelineHeight
+                val usual = maxOf(EditorMetrics.TimelineHeight, free * 0.4f)
+                // the user's own height; with a panel open the usual one, which panels are made to cover
+                val timelineHeight = if (vm.timelineUser > 0f && vm.panel == null) vm.timelineUser.dp.coerceIn(150.dp, maxOf(150.dp, free * 0.72f)) else usual
+                vm.timelineHeight = usual
                 vm.areaHeight = maxHeight
                 Column(Modifier.fillMaxSize()) {
                     Box(
@@ -176,7 +180,7 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
                         // under the full-screen player it is hidden, and would make every frame a second time
                         if (!vm.fullscreen) Preview(vm, Modifier.fillMaxSize())
                     }
-                    PlayBar(vm)
+                    PlayBar(vm, usual.value, (free * 0.72f).value)
                     Box(Modifier.fillMaxWidth().height(timelineHeight)) {
                         Timeline(vm, Modifier.fillMaxSize())
                     }
@@ -316,7 +320,9 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
         val cap = min(1f, (if (warm) 720f else 1080f) / min(shownW, shownH).coerceAtLeast(1f))
         val frameW = ((shownW * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
         val frameH = ((shownH * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
-        val image = rememberFrames(vm, frameW, frameH)
+        val drawn = remember { intArrayOf(0, 0) }
+        if (!vm.resizing || drawn[0] == 0) { drawn[0] = frameW; drawn[1] = frameH }
+        val image = rememberFrames(vm, drawn[0], drawn[1])
         Box(
             Modifier
                 .size(with(density) { shownW.toDp() }, with(density) { shownH.toDp() })
@@ -483,10 +489,43 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
 }
 
 @Composable
-private fun PlayBar(vm: EditorViewModel) {
+private fun PlayBar(vm: EditorViewModel, usual: Float, tallest: Float) {
     val t = vm.timeline
+    val density = LocalDensity.current.density
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    // where the finger has the edge, before it catches on the usual height
+    val pulled = remember { floatArrayOf(0f) }
+    val pull = androidx.compose.foundation.gestures.rememberDraggableState { dy ->
+        pulled[0] = (pulled[0] - dy / density).coerceIn(150f, maxOf(150f, tallest))
+        val next = if (kotlin.math.abs(pulled[0] - usual) < 10f) 0f else pulled[0]
+        if (next == 0f && vm.timelineUser != 0f) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        vm.timelineUser = next
+    }
     Row(
-        Modifier.fillMaxWidth().height(EditorMetrics.PlayBarHeight).padding(horizontal = 10.dp),
+        Modifier
+            // dragged up or down, the bar gives the timeline more room or less
+            .draggable(
+                pull,
+                androidx.compose.foundation.gestures.Orientation.Vertical,
+                onDragStarted = {
+                    pulled[0] = if (vm.timelineUser > 0f) vm.timelineUser else usual
+                    vm.resizing = true
+                },
+                onDragStopped = {
+                    vm.resizing = false
+                    vm.keepTimelineHeight()
+                },
+            )
+            .drawBehind {
+                val w = 30.dp.toPx()
+                drawRoundRect(
+                    Palette.Disabled,
+                    Offset((size.width - w) / 2, 1.dp.toPx()),
+                    androidx.compose.ui.geometry.Size(w, 3.dp.toPx()),
+                    androidx.compose.ui.geometry.CornerRadius(1.5f.dp.toPx()),
+                )
+            }
+            .fillMaxWidth().height(EditorMetrics.PlayBarHeight).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -508,8 +547,9 @@ private fun PlayBar(vm: EditorViewModel) {
                 }
             }
             if (sel != null && sel.kind != "layer") {
-                val onKey = sel.keysUs.any { kotlin.math.abs(sel.startUs + it - vm.playhead) <= 34_000 }
-                val inside = vm.playhead >= sel.startUs && vm.playhead <= sel.startUs + sel.durationUs
+                // only their changes redraw the bar, not every step of the playhead
+                val onKey by remember(sel) { androidx.compose.runtime.derivedStateOf { sel.keysUs.any { kotlin.math.abs(sel.startUs + it - vm.playhead) <= 34_000 } } }
+                val inside by remember(sel) { androidx.compose.runtime.derivedStateOf { vm.playhead >= sel.startUs && vm.playhead <= sel.startUs + sel.durationUs } }
                 Box(
                     Modifier.size(36.dp).clickable(enabled = inside) { vm.stop(); vm.edit { toggleKeyframe(sel.id, vm.playhead) } },
                     contentAlignment = Alignment.Center,

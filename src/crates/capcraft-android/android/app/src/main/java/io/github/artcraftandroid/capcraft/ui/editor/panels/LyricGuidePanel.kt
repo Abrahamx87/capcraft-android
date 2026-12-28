@@ -60,7 +60,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** Lo que mide la Guía: el editor sube la línea de tiempo esto mismo, para que siga a la vista. */
-val GUIDE_HEIGHT = 282.dp
+val GUIDE_HEIGHT = 296.dp
 
 /** Dónde guarda el proyecto su letra, y las palabras corregidas a mano. */
 private const val LRC_FILE = "guia.lrc"
@@ -124,8 +124,16 @@ fun LyricGuidePanel(vm: EditorViewModel) {
         }
     }
     val list = phrases.orEmpty()
+    // al abrir, o con otra letra, el cabezal va a donde la frase ya se ve completa
+    var shown by remember { mutableStateOf<String?>(null) }
     // la frase del cabezal, lo mueva quien lo mueva
     LaunchedEffect(list) {
+        if (list.isNotEmpty() && shown != lrc) {
+            shown = lrc
+            val phrase = list[LyricGuide.at(list, vm.playhead).coerceIn(0, list.lastIndex)]
+            val whole = phrase.boxes.maxOf { it.startUs }..phrase.boxes.maxOf { it.endUs }
+            if (!vm.playing && vm.playhead !in whole) vm.scrub(phrase.showUs)
+        }
         snapshotFlow { vm.playhead }.collect { at ->
             if (list.isNotEmpty()) index = LyricGuide.at(list, at).coerceIn(0, list.lastIndex)
         }

@@ -158,6 +158,18 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
   copia (`duplicate`) herede: subtítulo, palabra suelta (`capcraftWordCaptions`), estilo propio
   (`capcraftCaptionOwn`) y, en copias, su nota de animación. Mismo paso de deshacer. Solo compila en CI.
 
+### Guía de letra (rama `guia-letra`, 27 dic 2026)
+- Botón **Guía** en la barra: carga el .lrc de la canción y dice qué palabras van en cada texto del proyecto. «Poner»
+  llena una caja, «Poner todo» la frase, «Siguiente» mueve el cabezal, «Poner toda la letra» llena todo en un solo
+  paso de deshacer. Las palabras se corrigen ahí mismo.
+- `lyrics/LyricGuide.kt` (sin Android, se prueba con kotlinc): cada palabra le toca al último texto que empezó y sigue
+  en pantalla. Junta los textos gemelos (la misma palabra repetida), ignora los de más de 15 s (marca de agua) y quita
+  el crédito «Subtítulos realizados por la comunidad de Amara.org».
+- `ui/editor/panels/LyricGuidePanel.kt`: el panel. La letra y las correcciones se guardan en la carpeta del proyecto
+  (`guia.lrc`, `guia-cambios.json`); `ExynosCloud.upload` no los sube: en otro celular se vuelve a cargar el .lrc.
+- Con la Guía abierta el editor sube (`EditorScreen.kt`) y abre las filas de texto (`Timeline.kt`).
+- Se prueba con el escenario `guia` del emulador. Falta: probarla en el celular de Abraham y su permiso para unirla.
+
 ### Estado y pendientes (27 dic 2026)
 - Última versión: 0.0.65 (negro AMOLED + botones en el marco de los textos). Falta que Abraham la pruebe en su S25 Ultra.
 - **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**

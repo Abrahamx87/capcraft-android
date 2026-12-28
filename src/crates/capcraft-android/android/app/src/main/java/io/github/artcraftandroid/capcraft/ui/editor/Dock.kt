@@ -162,7 +162,7 @@ fun Dock(vm: EditorViewModel) {
     val tools = when {
         choosing -> multiTools(vm)
         selected != null && row != null && sub != null -> clipSubTools(vm, selected, sub)
-        selected != null && row != null -> clipTools(vm, selected, row, pickers)
+        selected != null && row != null -> clipTools(vm, selected, row, pickers, over(vm, selected))
         level is DockLevel.Group -> groupTools(vm, level.id, pickers)
         else -> rootTools(vm)
     }
@@ -372,8 +372,16 @@ private fun clipSubTools(vm: EditorViewModel, clip: ClipView, level: String): Li
     else -> emptyList()
 }
 
-private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers: Pickers): List<Tool> {
-    val inside = vm.playhead > clip.startUs + 30_000 && vm.playhead < clip.startUs + clip.durationUs - 30_000
+/** Whether the playhead stands over [clip]: only a change of that rebuilds the bar, not every step the playhead takes. */
+@Composable
+private fun over(vm: EditorViewModel, clip: ClipView): Boolean {
+    val over by remember(clip) {
+        androidx.compose.runtime.derivedStateOf { vm.playhead > clip.startUs + 30_000 && vm.playhead < clip.startUs + clip.durationUs - 30_000 }
+    }
+    return over
+}
+
+private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers: Pickers, inside: Boolean): List<Tool> {
     // always offered, as the reference does; at a clip's very edge there is nothing to cut
     val split = Tool("split", "Split", LucideIcons.SquareSplitHorizontal) {
         if (inside) vm.edit { split(listOf(clip.id), vm.playhead) } else vm.message = "Move the playhead inside the clip to split it"
@@ -607,7 +615,7 @@ fun ToolSearch(vm: EditorViewModel, onClose: () -> Unit) {
     val selected = vm.selectedClip
     val row = vm.selectedRow
     val all = buildList {
-        if (selected != null && row != null) addAll(clipTools(vm, selected, row, pickers))
+        if (selected != null && row != null) addAll(clipTools(vm, selected, row, pickers, over(vm, selected)))
         addAll(rootTools(vm))
         for (group in listOf("audio", "text", "effects", "overlay", "captions", "filters", "background")) addAll(groupTools(vm, group, pickers))
         // something wrong: the report, with a picture of the editor as it is (taken once this sheet is closed)

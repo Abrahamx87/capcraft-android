@@ -24,6 +24,19 @@ object Thumbs {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
     private val waves = LruCache<String, FloatArray>(256)
+    private val lastStrips = LruCache<String, Pair<Bitmap, Int>>(48)
+    private val lastWaves = LruCache<String, FloatArray>(48)
+
+    /** Notes the strip a clip was last drawn with, and how many frames it holds. */
+    fun keep(clipId: String, strip: Bitmap, count: Int) {
+        if (lastStrips.get(clipId)?.first !== strip) lastStrips.put(clipId, strip to count)
+    }
+    fun kept(clipId: String): Pair<Bitmap, Int>? = lastStrips.get(clipId)
+    fun keepWave(clipId: String, wave: FloatArray) {
+        if (lastWaves.get(clipId) !== wave) lastWaves.put(clipId, wave)
+    }
+    fun keptWave(clipId: String): FloatArray? = lastWaves.get(clipId)
+
     private val pending = ConcurrentHashMap.newKeySet<String>()
 
     /** A strip of [count] frames of [path] between two source times, [height] pixels tall. */

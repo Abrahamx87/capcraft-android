@@ -89,7 +89,12 @@ object Track {
     const val GAP = 8f
     const val DP_PER_SECOND = 50f
     const val HANDLE = 14f
-    const val MIN_ZOOM = 0.1f
+    /** Far enough out for a whole song to fit across the screen. */
+    const val MIN_ZOOM = 0.03f
+    /** With this many lanes open they draw thinner and closer, so more of them show at once. */
+    const val MANY = 4
+    const val THIN_ROW = 24f
+    const val THIN_GAP = 5f
     const val MAX_ZOOM = 20f
 }
 
@@ -177,8 +182,9 @@ private class Layout(
     val rulerH = Track.RULER * dp
     val mainTop = (Track.RULER + Track.RULER_GAP) * dp
     val mainH = Track.MAIN * dp
-    val rowH = Track.ROW * dp
-    val gap = Track.GAP * dp
+    private val many = rows.indices.count { it > 0 && !folded(it) } > Track.MANY
+    val rowH = (if (many) Track.THIN_ROW else Track.ROW) * dp
+    val gap = (if (many) Track.THIN_GAP else Track.GAP) * dp
     val addH = Track.ADD_ROW * dp
 
     /** The hint rows shown until there is sound, and until there are titles; none in a group. */
@@ -259,6 +265,26 @@ private class Layout(
         return null
     }
 
+    /** The clip a tap means: the one under it, or the nearest within a fingertip, as a word's clip can be a few dp wide. */
+    fun near(at: Offset): Pair<Int, ClipView>? {
+        hit(at)?.let { return it }
+        var best: Pair<Int, ClipView>? = null
+        var least = 10 * dp
+        rows.forEachIndexed { i, row ->
+            if (folded(i)) return@forEachIndexed
+            val top = rowTop(i)
+            if (at.y < top - gap / 2 || at.y > top + rowHeight(i) + gap / 2) return@forEachIndexed
+            row.clips.forEach { c ->
+                val off = max(0f, max(x(c.startUs) - at.x, at.x - x(c.startUs + c.durationUs)))
+                if (off < least) { least = off; best = i to c }
+            }
+        }
+        return best
+    }
+
+    /** The same, no further down than the rows go: closing lanes can leave the old scroll past their end. */
+    fun settled(): Layout = if (vScroll <= maxScroll) this else Layout(width, height, dp, playhead, pxPerUs, maxScroll, rows, open)
+
     /** The add button, pinned at the right of the main row. */
     val addButton: Rect
         get() {
@@ -323,7 +349,8 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
     val density = LocalDensity.current
     val dp = density.density
     val touchSlop = LocalViewConfiguration.current.touchSlop
-    val measurer = rememberTextMeasurer()
+    // every label on screen is kept laid out: with the default few, each was laid out again on every frame
+    val measurer = rememberTextMeasurer(cacheSize = 256)
     val scope = rememberCoroutineScope()
     var zoom by remember { mutableFloatStateOf(1f) }
     var vScroll by remember { mutableFloatStateOf(0f) }
@@ -333,7 +360,6 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
     /** A clip picked up by a long press. */
     var drag by remember { mutableStateOf<Drag?>(null) }
     val haptics = LocalHapticFeedback.current
-    val thumbsVersion = Thumbs.version.intValue
 
     val mainPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
         if (uris.isNotEmpty()) vm.addToMain(uris)
@@ -374,7 +400,8 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                         fling?.cancel()
                         val pxPerUs0 = Track.DP_PER_SECOND * dp * zoom / 1_000_000f
                         val rows = currentRows.value
-                        val layout0 = Layout(size.width.toFloat(), size.height.toFloat(), dp, vm.playhead, pxPerUs0, vScroll, rows, openKinds(vm))
+                        val layout0 = Layout(size.width.toFloat(), size.height.toFloat(), dp, vm.playhead, pxPerUs0, vScroll, rows, openKinds(vm)).settled()
+                        vScroll = layout0.vScroll
                         // A handle of the selected clip?
                         val sel = vm.selected?.let { id ->
                             rows.indexOfFirst { r -> r.clips.any { it.id == id } }.takeIf { it >= 0 }?.let { i ->
@@ -417,6 +444,10 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
                         // 0 pending, 1 scrub, 2 pinch, 3 trim, 4 vertical, 5 drag a clip
+                        // a press on a handle trims only once it moves: a tap there must not shift the edge
+                        var grabbed = false
+                        // a pinch has been made: what is left of the gesture may scrub, but is no tap
+                        var pinched = false
                         var mode = if (handle != null) 3 else 0
                         var moved = Offset.Zero
                         var startSpan = 0f
@@ -491,7 +522,7 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                                 drag = Drag(under.second.id, if (lane >= 0) lane else under.first, 0f, 0f)
                             } else if (abs(moved.x) > touchSlop || abs(moved.y) > touchSlop) {
                                 mode = if (abs(moved.y) > abs(moved.x) * 1.2f && layout0.maxScroll > 0f) 4 else 1
-                                if (mode == 1 && vm.playing) vm.stop()
+                                if (mode == 1 && vm.playing) vm.stop(hold = true)
                             }
                         }
                         while (!lifted) {
@@ -499,7 +530,7 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                             // within this of either side, the timeline scrolls on under it and the edge goes with it,
                             // so an image is drawn out to a long sound's end in one drag.
                             val edgeZone = 40 * dp
-                            val atSide = mode == 3 && (fingerX < edgeZone || fingerX > size.width - edgeZone)
+                            val atSide = mode == 3 && grabbed && (fingerX < edgeZone || fingerX > size.width - edgeZone)
                             val event = if (atSide) withTimeoutOrNull(16L) { awaitPointerEvent() } else awaitPointerEvent()
                             if (event == null) {
                                 val pxPerUs = Track.DP_PER_SECOND * dp * zoom / 1_000_000f
@@ -521,12 +552,16 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                             }
                             val pressed = event.changes.filter { it.pressed }
                             if (pressed.isEmpty()) break
-                            if (pressed.size >= 2 && mode != 3 && mode != 5) {
+                            // two fingers zoom, wherever the first one landed, unless it is already moving something
+                            val holding = (mode == 3 && grabbed) || (mode == 5 && drag?.let { abs(it.dx) > touchSlop || abs(it.dy) > touchSlop } == true)
+                            if (pressed.size >= 2 && !holding && mode != 6) {
                                 val a = pressed[0].position
                                 val b = pressed[1].position
                                 val span = hypot(a.x - b.x, a.y - b.y)
                                 if (mode != 2) {
                                     mode = 2
+                                    pinched = true
+                                    drag = null
                                     startSpan = span
                                     startZoom = zoom
                                     if (vm.playing) vm.stop()
@@ -536,7 +571,15 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                                 event.changes.forEach { it.consume() }
                                 continue
                             }
-                            val change = event.changes.first()
+                            val change = pressed.first()
+                            if (mode == 2) {
+                                // one finger lifted after a pinch: the other goes on, and scrubs
+                                mode = 0
+                                moved = Offset.Zero
+                                tracker.resetTracking()
+                                change.consume()
+                                continue
+                            }
                             val delta = change.positionChange()
                             fingerX = change.position.x
                             moved += delta
@@ -546,16 +589,20 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                             when (mode) {
                                 0 -> if (abs(moved.x) > touchSlop || abs(moved.y) > touchSlop) {
                                     mode = if (abs(moved.y) > abs(moved.x) * 1.2f && layout0.maxScroll > 0f) 4 else 1
-                                    if (mode == 1 && vm.playing) vm.stop()
+                                    if (mode == 1 && vm.playing) vm.stop(hold = true)
                                 }
                                 1 -> vm.scrub(vm.playhead - (delta.x / pxPerUs).toLong())
-                                3 -> {
+                                3 -> if (grabbed) {
                                     trimDelta += (delta.x / pxPerUs).toLong()
                                     showTrim(threshold)
+                                } else if (abs(moved.y) > touchSlop && abs(moved.y) > abs(moved.x) * 1.2f && layout0.maxScroll > 0f) {
+                                    mode = 4
+                                } else if (abs(moved.x) > touchSlop / 2) {
+                                    grabbed = true
                                 }
                                 4 -> {
-                                    val l = Layout(size.width.toFloat(), size.height.toFloat(), dp, vm.playhead, pxPerUs, vScroll, currentRows.value, openKinds(vm))
-                                    vScroll = (vScroll - delta.y).coerceIn(0f, l.maxScroll)
+                                    val l = Layout(size.width.toFloat(), size.height.toFloat(), dp, vm.playhead, pxPerUs, vScroll, currentRows.value, openKinds(vm)).settled()
+                                    vScroll = (l.vScroll - delta.y).coerceIn(0f, l.maxScroll)
                                 }
                                 5 -> {
                                     val d = drag
@@ -581,22 +628,43 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                             if (mode != 0) change.consume()
                         }
                         when (mode) {
-                            0 -> onTap(vm, layout0, down.position, startPlayhead, mainPicker::launch)
+                            0 -> if (!pinched) onTap(vm, layout0, down.position, startPlayhead, mainPicker::launch)
                             1 -> {
                                 val v = tracker.calculateVelocity().x
                                 val pxPerUs = Track.DP_PER_SECOND * dp * zoom / 1_000_000f
-                                if (abs(v) > 300f) {
+                                if (abs(v) > 300f && !vm.playing) {
                                     fling = scope.launch {
                                         var last = 0f
                                         AnimationState(0f, -v).animateDecay(exponentialDecay(frictionMultiplier = 1.6f)) {
                                             val d = value - last
                                             last = value
-                                            vm.scrub(vm.playhead + (d / pxPerUs).toLong())
+                                            // play pressed while it still glides: the glide gives way, and does not stop it
+                                            if (vm.playing) { cancelAnimation(); return@animateDecay }
+                                            val before = vm.playhead
+                                            vm.scrub(before + (d / pxPerUs).toLong())
+                                            if (vm.playhead == before && abs(d) > 1f) cancelAnimation()
                                         }
                                     }
                                 }
                             }
-                            3 -> {
+                            4 -> {
+                                val v = tracker.calculateVelocity().y
+                                if (abs(v) > 300f) {
+                                    fling = scope.launch {
+                                        var last = 0f
+                                        AnimationState(0f, -v).animateDecay(exponentialDecay(frictionMultiplier = 1.6f)) {
+                                            val l = Layout(size.width.toFloat(), size.height.toFloat(), dp, vm.playhead, 1f, 0f, currentRows.value, openKinds(vm))
+                                            vScroll = (vScroll + value - last).coerceIn(0f, l.maxScroll)
+                                            last = value
+                                        }
+                                    }
+                                }
+                            }
+                            3 -> if (!grabbed) {
+                                // a tap where a handle lies over the next clip means that clip
+                                val hit = if (pinched) null else layout0.hit(down.position)
+                                if (hit != null && hit.second.id != handle!!.first) onTap(vm, layout0, down.position, startPlayhead, mainPicker::launch)
+                            } else {
                                 val shown = trim?.third ?: trimDelta
                                 trim = null
                                 val set = vm.chosen
@@ -614,16 +682,16 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                                     vm.select(null)
                                     vm.chosen = setOf(d.clipId)
                                 } else if (d != null) {
-                                    dropClip(vm, currentRows.value, d, Track.DP_PER_SECOND * dp * zoom / 1_000_000f, dp)
+                                    dropClip(vm, currentRows.value, d, Track.DP_PER_SECOND * dp * zoom / 1_000_000f, layout0.run { Layout(width, height, dp, vm.playhead, pxPerUs, 0f, currentRows.value, openKinds(vm)) }.let { it.rowH + it.gap })
                                 }
                             }
                         }
                     }
                 },
         ) {
-            @Suppress("UNUSED_EXPRESSION") thumbsVersion
+            @Suppress("UNUSED_EXPRESSION") Thumbs.version.intValue
             val pxPerUs = Track.DP_PER_SECOND * dp * zoom / 1_000_000f
-            val layout = Layout(size.width, size.height, dp, vm.playhead, pxPerUs, vScroll.coerceAtMost(Float.MAX_VALUE), rows, openKinds(vm))
+            val layout = Layout(size.width, size.height, dp, vm.playhead, pxPerUs, vScroll, rows, openKinds(vm)).settled()
             drawRect(Palette.Timeline)
             drawRuler(layout, measurer)
             // the time, at the left of the ruler band
@@ -644,7 +712,8 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                 }
                 rows.forEachIndexed { index, row ->
                     // the selected clip last, so its handles lie over its neighbours
-                    row.clips.sortedBy { it.id == vm.selected }.forEach { clip ->
+                    val chosenClip = vm.selected
+                    fun one(clip: ClipView) {
                         var r = layout.clipRect(index, clip)
                         val t = trim
                         if (t != null && (t.first == clip.id || (vm.chosen?.let { t.first in it && clip.id in it } == true))) {
@@ -652,14 +721,17 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                             r = if (t.second) r.copy(left = min(r.left + dx, r.right - 4 * dp)) else r.copy(right = max(r.right + dx, r.left + 4 * dp))
                         }
                         val d = drag
-                        if (d != null && d.clipId == clip.id) return@forEach
-                        if (r.right < 0 || r.left > size.width) return@forEach
+                        if (d != null && d.clipId == clip.id) return
+                        // off the screen, handles and all
+                        if (r.right < -Track.HANDLE * dp || r.left > size.width + Track.HANDLE * dp) return
                         if (layout.folded(index)) {
                             drawRect(foldColour(row.kind), Offset(r.left, r.top), Size(r.width, layout.foldH))
-                            return@forEach
+                            return
                         }
                         drawClip(vm, row.kind, clip, r, layout, measurer, textIcon, effectIcon, filterIcon, musicIcon)
                     }
+                    row.clips.forEach { if (it.id != chosenClip) one(it) }
+                    row.clips.firstOrNull { it.id == chosenClip }?.let(::one)
                 }
                 // the clip being dragged, over the others
                 drag?.let { d ->
@@ -857,7 +929,7 @@ private fun mainDropX(layout: Layout, row: RowView, moving: ClipView, centerX: F
 }
 
 /** Lets go of a dragged clip: main-track clips change place in the order; others move in time and between rows of their kind. */
-private fun dropClip(vm: EditorViewModel, rows: List<RowView>, d: Drag, pxPerUs: Float, dp: Float) {
+private fun dropClip(vm: EditorViewModel, rows: List<RowView>, d: Drag, pxPerUs: Float, step: Float) {
     val row = rows.getOrNull(d.row) ?: return
     val clip = row.clips.firstOrNull { it.id == d.clipId } ?: return
     if (d.row == 0) {
@@ -874,7 +946,6 @@ private fun dropClip(vm: EditorViewModel, rows: List<RowView>, d: Drag, pxPerUs:
         return
     }
     // rows of the same kind the finger passed over
-    val step = (Track.ROW + Track.GAP) * dp
     val target = (d.row + (d.dy / step).roundToInt()).coerceIn(1, rows.size - 1)
     val trackId = rows.getOrNull(target)?.takeIf { it.kind == row.kind }?.trackId ?: ""
     val start = (clip.startUs + (d.shownDx / pxPerUs).toLong()).coerceAtLeast(0)
@@ -886,7 +957,7 @@ private fun dropClip(vm: EditorViewModel, rows: List<RowView>, d: Drag, pxPerUs:
 private fun onTap(vm: EditorViewModel, layout: Layout, at: Offset, playhead: Long, pickMain: (PickVisualMediaRequest) -> Unit) {
     // choosing several: a tap on a clip adds it or takes it away, and nothing else happens
     vm.chosen?.let { set ->
-        val id = layout.hit(at)?.second?.id ?: return
+        val id = layout.near(at)?.second?.id ?: return
         vm.chosen = if (id in set) set - id else set + id
         return
     }
@@ -914,7 +985,7 @@ private fun onTap(vm: EditorViewModel, layout: Layout, at: Offset, playhead: Lon
     layout.addTextRow?.let { r ->
         if (r.contains(at) || layout.hintTile(r).contains(at)) { vm.select(null); vm.panel = Panel.Text(null); return }
     }
-    val hit = layout.hit(at)
+    val hit = layout.near(at)
     if (hit == null) {
         vm.select(null)
         return
@@ -1095,7 +1166,8 @@ private fun DrawScope.drawClip(
         "text", "shape" -> {
             drawRoundRect(if (clip.id in vm.captions) Palette.CaptionClip else Palette.TextClip, inner.topLeft, inner.size, CornerRadius(radius))
             // a title is known by its words alone
-            clipRectRounded(inner, radius) { drawLabel(clip.text.ifBlank { clip.name }.replace('\n', ' '), if (clip.kind == "text") null else textIcon, inner, measurer, dp) }
+            // cut to its room already, so it needs no clip of its own (a lyric has dozens on screen)
+            drawLabel(clip.text.ifBlank { clip.name }.replace('\n', ' '), if (clip.kind == "text") null else textIcon, inner, measurer, dp)
         }
         else -> {
             val filter = kind == RowKind.FILTER
@@ -1196,12 +1268,16 @@ private fun DrawScope.drawLabel(
     }
     val room = (r.right - left - s - 10 * dp).coerceAtMost(MAX_LABEL_PX).roundToInt()
     if (room <= 8) return
-    val m = measurer.measure(
+    val style = TextStyle(color = Color.White, fontSize = 11.sp)
+    // whole when it fits; else cut in steps, as the room shrinks a pixel at a time while the clip slides off
+    val whole = measurer.measure(text, style, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+    val stepPx = (8 * dp).roundToInt().coerceAtLeast(1)
+    val m = if (whole.size.width <= room) whole else measurer.measure(
         text,
-        TextStyle(color = Color.White, fontSize = 11.sp),
+        style,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        constraints = androidx.compose.ui.unit.Constraints(maxWidth = room),
+        constraints = androidx.compose.ui.unit.Constraints(maxWidth = if (room > stepPx) room / stepPx * stepPx else room),
     )
     drawText(m, topLeft = Offset(left + s + 4 * dp, r.top + (r.height - m.size.height) / 2))
 }
@@ -1230,8 +1306,10 @@ private fun DrawScope.drawFrames(clip: ClipView, r: Rect, layout: Layout) {
     }
     val from = clip.sourceStartUs
     val to = clip.sourceStartUs + (clip.durationUs * clip.speed).toLong()
-    val strip = Thumbs.strip(clip.path, from, to, count, (tile * 0.8f).roundToInt().coerceAtLeast(16)) ?: return
-    val frameW = strip.width.toFloat() / count
+    val made = Thumbs.strip(clip.path, from, to, count, (tile * 0.8f).roundToInt().coerceAtLeast(16))?.also { Thumbs.keep(clip.id, it, count) }
+    // until the new strip is made (a zoom, a trim) the last one stands in, so the clip never blinks empty
+    val (strip, frames) = made?.let { it to count } ?: Thumbs.kept(clip.id) ?: return
+    val frameW = strip.width.toFloat() / frames
     val img = strip.asImageBitmap()
     // only the tiles on the screen: zoomed in, a clip has thousands
     val firstTile = (-r.left / tile).toInt().coerceIn(0, needed)
@@ -1239,7 +1317,7 @@ private fun DrawScope.drawFrames(clip: ClipView, r: Rect, layout: Layout) {
     for (i in firstTile..lastTile) {
         val x = r.left + i * tile
         if (x + tile < 0 || x > layout.width) continue
-        val src = min(count - 1, (i.toLong() * count / needed).toInt())
+        val src = min(frames - 1, (i.toLong() * frames / needed).toInt())
         val srcW = min(frameW, strip.height.toFloat())
         val srcX = src * frameW + (frameW - srcW) / 2
         drawImage(
@@ -1259,15 +1337,16 @@ private fun DrawScope.drawWave(vm: EditorViewModel, clip: ClipView, r: Rect, lay
     val quant = 1 shl (32 - Integer.numberOfLeadingZeros(buckets - 1)).coerceIn(3, 11)
     val from = clip.sourceStartUs
     val to = clip.sourceStartUs + (clip.durationUs * clip.speed).toLong()
-    val wave = Thumbs.wave(clip.path, vm.path, from, to, quant) ?: return
+    val wave = Thumbs.wave(clip.path, vm.path, from, to, quant)?.also { Thumbs.keepWave(clip.id, it) } ?: Thumbs.keptWave(clip.id) ?: return
     val w = r.width / wave.size
     val mid = r.top + r.height / 2
     // Bars on whole pixels, of a whole width: at a fraction of a pixel each is smeared across two, and as
     // the timeline scrolls the smear changes from frame to frame, which shimmers.
     val barW = max(1f, (w * 0.6f).roundToInt().toFloat())
-    for (i in wave.indices) {
+    val firstBar = (-r.left / w).toInt().coerceIn(0, wave.size)
+    val lastBar = ((layout.width - r.left) / w).toInt().coerceIn(-1, wave.size - 1)
+    for (i in firstBar..lastBar) {
         val x = r.left + i * w
-        if (x < -w || x > layout.width) continue
         val h = (wave[i] * (r.height - 6 * dp) * (clip.volume.toFloat().coerceIn(0f, 2f) / 2f + 0.5f)).coerceAtLeast(1 * dp)
         drawRect(Palette.AudioWave, Offset(x.roundToInt().toFloat(), mid - h / 2), Size(barW, h))
     }
