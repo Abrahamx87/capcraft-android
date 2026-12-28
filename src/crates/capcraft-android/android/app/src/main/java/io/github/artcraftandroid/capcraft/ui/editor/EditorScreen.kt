@@ -707,7 +707,7 @@ private suspend fun saveCover(vm: EditorViewModel) {
             val first = at(vm.coverAt)
             // a video that opens in black would be a black square in the list: a later frame says more
             val pic = if (chosen || first == null || !Media.nearlyBlack(first)) first
-            else listOf(t.durationUs / 10, t.durationUs / 4, t.durationUs / 2).firstNotNullOfOrNull { us -> at(us)?.takeIf { !Media.nearlyBlack(it) } } ?: first
+            else listOf(t.durationUs / 10, t.durationUs / 4, t.durationUs / 2).mapNotNull(::at).plus(first).maxBy(Media::lit)
             pic?.let { Media.saveCover(vm.path, it) }
         }
     }

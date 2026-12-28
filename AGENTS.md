@@ -65,7 +65,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
 - Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
 - Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
-- Versión actual: **0.0.71-beta** (`capcraft.version` y `capcraft.versionCode` en
+- Versión actual: **0.0.72-beta** (`capcraft.version` y `capcraft.versionCode` en
   `src/crates/capcraft-android/android/gradle.properties`).
 
 ### Cómo se publica
@@ -231,11 +231,12 @@ Abraham no es programador y pidió interfaces "más amigables con el usuario, o 
 - Abrir y cerrar un proyecto hace que el motor lo reescriba con sus valores por omisión. Para que eso no parezca un cambio, al bajar se guarda en `files/nube/<carpeta>.json` cómo quedará (`settled_document` en `library.rs`).
 - La nube guarda también `portada.jpg`, y `duracionUs` en `proyecto.json`. Si creas un proyecto desde la nube, sube su `portada.jpg` (480 px de ancho).
 - **Exportar** pregunta para dónde es (Instagram y TikTok, Máxima calidad, WhatsApp, A mi gusto) y ahora empieza en 60 cuadros. **Todo**, al final de las barras largas del editor, abre todas las herramientas por grupos (`AllTools`; los nombres de grupo salen de `GROUP_NAMES`).
-- Portadas: un proyecto sin portada toma un cuadro de su video más grande; si el video empieza en negro, se busca un cuadro más adelante.
+- **Los nombres de proyecto nunca se cortan** en las listas ni en su menú (0.0.72): ocupan los renglones que haga falta y el botón va debajo, porque Abraham distingue los proyectos por el final del nombre.
+- Portadas: si un proyecto no tiene o la tiene negra (un lyric empieza en negro), `Media.mendCover` le pone el momento con más que ver (`project_picture` en `session.rs`, que lee el proyecto sin tocar el reproductor). La que la persona eligió no se cambia.
 - Probado: escenario `amigable` del emulador con una nube de mentira (`.github/emulator/fakecloud.py`), 19 comprobaciones, tema claro y oscuro. `menus` recorre todos los menús del editor. Falta: la nube real y el celular de Abraham.
 
 ### Estado y pendientes (28 dic 2026)
-- Última versión: 0.0.71 (menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
+- Última versión: 0.0.72 (nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
 - **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**
   0.0.66 línea de tiempo (hecha) →
   0.0.67 Guía de letra (hecha, de otro chat) → 0.0.68 paneles (texto, animaciones y efectos con menos toques y miniaturas en movimiento) → velocidad de exportación.

@@ -76,13 +76,38 @@ object Media {
 
     /** Whether a picture is so dark that it says nothing of the video it stands for. */
     fun nearlyBlack(bitmap: Bitmap): Boolean {
-        val small = Bitmap.createScaledBitmap(bitmap, 16, 16, true)
-        var lit = 0
-        for (y in 0 until 16) for (x in 0 until 16) {
-            val c = small.getPixel(x, y)
-            if (maxOf(android.graphics.Color.red(c), android.graphics.Color.green(c), android.graphics.Color.blue(c)) > 40) lit++
+        return lit(bitmap) < 90
+    }
+
+    /** How much there is to see in a picture: its lit points, of the 9216 it is looked at with. */
+    fun lit(bitmap: Bitmap): Int {
+        val small = Bitmap.createScaledBitmap(bitmap, 96, 96, true)
+        val all = IntArray(96 * 96)
+        small.getPixels(all, 0, 96, 0, 0, 96, 96)
+        return all.count { c -> maxOf(android.graphics.Color.red(c), android.graphics.Color.green(c), android.graphics.Color.blue(c)) > 60 }
+    }
+
+    /**
+     * Gives a project a cover that can be told from the others when it has none or a black one: the
+     * moment of it with the most to see. A cover the person chose is theirs. Tried once for each state
+     * of the project, as one that is all black stays so. Whether the cover changed.
+     */
+    fun mendCover(projectPath: String): Boolean {
+        val folder = File(projectPath)
+        if (File(folder, "cover-time.txt").isFile) return false
+        val document = File(folder, "concat.json").lastModified().toString()
+        val tried = File(folder, "cover-tried.txt")
+        if (runCatching { tried.readText() }.getOrNull() == document) return false
+        val file = File(folder, "cover.jpg")
+        val now = if (file.isFile) runCatching { android.graphics.BitmapFactory.decodeFile(file.path) }.getOrNull() else null
+        if (now != null && !nearlyBlack(now)) return false
+        val picture = runCatching { io.github.artcraftandroid.capcraft.core.projectPicture(projectPath, 480u)?.toBitmap() }.getOrNull()
+        runCatching { tried.writeText(document) }
+        if (picture != null && lit(picture) > (now?.let(::lit) ?: 0)) {
+            saveCover(projectPath, picture)
+            return true
         }
-        return lit < 20
+        return now == null && coverFromMedia(projectPath)
     }
 
     fun displayName(resolver: ContentResolver, uri: Uri): String {

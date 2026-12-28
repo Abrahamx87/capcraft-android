@@ -114,12 +114,13 @@ def run(d):
     cloud = Cloud()
     video = Path("media/sample.mp4").read_bytes()
     seed(cloud, "p1700000000001", "Lyric de prueba", video)
-    seed(cloud, "p1700000000002", "Video del artista", video)
+    seed(cloud, "p1700000000002", "Fuga pa Cali 3 - Lyric (plantilla vertical para reels)", video)
     connect()
     d.launch()
     shelf(d, "Nube")
     must(d.wait_for("Lyric de prueba", 20) is not None, "la Nube lista los proyectos por su nombre")
     look(d, "nube")
+    must(d.find("Fuga pa Cali 3 - Lyric (plantilla vertical para reels)", exact=True) is not None, "el nombre largo está completo")
     must(not any("p17000" in t for t in d.texts()), "ningún código a la vista")
     must(d.find("Solo en la nube") is not None and d.find("Descargar", exact=True) is not None, "dice que solo está en la nube y ofrece descargarlo")
 
@@ -167,7 +168,7 @@ def run(d):
 
     rename_there(cloud, "p1700000000001", "Lyric corregido")
     cloud_again(d)
-    must(d.find("Hay una versión más nueva") is not None, "avisa que en la nube hay una versión más nueva")
+    must(d.find("Hay una versión nueva") is not None, "avisa que en la nube hay una versión más nueva")
     d.tap_text("Actualizar", exact=True)
     look(d, "preguntar-actualizar")
     # el del aviso es el último: el de la fila queda debajo
@@ -222,6 +223,27 @@ def run(d):
         if attempt(d, label, lambda: d.tap_text(label, exact=True)):
             look(d, "yo-" + label.lower())
             back(d)
+
+    # un proyecto que nunca se abrió aquí y no trae portada: sale con una de su video
+    path = f"/data/data/{PKG}/files/projects/p1700000000003"
+    sh("adb", "shell", "am", "force-stop", PKG)
+    doc = json.loads(DOC)
+    doc["name"] = "Fuga pa Cali 3 - Lyric sin portada para el artista"
+    Path("out/sin.json").write_text(json.dumps(doc).replace("@PROYECTO@", path.replace("/data/data/", "/data/user/0/")))
+    Image.new("RGB", (480, 854), (0, 0, 0)).save("out/negra.jpg")
+    sh("adb", "shell", "mkdir", "-p", f"{path}/media")
+    sh("adb", "push", "out/sin.json", f"{path}/concat.json")
+    sh("adb", "push", "out/negra.jpg", f"{path}/cover.jpg")
+    sh("adb", "push", "media/sample.mp4", f"{path}/media/sample.mp4")
+    owner = sh("adb", "shell", "stat", "-c", "%u:%g", f"/data/data/{PKG}").strip()
+    sh("adb", "shell", "chown", "-R", owner, path)
+    sh("adb", "shell", "restorecon", "-R", path, check=False)
+    d.launch()
+    look(d, "inicio-con-proyectos", 12)
+    shelf(d, "Este celular")
+    look(d, "nombres-completos", 4)
+    sh("adb", "pull", f"{path}/cover.jpg", "out/portada-nueva.jpg")
+    must(max(Image.open("out/portada-nueva.jpg").convert("L").getdata()) > 100, "una portada negra se cambia por una que dice algo")
 
     # sin internet: se dice en palabras y se puede reintentar
     cloud.server.shutdown()

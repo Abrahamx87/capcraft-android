@@ -508,11 +508,11 @@ fn parse(command: &str) -> Result<Command, MobileError> {
         .map_err(|error| MobileError::Failed(format!("not a command: {error}")))
 }
 
-#[uniffi::export]
 impl MobileSession {
-    /// Opens the project in `path`.
-    #[uniffi::constructor]
-    pub fn open(path: String) -> Result<Arc<Self>, MobileError> {
+    /// The project at `path` read and nothing more: its sound is not handed
+    /// to the player and no copies are made of its media, so a picture can be
+    /// taken of a project while another is open.
+    fn read(path: String) -> Result<Arc<Self>, MobileError> {
         let info =
             concat_host::projects::open(&path).unwrap_or_else(|_| concat_host::ProjectInfo {
                 path: path.clone(),
@@ -526,22 +526,65 @@ impl MobileSession {
             });
         let session = Session::open_info(&info)?;
         let names = crate::history::Names::new(&session);
-        let mut state = State {
+        let state = State {
             session,
             revision: 1,
             flat: None,
             names,
             scrubbed: std::collections::HashSet::new(),
         };
-        crate::playback::sync(&state.session);
-        crate::scrubs::sweep(&state.session);
-        crate::scrubs::see_to(&state.session, &mut state.scrubbed);
         Ok(Arc::new(MobileSession {
             state: Mutex::new(state),
             gestures: AtomicU64::new(0),
             painting: Arc::new(AtomicU64::new(0)),
             painted: Arc::new(AtomicU64::new(0)),
         }))
+    }
+}
+
+/// A picture that says what the project at `path` is, `width` across: of a
+/// few moments spread over it, the one with the most to see. A lyric video
+/// opens in black, and its first frame is a black square in a list. `None`
+/// for a project with nothing on it, or nothing but black.
+#[uniffi::export]
+pub fn project_picture(path: String, width: u32) -> Result<Option<Picture>, MobileError> {
+    let session = MobileSession::read(path)?;
+    let view = session.view();
+    if view.duration_us <= 0 || view.width == 0 {
+        return Ok(None);
+    }
+    let width = width.clamp(64, 1080);
+    let height = (u64::from(width) * u64::from(view.height) / u64::from(view.width)) as u32;
+    let mut best: Option<(usize, Picture)> = None;
+    for part in [12, 30, 45, 62, 80] {
+        let at = view.duration_us / 100 * part;
+        let picture = session.frame(at, width, height.max(2), Motion::Scrubbing)?;
+        let lit = picture
+            .rgba
+            .chunks_exact(4)
+            .filter(|p| p[..3].iter().any(|&c| c > 60))
+            .count();
+        if lit > best.as_ref().map_or(0, |(most, _)| *most) {
+            best = Some((lit, picture));
+        }
+    }
+    Ok(best.map(|(_, picture)| picture))
+}
+
+#[uniffi::export]
+impl MobileSession {
+    /// Opens the project in `path`.
+    #[uniffi::constructor]
+    pub fn open(path: String) -> Result<Arc<Self>, MobileError> {
+        let session = Self::read(path)?;
+        {
+            let mut state = session.lock();
+            let State { session, scrubbed, .. } = &mut *state;
+            crate::playback::sync(session);
+            crate::scrubs::sweep(session);
+            crate::scrubs::see_to(session, scrubbed);
+        }
+        Ok(session)
     }
 
     /// Hands the timeline's sound to the player again: the editor opened over

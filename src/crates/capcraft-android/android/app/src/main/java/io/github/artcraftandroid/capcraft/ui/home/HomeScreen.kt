@@ -281,10 +281,12 @@ fun HomeScreen(
     LaunchedEffect(refresh, CloudDesk.changes) {
         projects = withContext(Threads.commands) { runCatching { listProjects() }.getOrDefault(emptyList()) }
         trash = withContext(Threads.commands) { runCatching { listTrash() }.getOrDefault(emptyList()) }
-        // a project never opened here (brought from the cloud or a file) has no cover yet: one from its media
-        val bare = projects.orEmpty().filter { it.cover == null }
-        if (bare.isNotEmpty() && withContext(Threads.thumbnails) { bare.count { io.github.artcraftandroid.capcraft.engine.Media.coverFromMedia(it.path) } } > 0) {
-            projects = withContext(Threads.commands) { runCatching { listProjects() }.getOrDefault(emptyList()) }
+        // one with no cover, or a black one, looks like any other in the lists: give it one that tells
+        for (p in projects.orEmpty()) {
+            if (withContext(Threads.preview) { io.github.artcraftandroid.capcraft.engine.Media.mendCover(p.path) }) {
+                projects = withContext(Threads.commands) { runCatching { listProjects() }.getOrDefault(emptyList()) }
+                Covers.changed++
+            }
         }
     }
 
@@ -772,7 +774,7 @@ private fun EditTab(
                     items(projects.take(12), key = { it.path }) { p -> StripTile(p) { onOpen(p) } }
                 }
                 Box(
-                    Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).size(46.dp, 70.dp)
+                    Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).size(46.dp, 92.dp)
                         .clip(RoundedCornerShape(6.dp)).background(Home.More).clickable(onClick = onAllProjects),
                     contentAlignment = Alignment.Center,
                 ) { Glyph(LucideIcons.ChevronRight, Color.White, size = 24.dp, description = "All projects") }
@@ -898,20 +900,26 @@ private fun CreateCard(label: String, modifier: Modifier, onClick: () -> Unit, g
 @Composable
 private fun StripTile(p: ProjectSummary, onClick: () -> Unit) {
     val cover = rememberCover(p)
-    Box(Modifier.size(70.dp).clip(RoundedCornerShape(6.dp)).background(Home.Tile).clickable(onClick = onClick)) {
+    Box(Modifier.size(104.dp, 92.dp).clip(RoundedCornerShape(10.dp)).background(Home.Tile).clickable(onClick = onClick)) {
         cover?.let { Image(it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-        Box(Modifier.fillMaxWidth().height(28.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
+        Box(Modifier.fillMaxWidth().height(58.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000)))))
         Row(Modifier.align(Alignment.BottomStart).padding(horizontal = 5.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(if (isPhoto(p)) LucideIcons.Image else LucideIcons.Scissors, Color.White, size = 10.dp)
-            Spacer(Modifier.width(3.dp))
-            Text(p.name.ifBlank { "Untitled" }, style = ink(10.5f, FontWeight.Medium, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(p.name.ifBlank { "Untitled" }, style = ink(11f, FontWeight.Medium, Color.White).copy(lineHeight = 13.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
+/** Cuándo se hizo una portada: el archivo se llama igual cuando cambia. */
+internal fun coverStamp(path: String?): Long = Covers.changed.toLong() + (path?.let { java.io.File(it).lastModified() } ?: 0L)
+
+/** Sube cada vez que una portada cambió, para que las listas la vuelvan a leer. */
+private object Covers {
+    var changed by mutableIntStateOf(0)
+}
+
 @Composable
 private fun rememberCover(p: ProjectSummary): android.graphics.Bitmap? {
-    val cover by produceState<android.graphics.Bitmap?>(null, p.cover, p.modifiedMs) {
+    val cover by produceState<android.graphics.Bitmap?>(null, p.cover, p.modifiedMs, coverStamp(p.cover)) {
         value = p.cover?.let { path ->
             withContext(Threads.thumbnails) {
                 runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
@@ -1131,7 +1139,7 @@ private fun ProjectRow(p: ProjectSummary, ticked: Boolean?, kept: Boolean, onKee
                     Glyph(LucideIcons.Star, Color(0xFFFFC107), size = 14.dp, description = "Favorites")
                     Spacer(Modifier.width(4.dp))
                 }
-                Text(p.name.ifBlank { "Untitled" }, style = ink(15f, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(p.name.ifBlank { "Untitled" }, style = ink(15f, FontWeight.SemiBold).copy(lineHeight = 19.sp))
             }
             Spacer(Modifier.height(4.dp))
             Text(friendlyDate(p.modifiedMs).replaceFirstChar { it.uppercase() }, style = ink(13f, color = Home.Muted))
@@ -1557,7 +1565,7 @@ private fun ProjectHead(p: ProjectSummary, line: String) {
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(p.name.ifBlank { "Untitled" }, style = ink(18f, FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(p.name.ifBlank { "Untitled" }, style = ink(18f, FontWeight.Bold).copy(lineHeight = 23.sp))
             Spacer(Modifier.height(3.dp))
             Text(line, style = ink(13f, color = Home.Muted))
         }

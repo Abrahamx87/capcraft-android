@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.capcraft.cloud.ExynosCloud
 import io.github.artcraftandroid.capcraft.cloud.ExynosCloud.RemoteProject
 import io.github.artcraftandroid.capcraft.cloud.ExynosCloud.Sync
@@ -205,7 +206,7 @@ private class SyncLook(val tint: Color, val words: String, val action: String?, 
 private fun look(s: Sync) = when (s) {
     Sync.SAME -> SyncLook(Tint.Good, "Al día", null, LucideIcons.CircleCheck)
     Sync.PHONE_NEWER -> SyncLook(Tint.Warn, "Tienes cambios sin guardar", "Guardar", LucideIcons.CloudUpload)
-    Sync.CLOUD_NEWER -> SyncLook(Tint.Cloud, "Hay una versión más nueva", "Actualizar", LucideIcons.RefreshCw)
+    Sync.CLOUD_NEWER -> SyncLook(Tint.Cloud, "Hay una versión nueva", "Actualizar", LucideIcons.RefreshCw)
     Sync.BOTH -> SyncLook(Tint.Danger, "Cambió en los dos lados", "Elegir", LucideIcons.TriangleAlert)
     Sync.ONLY_CLOUD -> SyncLook(Tint.Cloud, "Solo en la nube", "Descargar", LucideIcons.CloudDownload)
     Sync.ONLY_PHONE -> SyncLook(Tint.Plain, "Solo en este celular", "Guardar", LucideIcons.CloudUpload)
@@ -306,10 +307,10 @@ internal fun CloudShelf(projects: List<ProjectSummary>, query: String, connected
 
 @Composable
 private fun CloudRow(name: String, cover: String?, changedMs: Long, bytes: Long, durationUs: Long, look: SyncLook, onRow: () -> Unit, onAct: () -> Unit) {
-    val picture by produceState<android.graphics.Bitmap?>(null, cover, changedMs) {
+    val picture by produceState<android.graphics.Bitmap?>(null, cover, changedMs, coverStamp(cover)) {
         value = cover?.let { path -> withContext(Threads.thumbnails) { runCatching { BitmapFactory.decodeFile(path) }.getOrNull() } }
     }
-    Row(Modifier.fillMaxWidth().clickable(onClick = onRow).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onRow).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.Top) {
         Box(Modifier.size(74.dp).clip(RoundedCornerShape(10.dp)).background(Home.Tile), contentAlignment = Alignment.Center) {
             val b = picture
             if (b != null) Image(b.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -317,27 +318,28 @@ private fun CloudRow(name: String, cover: String?, changedMs: Long, bytes: Long,
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(name.ifBlank { "Untitled" }, style = ink(15f, FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // el nombre completo, en los renglones que ocupe: es lo que distingue un proyecto de otro
+            Text(name.ifBlank { "Untitled" }, style = ink(15f, FontWeight.SemiBold).copy(lineHeight = 19.sp))
             Spacer(Modifier.height(3.dp))
-            Text(listOfNotNull(clock(durationUs), sizeWords(bytes), friendlyDate(changedMs).takeIf { changedMs > 0 }).joinToString(" · "), style = ink(12.5f, color = Home.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(listOfNotNull(clock(durationUs), sizeWords(bytes), friendlyDate(changedMs).takeIf { changedMs > 0 }).joinToString(" · "), style = ink(12.5f, color = Home.Muted))
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(look.tint))
                 Spacer(Modifier.width(6.dp))
-                Text(look.words, style = ink(12.5f, FontWeight.Medium, look.tint), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        if (look.action == null) {
-            Glyph(look.icon, look.tint, size = 22.dp, modifier = Modifier.padding(end = 8.dp))
-        } else {
-            Row(
-                Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(look.tint.copy(alpha = 0.18f)).clickable(onClick = onAct).padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Glyph(look.icon, if (look.tint == Tint.Plain) Home.Ink else look.tint, size = 16.dp)
-                Spacer(Modifier.width(6.dp))
-                Text(look.action, style = ink(13f, FontWeight.SemiBold, if (look.tint == Tint.Plain) Home.Ink else look.tint), maxLines = 1)
+                Text(look.words, style = ink(12.5f, FontWeight.Medium, look.tint).copy(lineHeight = 15.sp), modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                if (look.action == null) {
+                    Glyph(look.icon, look.tint, size = 20.dp, modifier = Modifier.padding(end = 6.dp))
+                } else {
+                    val tint = if (look.tint == Tint.Plain) Home.Ink else look.tint
+                    Row(
+                        Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(look.tint.copy(alpha = 0.18f)).clickable(onClick = onAct).padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Glyph(look.icon, tint, size = 16.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text(look.action, style = ink(13f, FontWeight.SemiBold, tint), maxLines = 1)
+                    }
+                }
             }
         }
     }
