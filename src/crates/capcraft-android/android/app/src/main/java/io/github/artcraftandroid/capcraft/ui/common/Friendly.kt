@@ -131,13 +131,14 @@ fun FriendlySheet(
     ) {
         Column(
             Modifier
+                .statusBarsPadding()
                 .fillMaxWidth()
                 .onSizeChanged { tall = it.height }
                 .graphicsLayer { translationY = (1f - shown.value) * tall + pulled }
                 .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                 .background(tone.sheet)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                .statusBarsPadding().navigationBarsPadding().imePadding(),
+                .navigationBarsPadding().imePadding(),
         ) {
             Column(
                 Modifier.fillMaxWidth().draggable(
