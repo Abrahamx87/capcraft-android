@@ -59,13 +59,13 @@ Cómo se conectan:
 
 Editor de video para Android **tipo CapCut**, basado en el proyecto open source CapCraft
 (https://github.com/artcraft-android/capcraft-android, licencia AGPL-3.0). Abraham lo modifica a su gusto y lo
-renombró **Exynos** (en el código y el paquete todavía dice CapCraft: `io.github.artcraftandroid.capcraft`).
+renombró **Exynos** (desde 0.0.65 también el nombre de la app, los textos y las carpetas de exportación; el código y el paquete siguen diciendo CapCraft: `io.github.artcraftandroid.capcraft`).
 Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor para lyric videos y edits de su canal.
 
 - **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
 - Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
 - Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
-- Versión actual: **0.0.64-beta** (`capcraft.version` y `capcraft.versionCode` en
+- Versión actual: **0.0.65-beta** (`capcraft.version` y `capcraft.versionCode` en
   `src/crates/capcraft-android/android/gradle.properties`).
 
 ### Cómo se publica
@@ -134,6 +134,17 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
   todos menos los de estilo propio (`capcraftCaptionOwn`); mover/escalar deja aparte las palabras sueltas.
 - Etapa 2 (pendiente): cortes de clips, efectos y transiciones. Etapa 3: exportar.
 
+### Aspecto AMOLED y marco de los textos (0.0.65)
+- `ui/Theme.kt` (`Palette`) es la única fuente de grises. Fondo del editor y línea de tiempo en negro puro (000000);
+  encima, en escalones: Panel/DockSelected 121212 → Card 1C1C1C / Raised 1E1E1E → Field 232323 → Control 2A2A2A.
+  No escribas grises sueltos en los paneles: usa la paleta.
+- El texto elegido lleva en la vista previa un marco con aire (`aired` en `PreviewOverlay.kt`) y cuatro botones: borrar,
+  editar, girar/agrandar y duplicar. Se habían quitado en 0.0.56 y Abraham los pidió de vuelta con una captura de
+  CapCut (27 dic). Las palabras sueltas de una letra (`capcraftWordCaptions`) siguen solo con marco.
+- Lo que se exporta va a `Movies/Exynos` y `Pictures/Exynos` (antes `CapCraft`).
+- Duplicar (`vm.duplicateClip`) lleva el cabezal a la copia, que va después del original.
+- Probado en el emulador (`.github/emulator/scenarios/marco.py` toca los cuatro botones; pasa). Falta el celular real.
+
 ### Copias ligeras en la nube (0.0.64)
 - Los videos de celular son HEVC y Chrome en Linux no los reproduce. «Subir a la nube» ahora sube también la copia
   de reproducción (proxy H.264 que Exynos ya escribe en `cache/proxy`) a `media/proxy/<nombre del video>`;
@@ -147,8 +158,12 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
   copia (`duplicate`) herede: subtítulo, palabra suelta (`capcraftWordCaptions`), estilo propio
   (`capcraftCaptionOwn`) y, en copias, su nota de animación. Mismo paso de deshacer. Solo compila en CI.
 
-### Estado y pendientes (12 dic 2026)
-- Última versión: 0.0.60 (letra pegada exacta + arreglo del módulo de alineación). Abraham la está probando.
+### Estado y pendientes (27 dic 2026)
+- Última versión: 0.0.65 (negro AMOLED + botones en el marco de los textos). Falta que Abraham la pruebe en su S25 Ultra.
+- **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**
+  0.0.66 línea de tiempo (fallas que ha notado, altura ajustable, carriles compactos, vibración al ajustar, 120 Hz) →
+  0.0.67 paneles (texto, animaciones y efectos con menos toques y miniaturas en movimiento) → velocidad de exportación.
+- La rama `guia-letra` (función «Guía de letra» con .lrc) la lleva otro chat de Abraham; aún no está unida a `espanol`.
 - **Prioridad:** exportar mucho más rápido con la misma calidad máxima, sobre todo 4K 60 fps (lo dejó a la IA).
 - Investigar: en el video final de «YA LO VES» Abraham dijo que no salió la fuente que eligió en Exynos (los archivos
   de fuente coincidían; se le pidieron capturas).
