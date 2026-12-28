@@ -369,10 +369,12 @@ private fun clipSubTools(vm: EditorViewModel, clip: ClipView, level: String): Li
 }
 
 private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers: Pickers): List<Tool> {
-    val inside = vm.playhead > clip.startUs + 30_000 && vm.playhead < clip.startUs + clip.durationUs - 30_000
     // always offered, as the reference does; at a clip's very edge there is nothing to cut
     val split = Tool("split", "Split", LucideIcons.SquareSplitHorizontal) {
-        if (inside) vm.edit { split(listOf(clip.id), vm.playhead) } else vm.message = "Move the playhead inside the clip to split it"
+        // read when tapped: read while the bar is built, it built the whole bar again on every step of the playhead
+        val at = vm.playhead
+        val inside = at > clip.startUs + 30_000 && at < clip.startUs + clip.durationUs - 30_000
+        if (inside) vm.edit { split(listOf(clip.id), at) } else vm.message = "Move the playhead inside the clip to split it"
     }
     val delete = Tool("delete", "Delete", LucideIcons.Trash) {
         vm.edit { delete(listOf(clip.id)) }

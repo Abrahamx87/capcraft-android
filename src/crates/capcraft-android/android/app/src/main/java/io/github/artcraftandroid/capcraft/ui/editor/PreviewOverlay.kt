@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -35,6 +36,7 @@ import io.github.artcraftandroid.capcraft.ui.editor.panels.wordClipIds
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -93,7 +95,6 @@ private fun handles(b: ClipBox, w: Float, h: Float, r: Float): List<Offset> =
 fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
     val session = vm.session
     val revision = vm.timeline?.revision ?: 0L
-    val playhead = vm.playhead
     val playing = vm.playing
     val touchSlop = LocalViewConfiguration.current.touchSlop
     /** A transform being dragged, shown before the engine has it. */
@@ -101,12 +102,16 @@ fun PreviewOverlay(vm: EditorViewModel, modifier: Modifier) {
     /** The frame's middle lines the dragged picture is caught on, shown as guides: up and down, across. */
     var guides by remember { mutableStateOf(false to false) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val boxes by produceState(emptyList<ClipBox>(), session, revision, playhead, playing) {
+    val boxes by produceState(emptyList<ClipBox>(), session, revision, playing) {
         if (session == null || playing) {
             value = emptyList()
             return@produceState
         }
-        value = withContext(Threads.commands) { runCatching { session.clipBoxes(playhead) }.getOrDefault(emptyList()) }
+        // under a scrub, one look at a time and a few a second: one for every step held up the edits and the picture
+        snapshotFlow { vm.playhead }.conflate().collect { at ->
+            value = withContext(Threads.commands) { runCatching { session.clipBoxes(at) }.getOrDefault(emptyList()) }
+            if (android.os.SystemClock.uptimeMillis() - vm.scrubbedAt < 150L) kotlinx.coroutines.delay(48L)
+        }
     }
     val selected = vm.selected
     // read inside the gesture, which must not restart when an edit brings new boxes

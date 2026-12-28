@@ -111,6 +111,7 @@ private const val BEATS = "capcraftBeats"
 /** The app's settings file, and the linkage switch in it. */
 private const val SETTINGS = "capcraft-settings"
 private const val LINKAGE_KEY = "linkage"
+private const val TIMELINE_KEY = "timeline_height"
 
 /** Where the timeline keeps its linkage note (the bridge's `LINKAGE`). */
 private const val LINKAGE_EXTRA = "capcraftLinkage"
@@ -630,15 +631,16 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     /**
      * Pauses at once. The player is told straight from here and not through the queue of edits (saves, thumbnails,
      * previews), where a pause waited its turn and the sound ran on for as long as the queue took. The playhead
-     * then lands where the sound actually stopped, so a cut made there is a cut at the last word heard.
+     * then lands where the sound actually stopped, so a cut made there is a cut at the last word heard; with
+     * [hold] it stays where it is drawn, for a finger that takes the timeline and would see it jump.
      */
-    fun stop() {
+    fun stop(hold: Boolean = false) {
         val wasLive = engineLive
         playing = false
         engineLive = false
         transport++
         runCatching { pause() }
-        if (wasLive) {
+        if (wasLive && !hold) {
             val end = timeline?.durationUs ?: 0L
             runCatching { playhead = positionUs().coerceIn(0L, end.coerceAtLeast(0L)) }
         }
@@ -701,10 +703,30 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     fun scrub(to: Long) {
         stopAt = 0L
         scrubbedAt = android.os.SystemClock.uptimeMillis()
-        if (playing) stop()
+        if (playing) stop(hold = true)
         val end = timeline?.durationUs ?: 0L
         playhead = to.coerceIn(0L, end.coerceAtLeast(0L))
-        viewModelScope.launch(Threads.transport) { runCatching { seek(playhead) } }
+        // one seek waiting at a time, for wherever the playhead is by its turn: a drag sent one for every touch,
+        // and the player was still working through them after it ended
+        if (seekWaiting.compareAndSet(false, true)) {
+            viewModelScope.launch(Threads.transport) {
+                seekWaiting.set(false)
+                runCatching { seek(playhead) }
+            }
+        }
+    }
+
+    private val seekWaiting = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** The timeline's height as the user left it, dp; 0 for the usual share of the screen. */
+    var timelineUser by mutableStateOf(
+        app.getSharedPreferences(SETTINGS, android.content.Context.MODE_PRIVATE).getFloat(TIMELINE_KEY, 0f),
+    )
+    /** Its edge is under a finger: the preview is stretched, and drawn anew only once it is let go. */
+    var resizing by mutableStateOf(false)
+
+    fun keepTimelineHeight() {
+        getApplication<Application>().getSharedPreferences(SETTINGS, android.content.Context.MODE_PRIVATE).edit().putFloat(TIMELINE_KEY, timelineUser).apply()
     }
 
     /** The export settings (the top bar's chip shows the resolution). */
