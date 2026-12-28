@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import io.github.artcraftandroid.capcraft.core.Picture
+import io.github.artcraftandroid.capcraft.core.effectPreview
 import io.github.artcraftandroid.capcraft.core.transitionPreview
 import io.github.artcraftandroid.capcraft.engine.Threads
 import io.github.artcraftandroid.capcraft.engine.toBitmap
@@ -109,6 +110,28 @@ object TransitionTiles {
         }
         return null
     }
+
+    /** An effect's tile: its first moments over the sample day, looped. Null while made, or if it cannot be. */
+    fun effect(id: String): List<ImageBitmap>? {
+        val k = "fx|$id"
+        cache.get(k)?.let { return it }
+        if (k !in broken && pending.add(k)) {
+            scope.launch {
+                runCatching {
+                    val drawn = effectPreview(id, day.toPicture(), EFFECT_STEPS.toUInt(), EFFECT_SECONDS).mapNotNull { it.toBitmap()?.asImageBitmap() }
+                    if (drawn.size == EFFECT_STEPS) cache.put(k, drawn) else broken.add(k)
+                }.onFailure { broken.add(k) }
+                pending.remove(k)
+                version.intValue++
+            }
+        }
+        return null
+    }
+
+    fun effectFailed(id: String) = "fx|$id" in broken
+
+    private const val EFFECT_STEPS = 16
+    const val EFFECT_SECONDS = 1.6
 
     /** Whether the engine could not draw this tile, so it should fall back to the sketch. */
     fun failed(id: String, from: Bitmap, to: Bitmap) = key(id, from, to) in broken

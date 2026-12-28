@@ -225,13 +225,9 @@ pub fn transition_preview(
     steps: u32,
 ) -> Result<Vec<Picture>, MobileError> {
     use std::collections::BTreeMap;
-    use std::sync::{Mutex, OnceLock};
 
     use concat_core::frame::Frame;
-    use concat_render::WgpuCompositor;
-
-    // One device for every tile, made the first time one is asked for.
-    static GPU: OnceLock<Mutex<Option<WgpuCompositor>>> = OnceLock::new();
+    use concat_render::Compositor;
 
     let (width, height) = (from.width, from.height);
     if (to.width, to.height) != (width, height) {
@@ -243,6 +239,32 @@ pub fn transition_preview(
     let to = Frame::from_rgba(width, height, to.rgba)
         .ok_or_else(|| MobileError::Failed("the incoming picture is the wrong length".into()))?;
     let catalogue = Catalogue::builtin();
+    on_tile_device(|gpu| {
+        let mut out = Vec::with_capacity(steps as usize);
+        for step in 0..steps {
+            let progress = f64::from(step) / f64::from(steps - 1);
+            let pass = catalogue
+                .transition_pass(&id, &BTreeMap::new(), progress)
+                .ok_or_else(|| MobileError::Failed(format!("no transition {id}")))?;
+            let frame = gpu
+                .combine(width, height, 0.0, &from, &to, &pass)
+                .ok_or_else(|| MobileError::Failed("the shader would not draw".into()))?;
+            out.push(Picture::of(frame));
+        }
+        Ok(out)
+    })
+}
+
+/// Runs `draw` on the device the pickers' tiles share: one for them all, made
+/// the first time a tile is asked for, and anew if it was lost.
+fn on_tile_device<T>(
+    draw: impl FnOnce(&mut concat_render::WgpuCompositor) -> Result<T, MobileError>,
+) -> Result<T, MobileError> {
+    use std::sync::{Mutex, OnceLock};
+
+    use concat_render::{Compositor, WgpuCompositor};
+
+    static GPU: OnceLock<Mutex<Option<WgpuCompositor>>> = OnceLock::new();
     let mut guard = GPU
         .get_or_init(|| Mutex::new(None))
         .lock()
@@ -252,17 +274,60 @@ pub fn transition_preview(
     }
     let gpu = guard
         .as_mut()
-        .ok_or_else(|| MobileError::Failed("no GPU to draw the transition on".into()))?;
-    let mut out = Vec::with_capacity(steps as usize);
-    for step in 0..steps {
-        let progress = f64::from(step) / f64::from(steps - 1);
-        let pass = catalogue
-            .transition_pass(&id, &BTreeMap::new(), progress)
-            .ok_or_else(|| MobileError::Failed(format!("no transition {id}")))?;
-        let frame = gpu
-            .combine(width, height, 0.0, &from, &to, &pass)
-            .ok_or_else(|| MobileError::Failed("the shader would not draw".into()))?;
-        out.push(Picture::of(frame));
+        .ok_or_else(|| MobileError::Failed("no GPU to draw the tiles on".into()))?;
+    draw(gpu)
+}
+
+/// An effect drawn by its own shader over `picture`, as `steps` pictures of
+/// its first `seconds`: what a picker tile plays. A still said nothing of a
+/// shake, a flash or a glitch, which are how they move.
+#[uniffi::export]
+pub fn effect_preview(
+    id: String,
+    picture: Picture,
+    steps: u32,
+    seconds: f64,
+) -> Result<Vec<Picture>, MobileError> {
+    use std::sync::Arc;
+
+    use concat_core::frame::Frame;
+    use concat_core::time::Rational;
+    use concat_render::{Compositor, FramePlan, PlannedLayer, PlannedTreatment, detached_clip};
+
+    let (width, height) = (picture.width, picture.height);
+    let steps = steps.clamp(1, 48);
+    let seconds = seconds.clamp(0.1, 10.0);
+    let frame = Frame::from_rgba(width, height, picture.rgba)
+        .ok_or_else(|| MobileError::Failed("the picture is the wrong length".into()))?;
+    let frame = Arc::new(frame);
+    let effects = Catalogue::builtin().shader_passes(
+        &[concat_project::model::AppliedFilter::new(id.clone())],
+        None,
+    );
+    if effects.is_empty() {
+        return Err(MobileError::Failed(format!("no effect {id}")));
     }
-    Ok(out)
+    let clip = detached_clip();
+    on_tile_device(|gpu| {
+        let mut out = Vec::with_capacity(steps as usize);
+        for step in 0..steps {
+            let at = seconds * f64::from(step) / f64::from(steps);
+            let mut plan = FramePlan::empty(width, height);
+            plan.time = Rational::new((at * 1000.0).round() as i64, 1000);
+            plan.layers
+                .push(PlannedLayer::picture(clip, Arc::clone(&frame)));
+            plan.treatments.push(PlannedTreatment {
+                track: 1,
+                effects: effects.clone(),
+                strength: 1.0,
+                clip_start: 0.0,
+                clip_length: seconds as f32,
+            });
+            out.push(Picture::of(gpu.render(&plan)));
+        }
+        if gpu.lost() {
+            return Err(MobileError::Failed("the GPU device was lost".into()));
+        }
+        Ok(out)
+    })
 }

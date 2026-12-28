@@ -209,7 +209,7 @@ internal data class Chosen(val name: String, val seconds: Float)
 @Composable
 fun AnimationPanel(vm: EditorViewModel) {
     val clip = vm.selectedClip ?: run { vm.panel = null; return }
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(firstAnimTab(vm, clip.id)) }
     val third = if (loops(vm, clip.id)) "Loop" else "Combo"
     // a search and the kept ones ahead of the tabs, as the reference's bar has them
     var query by remember { mutableStateOf<String?>(null) }
@@ -219,6 +219,12 @@ fun AnimationPanel(vm: EditorViewModel) {
     }) {
         AnimationChoices(vm, clip.id, fixedTab = tab, query = query.orEmpty(), kept = kept)
     }
+}
+
+/** The tab to open on: the one holding the animation the clip has, else In. */
+private fun firstAnimTab(vm: EditorViewModel, clipId: String): Int {
+    val (into, out, combo, loop) = storedAnimations(animationNotes(vm), clipId)
+    return if (into != null) 0 else if (out != null) 1 else if (combo != null || loop != null) 2 else 0
 }
 
 /** The animations' bar: a search, the bookmark, then In, Out and Combo (or Loop), as the reference's. */
@@ -366,7 +372,7 @@ fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null,
     val context = androidx.compose.ui.platform.LocalContext.current
     val keptSet = remember(Favorites.version.intValue) { Favorites.of(context, "animation") }
     val clip = vm.clip(clipId) ?: return
-    var own by remember { mutableIntStateOf(0) }
+    var own by remember { mutableIntStateOf(firstAnimTab(vm, clipId)) }
     // the Animations panel shows the tabs in its bar; the text panel's tab shows them here
     val tab = fixedTab ?: own
     val maxSeconds = (clip.durationUs / 1e6).toFloat().coerceAtLeast(0.1f)
@@ -398,6 +404,19 @@ fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null,
 
     val current = when (tab) { 0 -> inAnim; 1 -> outAnim; else -> if (looping) loopAnim else comboAnim }
 
+    /** Plays the animation just set, then rests where the clip is whole: at its first frame a title that fades in is not there. */
+    fun show(chosen: Chosen) {
+        val start = clip.startUs
+        val end = clip.startUs + clip.durationUs
+        val run = (chosen.seconds * 1e6).toLong()
+        val seen = (start + end) / 2
+        when (tab) {
+            0 -> vm.previewStretch(start, minOf(end, start + run + 400_000L), minOf(end - 40_000L, start + run + 40_000L))
+            1 -> vm.previewStretch(maxOf(start, end - run - 500_000L), end, maxOf(start, end - run - 40_000L))
+            else -> vm.previewStretch(start, minOf(end, start + 2_500_000L), seen)
+        }
+    }
+
     fun choose(name: String?) {
         // the words take most of the clip, where an in takes half a second
         val seconds = if (name in WORD_NAMES && current?.name !in WORD_NAMES) (maxSeconds * 0.8f).coerceAtLeast(0.1f) else current?.seconds ?: when {
@@ -415,6 +434,7 @@ fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null,
             }
         }
         apply()
+        next?.let(::show)
     }
 
     // in the text panel's tab the bar is drawn here, with its own search and bookmark
@@ -437,6 +457,8 @@ fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null,
             if (clip.kind == "text") SAMPLE_WORDS
             else runCatching { vm.lastFrame?.copy(android.graphics.Bitmap.Config.ARGB_8888, false)?.asImageBitmap() }.getOrNull()
         }
+        // the one it came with leads the shelf
+        val had = remember(clip.id, tab) { current?.name }
         // searched across the shelf, or the kept ones of it, or a category of it
         fun keyOf(a: Anim) = "$tab:${a.name}"
         val list = when {
@@ -444,7 +466,7 @@ fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null,
             kept -> shelf.filter { keyOf(it) in keptSet }
             category == 0 -> shelf
             else -> shelf.filter { it.category == categories[category] }
-        }
+        }.let { all -> if (had != null && query.isBlank() && !kept && category == 0) all.filter { it.name == had } + all.filter { it.name != had } else all }
         val none = if (query.isBlank() && !kept) 1 else 0
         if (kept && list.isEmpty()) {
             Text("Press and hold one to keep it here", style = Type.Small, modifier = Modifier.padding(24.dp))
@@ -485,6 +507,7 @@ fun AnimationChoices(vm: EditorViewModel, clipId: String, fixedTab: Int? = null,
                     else -> comboAnim = next
                 }
                 apply()
+                show(next)
             }, title = if (loopTab) "Speed" else "Duration")
         }
     }
@@ -502,7 +525,7 @@ private fun AnimGlyph(
     picture: androidx.compose.ui.graphics.ImageBitmap? = null,
     modifier: Modifier? = null,
 ) {
-    val t = if (playing) {
+    val clock: androidx.compose.runtime.State<Float> = if (playing) {
         rememberInfiniteTransition(label = "anim")
             .animateFloat(
                 0f,
@@ -518,13 +541,12 @@ private fun AnimGlyph(
                 ),
                 label = "t",
             )
-            .value
     } else {
-        0.45f
+        remember { mutableFloatStateOf(0.45f) }
     }
     val keys = remember(anim) { anim.keys(Base(1.0, 0.0, 0.0, 0.0, 1.0)) }
 
-    fun at(property: String, fallback: Double): Double {
+    fun at(t: Float, property: String, fallback: Double): Double {
         val run = keys.filter { it.first == property }.sortedBy { it.second }
         if (run.isEmpty()) return fallback
         if (t <= run.first().second) return run.first().third
@@ -538,12 +560,24 @@ private fun AnimGlyph(
     androidx.compose.foundation.Canvas(modifier ?: Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
+        // read here and not while composing, or every tile was built again on every frame
+        val t = clock.value
         val full = picture != null
-        val s = at("scale", 1.0).toFloat()
-        val x = at("offsetX", 0.0).toFloat() * w * (if (full) 1f else 0.5f)
-        val y = at("offsetY", 0.0).toFloat() * (if (full) h else w * 0.5f)
-        val r = at("rotation", 0.0).toFloat()
-        val o = at("opacity", 1.0).toFloat().coerceIn(0f, 1f)
+        if (picture != null && anim.name in WORD_NAMES) {
+            // word by word: letters come in one after another, or light up over the dim ones
+            val dst = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt())
+            val shown = 0.2f + 0.6f * kotlin.math.ceil(t * 6f) / 6f
+            if (anim.name == "Karaoke") drawImage(picture, dstSize = dst, alpha = 0.35f)
+            clipRect(right = w * shown) {
+                drawImage(picture, dstSize = dst, colorFilter = if (anim.name == "Karaoke") androidx.compose.ui.graphics.ColorFilter.tint(Palette.Accent) else null)
+            }
+            return@Canvas
+        }
+        val s = at(t, "scale", 1.0).toFloat()
+        val x = at(t, "offsetX", 0.0).toFloat() * w * (if (full) 1f else 0.5f)
+        val y = at(t, "offsetY", 0.0).toFloat() * (if (full) h else w * 0.5f)
+        val r = at(t, "rotation", 0.0).toFloat()
+        val o = at(t, "opacity", 1.0).toFloat().coerceIn(0f, 1f)
         if (!full) drawRect(Color(0x33FFFFFF), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
         clipRect {
             withTransform({

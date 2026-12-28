@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import io.github.artcraftandroid.capcraft.ui.i18n.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -112,11 +113,38 @@ fun PackagesPanel(vm: EditorViewModel, kind: String, target: Panel.Target) {
         AudioEffectsPanel(vm)
         return
     }
-    // effects are browsed as the reference does: a search field in the bar, categories under it
+    // one bar for it all, as the transitions': the magnifier, the bookmark and the shelves
     var query by remember { mutableStateOf("") }
-    PanelFrame("Effects", vm, tall = true, titleOnTop = true, header = { SearchField(query, { query = it }, "Search effects") }) {
-        PackagesContent(vm, kind, target, query)
+    var searching by remember { mutableStateOf(false) }
+    val shelf = remember { Shelf() }
+    PanelFrame("Effects", vm, tall = true, titleOnTop = true, header = {
+        if (searching) {
+            SearchField(query, { query = it }, "Search effects", autoFocus = true)
+            androidx.activity.compose.BackHandler { searching = false; query = "" }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.padding(start = 6.dp).size(40.dp).clickable { searching = true }, contentAlignment = Alignment.Center) {
+                    Glyph(LucideIcons.Search, Palette.DockText, size = 20.dp, description = "Search effects")
+                }
+                KeptTab(shelf.kept) { shelf.kept = true }
+                Box(Modifier.weight(1f)) {
+                    Tabs(shelf.categories, if (shelf.kept) -1 else shelf.category) { shelf.category = it; shelf.kept = false }
+                }
+            }
+        }
+    }) {
+        PackagesContent(vm, kind, target, query, shelf)
     }
+}
+
+/** Where a shelf of packages stands: its categories, the one open, or the kept ones. */
+private class Shelf {
+    var categories by mutableStateOf(listOf("All"))
+    var category by mutableIntStateOf(0)
+    var kept by mutableStateOf(false)
+    /** The one that was on when the shelf was opened: it leads, so it is found without looking for it. */
+    var had by mutableStateOf<String?>(null)
+    var opened = false
 }
 
 /**
@@ -146,7 +174,7 @@ private val LOOK_TABS = listOf("Presets", "Filters", "Adjust", "Video quality")
 
 /** A shelf of the engine's packages of [kind], with its categories and a strength slider. */
 @Composable
-private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, target: Panel.Target, outerQuery: String) {
+private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, target: Panel.Target, outerQuery: String, shelf: Shelf = remember { Shelf() }) {
     // filters search from a round button at the head of their categories; effects from the bar
     var ownQuery by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
@@ -165,21 +193,20 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
         }
     }
     val categories = remember(all) { listOf("All") + all.map { it.category }.distinct() }
-    var category by remember { mutableIntStateOf(0) }
+    LaunchedEffect(categories) { shelf.categories = categories }
     // the bookmark at the head of the shelf: what was kept by a long press
     val context = androidx.compose.ui.platform.LocalContext.current
     val keepable = kind == "effect" || kind == "filter"
-    var keptTab by remember { mutableStateOf(false) }
     val kept = remember(Favorites.version.intValue, kind) { if (keepable) Favorites.of(context, kind) else emptySet() }
     fun keep(p: PackageInfo) {
         vm.message = if (Favorites.toggle(context, kind, p.id)) "Added to favorites" else "Removed from favorites"
     }
     val shown = when {
         query.isNotBlank() -> all.filter { io.github.artcraftandroid.capcraft.ui.i18n.Es.hit(it.name, query) }
-        keptTab -> all.filter { it.id in kept }
-        category == 0 -> all
-        else -> all.filter { it.category == categories.getOrNull(category) }
-    }
+        shelf.kept -> all.filter { it.id in kept }
+        shelf.category == 0 -> all
+        else -> all.filter { it.category == categories.getOrNull(shelf.category) }
+    }.let { list -> if (shelf.had != null && shelf.category == 0 && query.isBlank() && !shelf.kept) list.filter { it.id == shelf.had } + list.filter { it.id != shelf.had } else list }
     val clip = vm.selectedClip
     val layerSelected = clip?.kind == "layer"
     val onClip = target == Panel.Target.Clip && clip != null && !layerSelected
@@ -193,6 +220,10 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
             val chain = json?.optJSONArray(if (kind == "audio") "filters" else "videoEffects")
             (0 until (chain?.length() ?: 0)).map { chain!!.getJSONObject(it).optString("id") }.firstOrNull { it in ids }
         }
+    }
+    if (all.isNotEmpty() && !shelf.opened) {
+        shelf.opened = true
+        shelf.had = current
     }
     var intensity by remember(clip?.id) { mutableFloatStateOf(100f) }
     // a look of the user's own: a .cube table from the phone, then shown under Imported and put on
@@ -226,6 +257,16 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
         } else if (p != null) {
             vm.addLayer(p.id, p.name)
         }
+        // an effect is how it moves: it plays at once, and the playhead comes back to where it is seen
+        if (p != null && kind == "effect") {
+            val from = when {
+                layerSelected && clip != null -> clip.startUs
+                onClip && clip != null && vm.playhead !in clip.startUs until clip.startUs + clip.durationUs - 300_000L -> clip.startUs
+                else -> vm.playhead
+            }
+            val room = if (clip != null && (layerSelected || onClip)) clip.startUs + clip.durationUs - from else 3_000_000L
+            vm.previewStretch(from, from + minOf(1_800_000L, room), from)
+        }
     }
 
     LaunchedEffect(all, importedLook) {
@@ -233,8 +274,8 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
         importedLook = null
         ownQuery = ""
         searching = false
-        keptTab = false
-        category = categories.indexOf(look.category).coerceAtLeast(0)
+        shelf.kept = false
+        shelf.category = categories.indexOf(look.category).coerceAtLeast(0)
         apply(look)
     }
     removing?.let { look ->
@@ -283,27 +324,18 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
                             .clickable { importLook.launch(arrayOf("*/*")) },
                         contentAlignment = Alignment.Center,
                     ) { Glyph(LucideIcons.Upload, Palette.DockText, size = 16.dp, description = "Import a .cube look") }
-                    KeptTab(keptTab) { keptTab = true }
-                    Box(Modifier.weight(1f)) { Tabs(categories, if (keptTab) -1 else category) { category = it; keptTab = false } }
+                    KeptTab(shelf.kept) { shelf.kept = true }
+                    Box(Modifier.weight(1f)) { Tabs(categories, if (shelf.kept) -1 else shelf.category) { shelf.category = it; shelf.kept = false } }
                 }
             }
-        } else if (keepable) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                KeptTab(keptTab) { keptTab = true }
-                Box(Modifier.weight(1f)) {
-                    Tabs(categories, if (query.isBlank() && !keptTab) category else -1) { category = it; keptTab = false }
-                }
-            }
-        } else {
-            Tabs(categories, if (query.isBlank()) category else -1) { category = it }
         }
-        if (keptTab && query.isBlank() && shown.isEmpty()) {
+        if (shelf.kept && query.isBlank() && shown.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text("Press and hold one to keep it here", style = Type.Small)
             }
             return@run
         }
-        val none = if (query.isBlank() && !keptTab) 1 else 0
+        val none = if (query.isBlank() && !shelf.kept) 1 else 0
         ChoiceGrid(shown.size + none, Modifier.weight(1f)) { i ->
             if (i < none) {
                 if (kind == "filter") {
@@ -338,7 +370,7 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
                             Glyph(LucideIcons.AudioWaveform, Color(0xCCFFFFFF), size = 26.dp)
                         }
                     } else {
-                        PreviewTile(vm, p.id)
+                        EffectTile(vm, p.id)
                     }
                     if (p.id in kept) KeptMark()
                     if (adjustable) {
@@ -1005,6 +1037,39 @@ private fun knobIcon(key: String) = when (key) {
 /** The frame at the playhead with package [id] over it, drawn by the engine, as a picker tile. */
 @Composable
 internal fun PreviewTile(vm: EditorViewModel, id: String) = PreviewPicture(rememberPreview(vm, id), id)
+
+/**
+ * An effect's tile, moving: its first moments over a sample picture, as a still of a shake or a flash is only the
+ * picture. What the engine cannot draw so shows the project's frame through it, as the filters do.
+ */
+@Composable
+private fun EffectTile(vm: EditorViewModel, id: String) {
+    @Suppress("UNUSED_VARIABLE") val drawn = TransitionTiles.version.intValue
+    val frames = TransitionTiles.effect(id)
+    if (frames == null) {
+        if (TransitionTiles.effectFailed(id)) PreviewTile(vm, id)
+        else androidx.compose.foundation.Image(
+            TransitionTiles.day.asImageBitmap(), contentDescription = null, alpha = 0.5f,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
+    val clock = androidx.compose.animation.core.rememberInfiniteTransition(label = "effect").animateFloat(
+        0f,
+        frames.size.toFloat(),
+        androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween((TransitionTiles.EFFECT_SECONDS * 1000).toInt(), easing = androidx.compose.animation.core.LinearEasing),
+        ),
+        label = "t",
+    )
+    // read only while drawing: the tile redraws, and is not composed again on every frame
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        drawImage(
+            frames[clock.value.toInt().coerceIn(0, frames.size - 1)],
+            dstSize = androidx.compose.ui.unit.IntSize(size.width.roundToInt(), size.height.roundToInt()),
+        )
+    }
+}
 
 /**
  * A filter's tile, a little taller than wide as the reference draws them: the picture, its name on a

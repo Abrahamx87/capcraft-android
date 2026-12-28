@@ -567,6 +567,22 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
 
     /** Where a preview of one cut ends, so play stops there and not at the end of the video; 0 when playing normally. */
     private var stopAt = 0L
+    /** Where the playhead goes once a preview ends; negative to stay where it ended. */
+    private var restAt = -1L
+
+    /**
+     * Plays [fromUs] to [untilUs] to show what was just chosen, an animation or an effect, then rests at [thenUs]:
+     * somewhere it is seen, as an animation chosen at a title's first frame left the title invisible under its frame.
+     */
+    fun previewStretch(fromUs: Long, untilUs: Long, thenUs: Long) {
+        val end = timeline?.durationUs ?: return
+        val from = fromUs.coerceIn(0L, end)
+        val until = untilUs.coerceIn(0L, end)
+        if (until - from < 100_000L) return
+        stopAt = until
+        restAt = thenUs.coerceIn(0L, end)
+        begin(from)
+    }
 
     /**
      * Plays the cut into the clip [cutUs] (the start of the clip the transition leads into) the way the editor
@@ -579,6 +595,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         val until = minOf(end, cutUs + transitionUs + 700_000L)
         if (until - from < 300_000L) return
         stopAt = until
+        restAt = -1L
         // after the edit that applies the transition, which runs on the same one-at-a-time thread
         begin(from)
     }
@@ -682,6 +699,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             stopAt = 0L
             playhead = t
             stop()
+            if (restAt >= 0L) scrub(restAt)
+            restAt = -1L
             return
         }
         if (t >= end && end > 0) {
