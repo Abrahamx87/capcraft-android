@@ -523,6 +523,7 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                             } else if (abs(moved.x) > touchSlop || abs(moved.y) > touchSlop) {
                                 mode = if (abs(moved.y) > abs(moved.x) * 1.2f && layout0.maxScroll > 0f) 4 else 1
                                 if (mode == 1 && vm.playing) vm.stop(hold = true)
+                                if (mode == 1) vm.scrub(vm.playhead - (past(moved.x, touchSlop) / pxPerUs0).toLong())
                             }
                         }
                         while (!lifted) {
@@ -590,6 +591,7 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                                 0 -> if (abs(moved.x) > touchSlop || abs(moved.y) > touchSlop) {
                                     mode = if (abs(moved.y) > abs(moved.x) * 1.2f && layout0.maxScroll > 0f) 4 else 1
                                     if (mode == 1 && vm.playing) vm.stop(hold = true)
+                                    if (mode == 1) vm.scrub(vm.playhead - (past(moved.x, touchSlop) / pxPerUs).toLong())
                                 }
                                 1 -> vm.scrub(vm.playhead - (delta.x / pxPerUs).toLong())
                                 3 -> if (grabbed) {
@@ -599,6 +601,8 @@ fun Timeline(vm: EditorViewModel, modifier: Modifier) {
                                     mode = 4
                                 } else if (abs(moved.x) > touchSlop / 2) {
                                     grabbed = true
+                                    trimDelta += (past(moved.x, touchSlop / 2) / pxPerUs).toLong()
+                                    showTrim(threshold)
                                 }
                                 4 -> {
                                     val l = Layout(size.width.toFloat(), size.height.toFloat(), dp, vm.playhead, pxPerUs, vScroll, currentRows.value, openKinds(vm)).settled()
@@ -911,6 +915,9 @@ private fun trimKeepingAnimations(vm: EditorViewModel, rows: List<RowView>, id: 
 /** Times a moving edge snaps to: the playhead and every other clip's ends. */
 private fun snapTargets(rows: List<RowView>, except: String, playhead: Long): List<Long> =
     listOf(playhead) + rows.flatMap { r -> r.clips.filter { it.id != except }.flatMap { listOf(it.startUs, it.startUs + it.durationUs) } }
+
+/** What is left of a move once the slop that starts it is taken: a fast start covers much more than that in one touch, and is not to be lost. */
+private fun past(moved: Float, slop: Float): Float = if (abs(moved) <= slop) 0f else moved - (if (moved > 0) slop else -slop)
 
 /** The target nearest [time] within [threshold], or null. */
 private fun snapTarget(time: Long, targets: List<Long>, threshold: Long): Long? =
