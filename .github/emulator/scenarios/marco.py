@@ -69,6 +69,7 @@ def run(d):
     d.tap(*again[3])
     time.sleep(2)
     dump(d, "duplicado")
+    # la copia va después del texto: el cabezal salta a ella para que se vea
     copy = buttons(d, "copia")
     must(copy is not None, "la copia queda elegida con sus botones")
 
