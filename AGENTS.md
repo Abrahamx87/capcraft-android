@@ -65,7 +65,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
 - Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
 - Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
-- Versión actual: **0.0.65-beta** (`capcraft.version` y `capcraft.versionCode` en
+- Versión actual: **0.0.67-beta** (`capcraft.version` y `capcraft.versionCode` en
   `src/crates/capcraft-android/android/gradle.properties`).
 
 ### Cómo se publica
@@ -134,6 +134,21 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
   todos menos los de estilo propio (`capcraftCaptionOwn`); mover/escalar deja aparte las palabras sueltas.
 - Etapa 2 (pendiente): cortes de clips, efectos y transiciones. Etapa 3: exportar.
 
+### Línea de tiempo (0.0.66)
+Abraham reportó que se trababa o brincaba al moverla, y que a veces no respondía al tocar o hacer zoom. Causas y arreglos:
+- `Timeline.kt`: el tirador de un clip tapaba al vecino y se tragaba el toque; un toque con temblor recortaba. Ahora un
+  tirador solo recorta tras moverse (`grabbed`) y un toque ahí elige al vecino; `Layout.near` perdona 10 dp.
+- Pellizco: al alzar un dedo el otro sigue (antes quedaba muerto); funciona aunque el primero caiga en un clip o tirador.
+- El arranque rápido del dedo ya no se pierde (`past`). Play mientras se desliza ya no se cancela solo.
+- `Layout.settled`: al cerrarse carriles, el desplazamiento vertical viejo ya no deja la pista fuera de vista.
+- Menos trabajo por cuadro: un solo `seek` en espera (`seekWaiting`), `clipBoxes` pocas veces por segundo, medidor de
+  texto con caché de 256, y Dock/PlayBar no leen `vm.playhead` al componerse (no lo vuelvas a leer ahí).
+- Las tiras y ondas viejas se quedan mientras llega la nueva (`Thumbs.keep`), sin parpadeo.
+- Altura ajustable: se arrastra la barra de play (`vm.timelineUser`, guardada). Con más de 4 carriles se hacen compactos.
+  Zoom mínimo 0.03, para ver una canción entera.
+- Prueba: `.github/emulator/scenarios/linea.py` (toques reales, dos dedos con sendevent). **Sin probar:** carriles compactos
+  con un proyecto grande, y la fluidez a 120 Hz, que un emulador no puede medir.
+
 ### Aspecto AMOLED y marco de los textos (0.0.65)
 - `ui/Theme.kt` (`Palette`) es la única fuente de grises. Fondo del editor y línea de tiempo en negro puro (000000);
   encima, en escalones: Panel/DockSelected 121212 → Card 1C1C1C / Raised 1E1E1E → Field 232323 → Control 2A2A2A.
@@ -158,7 +173,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
   copia (`duplicate`) herede: subtítulo, palabra suelta (`capcraftWordCaptions`), estilo propio
   (`capcraftCaptionOwn`) y, en copias, su nota de animación. Mismo paso de deshacer. Solo compila en CI.
 
-### Guía de letra (0.0.66)
+### Guía de letra (0.0.67)
 - Botón **Guía** en la barra: carga el .lrc de la canción y dice qué palabras van en cada texto del proyecto. «Poner»
   llena una caja, «Poner todo» la frase, «Siguiente» mueve el cabezal, «Poner toda la letra» llena todo en un solo
   paso de deshacer. Las palabras se corrigen ahí mismo.
@@ -171,11 +186,10 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - Se prueba con el escenario `guia` del emulador. Falta: probarla en el celular de Abraham.
 
 ### Estado y pendientes (27 dic 2026)
-- Última versión: 0.0.66 (Guía de letra + línea de tiempo: toques, zoom, altura ajustable y carriles compactos). Abraham
-  aprobó publicarlas juntas el 27 dic. Falta que pruebe la 0.0.65 y la 0.0.66 en su S25 Ultra.
+- Última versión: 0.0.67 (Guía de letra), encima de la 0.0.66 (línea de tiempo). Falta que Abraham las pruebe en su S25 Ultra.
 - **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**
-  0.0.66 línea de tiempo (fallas que ha notado, altura ajustable, carriles compactos, vibración al ajustar, 120 Hz) →
-  0.0.67 paneles (texto, animaciones y efectos con menos toques y miniaturas en movimiento) → velocidad de exportación.
+  0.0.66 línea de tiempo (hecha) →
+  0.0.67 Guía de letra (hecha, de otro chat) → 0.0.68 paneles (texto, animaciones y efectos con menos toques y miniaturas en movimiento) → velocidad de exportación.
 - **Prioridad:** exportar mucho más rápido con la misma calidad máxima, sobre todo 4K 60 fps (lo dejó a la IA).
 - Investigar: en el video final de «YA LO VES» Abraham dijo que no salió la fuente que eligió en Exynos (los archivos
   de fuente coincidían; se le pidieron capturas).
