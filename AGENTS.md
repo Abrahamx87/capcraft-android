@@ -65,7 +65,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
 - Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
 - Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
-- Versión actual: **0.0.69-beta** (`capcraft.version` y `capcraft.versionCode` en
+- Versión actual: **0.0.71-beta** (`capcraft.version` y `capcraft.versionCode` en
   `src/crates/capcraft-android/android/gradle.properties`).
 
 ### Cómo se publica
@@ -222,8 +222,20 @@ Abraham reportó que se trababa o brincaba al moverla, y que a veces no respond�
 - Con la Guía abierta el editor sube (`EditorScreen.kt`) y abre las filas de texto (`Timeline.kt`).
 - Se prueba con el escenario `guia` del emulador. Falta: probarla en el celular de Abraham.
 
-### Estado y pendientes (27 dic 2026)
-- Última versión: 0.0.70 (estilo lyric, Cine Pro, textos sin congelar ni recortar). Falta que Abraham la pruebe en su S25 Ultra.
+### Menús para cualquiera (0.0.71)
+Abraham no es programador y pidió interfaces "más amigables con el usuario, o sea yo". Reglas para toda pantalla nueva:
+- **Nada técnico a la vista**: ni códigos de carpeta, ni "documento", "token", "repositorio" o "tasa de bits" sin decir para qué sirve. Se dice qué es y qué pasa al tocarlo.
+- **Usa las piezas de `ui/common/Friendly.kt`**, no diálogos hechos a mano: `FriendlySheet` (hoja que se cierra arrastrando, con `footer` fijo), `OptionCard` (icono, título y una línea), `FriendlyDialog`, `WideButton`, `EmptyState`, `GroupTitle`. `ConfirmDialog` y el aviso de actualización ya van sobre ellas. Los colores vienen de `LocalSheetTone` (Inicio los cambia según el tema del teléfono) y de `Tint` (azul nube, rojo borrar, etc.).
+- **Proyectos** tiene tres pestañas: Este celular, Nube y Papelera. **Nube** (`ui/home/CloudTab.kt`, estado en `CloudDesk`) muestra portada, nombre, duración, peso, fecha y un solo botón según el estado (`ExynosCloud.Sync`). El trabajo corre en `Jobs` (kind "cloud"), así que sigue con la app en segundo plano y se puede cancelar.
+- **La nube no pisa nada** (`cloud/ExynosCloud.kt`): lee todo con una pregunta (árbol de git) y compara por la huella git del documento. Archivos primero y documento al final. Si cambió en los dos lados, pregunta (guardar las dos, la del celular o la de la nube).
+- Abrir y cerrar un proyecto hace que el motor lo reescriba con sus valores por omisión. Para que eso no parezca un cambio, al bajar se guarda en `files/nube/<carpeta>.json` cómo quedará (`settled_document` en `library.rs`).
+- La nube guarda también `portada.jpg`, y `duracionUs` en `proyecto.json`. Si creas un proyecto desde la nube, sube su `portada.jpg` (480 px de ancho).
+- **Exportar** pregunta para dónde es (Instagram y TikTok, Máxima calidad, WhatsApp, A mi gusto) y ahora empieza en 60 cuadros. **Todo**, al final de las barras largas del editor, abre todas las herramientas por grupos (`AllTools`; los nombres de grupo salen de `GROUP_NAMES`).
+- Portadas: un proyecto sin portada toma un cuadro de su video más grande; si el video empieza en negro, se busca un cuadro más adelante.
+- Probado: escenario `amigable` del emulador con una nube de mentira (`.github/emulator/fakecloud.py`), 19 comprobaciones, tema claro y oscuro. `menus` recorre todos los menús del editor. Falta: la nube real y el celular de Abraham.
+
+### Estado y pendientes (28 dic 2026)
+- Última versión: 0.0.71 (menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
 - **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**
   0.0.66 línea de tiempo (hecha) →
   0.0.67 Guía de letra (hecha, de otro chat) → 0.0.68 paneles (texto, animaciones y efectos con menos toques y miniaturas en movimiento) → velocidad de exportación.

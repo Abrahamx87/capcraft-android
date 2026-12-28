@@ -30,18 +30,18 @@ def home(d):
     if not d.find("Papelera", exact=True):
         d.tap_text("Proyectos", exact=True)
         time.sleep(1)
-    attempt(d, "importar", lambda: d.tap_text("Importar proyecto", exact=True, seconds=5))
+    attempt(d, "importar", lambda: d.tap_text("Traer", exact=True, seconds=5))
     look(d, "importar")
     back(d)
     attempt(d, "papelera", lambda: d.tap_text("Papelera", exact=True, seconds=5))
     look(d, "papelera")
     attempt(d, "yo", lambda: d.tap_text("Yo", exact=True, seconds=5))
     look(d, "yo")
-    for label in ("Nube", "Limpiar", "Ayuda", "Acerca"):
+    for label in ("Conectar mi nube", "Liberar espacio", "Algo no funciona", "Actualizaciones"):
         if attempt(d, label, lambda: d.tap_text(label, seconds=4)):
             look(d, f"yo-{label.lower()}")
             back(d)
-            if not d.find("Versi"):
+            if not d.find("Licencias"):
                 attempt(d, "yo", lambda: d.tap_text("Yo", exact=True, seconds=4))
 
 

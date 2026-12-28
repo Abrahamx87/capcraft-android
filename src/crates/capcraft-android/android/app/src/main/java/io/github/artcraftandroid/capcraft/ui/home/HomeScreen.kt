@@ -1349,7 +1349,7 @@ private fun Page(title: String, onBack: () -> Unit, content: @Composable () -> U
 }
 
 /** Where the app's source lives. */
-private const val SOURCE_URL = "https://github.com/artcraft-android/capcraft-android"
+private const val SOURCE_URL = "https://github.com/Abrahamx87/capcraft-android"
 
 /** What CapCraft is, who made the engine under it, and that it is nobody else's app. */
 @Composable
