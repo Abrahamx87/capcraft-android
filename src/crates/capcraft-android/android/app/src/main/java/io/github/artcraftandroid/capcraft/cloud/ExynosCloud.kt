@@ -245,6 +245,33 @@ object ExynosCloud {
         }
     }
 
+    /**
+     * Las direcciones directas de los archivos, en los servidores de GitHub hechos para bajar (los de la
+     * API van más lento y no dan pedazos). Una pregunta por carpeta; caducan, y entonces se piden otra vez.
+     */
+    private class Addresses(private val c: Credentials) {
+        private val known = HashMap<String, String>()
+        private var asked = HashMap<String, Long>()
+
+        @Synchronized
+        fun of(path: String, stale: Boolean): String {
+            val folder = path.substringBeforeLast('/')
+            val last = asked[folder]
+            // si otra conexión acaba de pedirlas, esas sirven
+            if (last == null || (stale && System.currentTimeMillis() - last > 5_000)) {
+                val r = call(c, "GET", folder)
+                if (r.code != 200) throw Pieces.NoPieces()
+                val list = org.json.JSONArray(r.body)
+                for (i in 0 until list.length()) {
+                    val e = list.getJSONObject(i)
+                    if (!e.isNull("download_url")) known[e.optString("path")] = e.optString("download_url")
+                }
+                asked[folder] = System.currentTimeMillis()
+            }
+            return known[path] ?: throw java.io.IOException("GitHub no dio la dirección de ${path.substringAfterLast('/')}")
+        }
+    }
+
     private fun explain(r: Reply, c: Credentials): Nothing = throw Refused(
         when (r.code) {
             401 -> "Tu llave de GitHub ya no sirve: caducó o se copió incompleta. Ponla de nuevo en Yo › Nube."
@@ -347,15 +374,27 @@ object ExynosCloud {
         private var told = 0L
         var label = ""
 
+        /** Que diga también cuántos megas lleva. */
+        var counted = false
+
+        /** Lo llaman varias conexiones a la vez. */
+        @Synchronized
         fun move(n: Long) {
             alive()
             done += n
             if (done - told >= 256 * 1024 || done >= total) tell()
         }
 
+        @Synchronized
+        fun restart() {
+            done = 0L
+            tell()
+        }
+
+        @Synchronized
         fun tell() {
             told = done
-            say(label, if (total <= 0) 0f else (done.toFloat() / total).coerceIn(0f, 1f))
+            say(if (counted) "$label · ${done / 1_000_000} de ${total / 1_000_000} MB" else label, if (total <= 0) 0f else (done.toFloat() / total).coerceIn(0f, 1f))
         }
     }
 
@@ -458,11 +497,26 @@ object ExynosCloud {
             throw Refused("No cabe en tu celular: faltan ${(bytes + 100L * 1024 * 1024 - free) / 1048576 + 1} MB. Libera espacio y vuelve a intentarlo.")
         }
         val meter = Meter(bytes, onProgress) { job.ensureActive() }
-        pending.forEachIndexed { i, (name, _) ->
-            meter.label = "Descargando archivo ${i + 1} de ${pending.size}"
-            meter.tell()
-            val code = getFile(c, name, File(project, name.removePrefix("$root/")), meter::move)
-            if (code != 200) explain(Reply(code, ByteArray(0)), c)
+        meter.counted = true
+        meter.label = if (pending.size == 1) "Descargando 1 archivo" else "Descargando ${pending.size} archivos"
+        meter.tell()
+        if (pending.isNotEmpty()) {
+            val wants = pending.map { (name, item) -> Pieces.Want(name, File(project, name.removePrefix("$root/")), item.size, item.sha) }
+            val parts = File(cacheFolder(context), "partes")
+            // lo que alguien dejó a medias hace días ya no le sirve a nadie
+            parts.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3 * 24 * 3600_000L }?.forEach { it.delete() }
+            val addresses = Addresses(c)
+            try {
+                Pieces(parts, { w, stale -> addresses.of(w.path, stale) }).fetch(wants, { job.ensureActive() }, meter::move)
+            } catch (_: Pieces.NoPieces) {
+                // sin pedazos, como antes: uno por uno
+                parts.deleteRecursively()
+                meter.restart()
+                pending.forEach { (name, _) ->
+                    val code = getFile(c, name, File(project, name.removePrefix("$root/")), meter::move)
+                    if (code != 200) explain(Reply(code, ByteArray(0)), c)
+                }
+            }
         }
         job.ensureActive()
         onProgress("Abriendo la edición", 1f)

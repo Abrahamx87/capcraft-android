@@ -3,6 +3,7 @@ import base64
 import datetime
 import hashlib
 import json
+import re
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +20,7 @@ class Cloud:
         self.files = {}
         self.dates = {}
         self.puts = []
+        self.pieces = []
         cloud = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -39,6 +41,16 @@ class Cloud:
 
             def do_GET(self):
                 what, query = self.parts()
+                # los servidores de archivos de GitHub: la dirección que da cada carpeta, en pedazos
+                if self.path.startswith("/raw/"):
+                    data = cloud.files.get(urllib.parse.unquote(urllib.parse.urlparse(self.path).path[len("/raw/"):]))
+                    if data is None:
+                        return self.reply(404, {"message": "Not Found"})
+                    asked = re.match(r"bytes=(\d+)-(\d+)$", self.headers.get("Range") or "")
+                    if not asked:
+                        return self.reply(200, data, "application/octet-stream")
+                    cloud.pieces.append(self.path)
+                    return self.reply(206, data[int(asked[1]):int(asked[2]) + 1], "application/octet-stream")
                 if what.startswith("git/trees/"):
                     return self.reply(200, {"tree": [{"path": p, "type": "blob", "sha": sha(d), "size": len(d)} for p, d in cloud.files.items()]})
                 if what == "commits":
@@ -46,6 +58,10 @@ class Cloud:
                 path = what.removeprefix("contents/")
                 if path in cloud.files:
                     return self.reply(200, cloud.files[path], "application/octet-stream")
+                inside = [p for p in cloud.files if p.rsplit("/", 1)[0] == path]
+                if inside:
+                    host = self.headers["Host"]
+                    return self.reply(200, [{"path": p, "type": "file", "download_url": f"http://{host}/raw/{urllib.parse.quote(p)}?token=x"} for p in inside])
                 self.reply(404, {"message": "Not Found"})
 
             def do_PUT(self):

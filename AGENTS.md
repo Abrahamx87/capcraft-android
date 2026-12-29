@@ -65,7 +65,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
 - Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
 - Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
-- Versión actual: **0.0.77-beta** (`capcraft.version` y `capcraft.versionCode` en
+- Versión actual: **0.0.78-beta** (`capcraft.version` y `capcraft.versionCode` en
   `src/crates/capcraft-android/android/gradle.properties`).
 
 ### Cómo se publica
@@ -257,7 +257,7 @@ Abraham grabó «Lyric PRO» trabándose. Medido en su video: la línea de tiemp
 - Lo que sigue, también en Concat: cuadros en vuelo en la GPU, conversión a YUV en la GPU (`planar`) y exportar por partes (`parts.rs`).
 
 ### Estado y pendientes (29 dic 2026)
-- Última versión: 0.0.77 (exportar lee por adelantado; antes, 0.0.76: Empalme en textos y subtítulos: Diferencia y los demás modos de fusión, con «Aplicar a todos los subtítulos»; escenario `fusion` del emulador; antes, 0.0.75: fuego y velas: Encender, letras en llamas con rayos, brasas, destellos y paneles; antes, 0.0.74: los textos ya no se van lejos al dividir o mover una toma; antes, 0.0.73: reproducción de lyrics con muchas letras de luz; antes, 0.0.72: nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
+- Última versión: 0.0.78 (la nube baja en paralelo y reanuda; antes, 0.0.77: exportar lee por adelantado; antes, 0.0.76: Empalme en textos y subtítulos: Diferencia y los demás modos de fusión, con «Aplicar a todos los subtítulos»; escenario `fusion` del emulador; antes, 0.0.75: fuego y velas: Encender, letras en llamas con rayos, brasas, destellos y paneles; antes, 0.0.74: los textos ya no se van lejos al dividir o mover una toma; antes, 0.0.73: reproducción de lyrics con muchas letras de luz; antes, 0.0.72: nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
 - **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**
   0.0.66 línea de tiempo (hecha) →
   0.0.67 Guía de letra (hecha, de otro chat) → 0.0.68 paneles (texto, animaciones y efectos con menos toques y miniaturas en movimiento) → velocidad de exportación.
@@ -287,6 +287,12 @@ exactamente lo mismo. Abraham vio la primera muestra «muy simple» (chispas igu
 (destellos anamórficos, **debajo** de textos detrás del artista quema la letra: bájalo ahí); `pro-panels` (pantalla partida) y
 `rays` en `text-light`. `start` es dónde cae el primer golpe si la canción no empieza en uno (`pro-camera`, `pro-glare`,
 `pro-embers`, `text-light`). **Sin probar:** su celular (fluidez y compilación en Adreno).
+
+**Bajar de la nube (0.0.78):** `cloud/Pieces.kt` baja todos los archivos a la vez en pedazos de 1 MB por 24 conexiones (la red
+de Abraham limita cada conexión con GitHub, igual que con `Updater`). Usa el `download_url` de cada archivo (raw), no la API
+«contents»: esa ignora `Range`. Lo a medias vive en `cache/nube/partes/<huella>` y se reanuda; cada archivo se revisa con su huella
+de git y nada entra al proyecto hasta que llegaron todos. No depende de Android: se prueba en Linux con `kotlinc`. Subir sigue
+siendo uno por uno (cada archivo es un commit).
 
 **Textos que se iban al final (7:05 en vez de 3:47):** al dividir una toma, cerrar la pista principal la mueve millonésimas
 de segundo; los textos la seguían, chocaban con el de junto y `resolve_moves` mandaba a todo el grupo al primer hueco que lo

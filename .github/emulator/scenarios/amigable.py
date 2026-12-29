@@ -130,6 +130,7 @@ def run(d):
     time.sleep(0.5)
     dump(d, "descargando")
     must(d.wait_for("Al día", 40, exact=True) is not None, "se descarga y queda al día")
+    must(len(cloud.pieces) > 5, f"los archivos bajan en pedazos: {len(cloud.pieces)}")
     look(d, "nube-al-dia")
 
     # abrirlo y salir sin tocar nada no es un cambio
