@@ -1,4 +1,4 @@
-struct Params { leak: f32, flash: f32, split: f32, grain: f32, before: f32, plate: f32, seed: f32 }
+struct Params { leak: f32, flash: f32, split: f32, grain: f32, before: f32, plate: f32, seed: f32, warm: f32 }
 
 // Cut Light: written for Exynos (AGPL-3.0-or-later).
 // Light gets in at the cut and washes over everything, the words too, and is gone in half a second.
@@ -43,7 +43,8 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
         // hotter near the edge that was open, and never quite even
         let power = (0.80 + 0.20 * uv.y * hash(vec2<f32>(beat, k), 13.0)) * (1.0 - 0.30 * clamp(since / 0.55, 0.0, 1.0)) * params.plate / 100.0;
         let tint = mix(vec3<f32>(0.62, 0.67, 0.53), vec3<f32>(0.40, 0.55, 0.56), hash(vec2<f32>(beat, k), 15.0) * 0.7);
-        let burnt = vec3<f32>(1.0) - (vec3<f32>(1.0) - min(c.rgb * 1.45, vec3<f32>(1.0))) * (vec3<f32>(1.0) - tint * power);
+        let ember = mix(vec3<f32>(0.90, 0.40, 0.10), vec3<f32>(0.72, 0.07, 0.05), hash(vec2<f32>(beat, k), 15.0));
+        let burnt = vec3<f32>(1.0) - (vec3<f32>(1.0) - min(c.rgb * 1.45, vec3<f32>(1.0))) * (vec3<f32>(1.0) - mix(tint, ember, params.warm / 100.0) * power);
         // specks of dirt, black on the light
         let sp = uv * vec2<f32>(26.0 * frame.size.x / max(frame.size.y, 1.0), 26.0);
         let cell = floor(sp);
