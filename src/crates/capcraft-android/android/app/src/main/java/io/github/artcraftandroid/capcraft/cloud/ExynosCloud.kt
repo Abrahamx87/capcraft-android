@@ -260,7 +260,7 @@ object ExynosCloud {
             // si otra conexión acaba de pedirlas, esas sirven
             if (last == null || (stale && System.currentTimeMillis() - last > 5_000)) {
                 val r = call(c, "GET", folder)
-                if (r.code != 200) explain(r, c)
+                if (r.code != 200) throw Pieces.NoPieces()
                 val list = org.json.JSONArray(r.body)
                 for (i in 0 until list.length()) {
                     val e = list.getJSONObject(i)
