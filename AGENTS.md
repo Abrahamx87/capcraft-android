@@ -266,6 +266,12 @@ capas de efecto, una por toma: `exynos.pro-cut` debajo de los textos (zoom, barr
 (`OtherPanels.kt`) el orden de la lista es el número del shader: lo nuevo va al final. En Texto > Brillo hay dos
 luces y solo una a la vez: la suave (`GLOW`) y Letras de luz (`LIGHT`).
 
+**Textos que se iban al final (7:05 en vez de 3:47):** al dividir una toma, cerrar la pista principal la mueve millonésimas
+de segundo; los textos la seguían, chocaban con el de junto y `resolve_moves` mandaba a todo el grupo al primer hueco que lo
+aguantaba. Ahora `linkage.rs` ignora lo que mide menos de 2 ms y acomoda cada seguidor por separado (su carril, otro igual o
+uno nuevo): nunca le pases a `MoveClips` un grupo que choque con algo. Los `concat.json` hechos a mano van con las tomas
+pegadas exactas (inicio = suma de duraciones, sin redondear).
+
 **Textos alineados a la izquierda o derecha:** el pintor les daba siempre media pantalla, así que uno puesto en la orilla
 se partía en dos renglones o se empujaba fuera de cuadro. Ahora `room_of` (`concat-host/src/titles.rs`) le dice cuánto
 espacio deja su posición (`TitleStyle::room`), el borde anclado no se mueve y el lienzo lleva aire para el brillo
