@@ -1522,7 +1522,7 @@ private fun WindowPart(vm: EditorViewModel, style: JSONObject, change: (String?,
     }
 }
 
-/** The Glow part: none, a soft light or letters made of light, then its colour, how strong and how far it spreads. */
+/** The Glow part: none, a soft light, letters made of light or letters on fire, then its colour, how strong and how far it spreads. */
 @Composable
 private fun GlowPart(vm: EditorViewModel, clipId: String) {
     val light = styleParams(vm, clipId, LIGHT)
@@ -1541,12 +1541,19 @@ private fun GlowPart(vm: EditorViewModel, clipId: String) {
                 setStyles(vm, clipId, mapOf(LIGHT to null, GLOW to params))
             }
         }) { GlowSample(Color.White, Color.White) }
-        StyleTile(light != null, {
-            if (light == null) {
+        val burning = (light?.optDouble("flame", 0.0) ?: 0.0) > 0.5
+        StyleTile(light != null && !burning, {
+            if (light == null || burning) {
                 val params = JSONObject().put("color", packedColour("#ffb861")).put("strength", 50).put("range", 50)
                 setStyles(vm, clipId, mapOf(GLOW to null, LIGHT to params))
             }
         }) { GlowSample(Color(0xFFFFF3D6), Color(0xFFFFB861)) }
+        StyleTile(burning, {
+            if (!burning) {
+                val params = JSONObject().put("color", packedColour("#ffa24a")).put("strength", 54).put("range", 50).put("flame", 45)
+                setStyles(vm, clipId, mapOf(GLOW to null, LIGHT to params))
+            }
+        }) { GlowSample(Color(0xFFFFE0A8), Color(0xFFFF4A10)) }
     }
     if (glow == null) return
     SwatchRow(hexColour(glow.optDouble("color", packedColour("#ffffff"))), vm = vm) { c -> glowWith(null) { put("color", packedColour(c ?: "#ffffff")) } }
@@ -1566,6 +1573,16 @@ private fun GlowPart(vm: EditorViewModel, clipId: String) {
         onDone = { vm.endGesture() },
         title = "Range",
     )
+    if (light != null) {
+        ValueSlider(
+            value = light.optDouble("flame", 0.0).toFloat(),
+            range = 0f..100f,
+            label = { "${it.toInt()}" },
+            onChange = { v -> glowWith("text-glow-flame") { put("flame", v.toInt()) } },
+            onDone = { vm.endGesture() },
+            title = "Flames",
+        )
+    }
 }
 
 /** A glow tile's letters. */

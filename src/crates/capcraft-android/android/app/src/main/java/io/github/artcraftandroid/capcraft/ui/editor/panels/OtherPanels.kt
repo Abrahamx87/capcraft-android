@@ -226,14 +226,15 @@ private val PRO = listOf(
     pro("Snap right") { run("offsetX", 0.0 to 0.5, 0.4 to 0.0) + run("opacity", 0.0 to 0.0, 0.15 to 1.0) },
     pro("Swell") { run("scale", 0.0 to 0.9, 1.0 to 1.0) + run("opacity", 0.0 to 0.0, 0.8 to 1.0) },
     pro("Letter by letter") { run("opacity", 0.0 to 0.0, 0.1 to 0.3, 1.0 to 1.0) },
+    pro("Kindle") { run("opacity", 0.0 to 0.0, 0.3 to 0.25, 0.6 to 1.0, 0.75 to 0.8, 1.0 to 1.0) },
 )
 
 /** The short, dry ones a lyric video is cut with, first on the shelf; the order above is the package's numbering. */
-private val PRO_LYRIC = setOf("Beat punch", "Letter by letter", "Snap left", "Snap right", "Swell")
+private val PRO_LYRIC = setOf("Beat punch", "Letter by letter", "Kindle", "Snap left", "Snap right", "Swell")
 private val PRO_INS = PRO.filter { it.name in PRO_LYRIC } + PRO.filter { it.name !in PRO_LYRIC }
 
-/** Of those only the written one has a way out of its own: the rest end on the cut. */
-private val PRO_OUTS = PRO.filter { it.name == "Letter by letter" || it.name !in PRO_LYRIC }
+/** Of those only the written one and the candles have a way out of their own: the rest end on the cut. */
+private val PRO_OUTS = PRO.filter { it.name == "Letter by letter" || it.name == "Kindle" || it.name !in PRO_LYRIC }
 private val PRO_KIND = PRO.withIndex().associate { (i, a) -> a.name to i + 1 }
 
 /** The [MOTION] package's loops: the beat, whose Speed is one count of the song. */

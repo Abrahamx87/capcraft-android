@@ -1,0 +1,93 @@
+format = 2
+
+[effect]
+id = "exynos.pro-velvet"
+name = "Velvet & Candle"
+version = 1
+kind = "effect"
+category = "Cinematic"
+order = -18
+intensity = "amount"
+description = "Wine in the shadows, crimson velvet, candle gold in the lights: any footage put at the same table."
+
+[[param]]
+key = "amount"
+label = "Amount"
+type = "int"
+min = 0
+max = 100
+default = 100
+step = 1
+unit = "%"
+
+[[param]]
+key = "keep"
+label = "Own colour"
+type = "int"
+min = 0
+max = 100
+default = 30
+step = 1
+unit = "%"
+
+[[param]]
+key = "dark"
+label = "Darkness"
+type = "int"
+min = 0
+max = 100
+default = 30
+step = 1
+unit = "%"
+
+[[param]]
+key = "level"
+label = "Level"
+type = "int"
+min = 20
+max = 150
+default = 100
+step = 1
+unit = "%"
+
+[[param]]
+key = "vignette"
+label = "Vignette"
+type = "int"
+min = 0
+max = 100
+default = 55
+step = 1
+unit = "%"
+
+[[param]]
+key = "flicker"
+label = "Candle flicker"
+type = "int"
+min = 0
+max = 100
+default = 40
+step = 1
+unit = "%"
+
+[[param]]
+key = "negative"
+label = "Negative"
+type = "int"
+min = 0
+max = 1
+default = 0
+step = 1
+
+[[param]]
+key = "strike"
+label = "Negative strike"
+type = "int"
+min = 0
+max = 1
+default = 0
+step = 1
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"

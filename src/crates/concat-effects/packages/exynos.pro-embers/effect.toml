@@ -1,0 +1,64 @@
+format = 2
+
+[effect]
+id = "exynos.pro-embers"
+name = "Embers & Fire"
+version = 1
+kind = "effect"
+category = "Light"
+order = -22
+intensity = "amount"
+description = "Sparks rising off a fire, its heat at the foot of the frame, and flames that sweep up over a cut."
+
+[[param]]
+key = "amount"
+label = "Embers"
+type = "int"
+min = 0
+max = 100
+default = 60
+step = 1
+unit = "%"
+
+[[param]]
+key = "heat"
+label = "Heat haze"
+type = "int"
+min = 0
+max = 100
+default = 40
+step = 1
+unit = "%"
+
+[[param]]
+key = "sweep"
+label = "Fire at the cut"
+type = "int"
+min = 0
+max = 100
+default = 0
+step = 1
+unit = "%"
+
+[[param]]
+key = "speed"
+label = "Speed"
+type = "int"
+min = 10
+max = 300
+default = 100
+step = 1
+unit = "%"
+
+[[param]]
+key = "seed"
+label = "Variation"
+type = "int"
+min = 0
+max = 40
+default = 1
+step = 1
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"

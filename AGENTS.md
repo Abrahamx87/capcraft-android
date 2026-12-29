@@ -266,6 +266,13 @@ capas de efecto, una por toma: `exynos.pro-cut` debajo de los textos (zoom, barr
 (`OtherPanels.kt`) el orden de la lista es el número del shader: lo nuevo va al final. En Texto > Brillo hay dos
 luces y solo una a la vez: la suave (`GLOW`) y Letras de luz (`LIGHT`).
 
+**Estilo "fuego y velas"** (rama `fuego`, 29 dic 2026; proyecto «Anormal»): mismo esqueleto que el lyric seco con otra
+identidad. `exynos.pro-velvet` (color: vino, terciopelo y oro; `keep` deja parte del color propio), `exynos.pro-embers`
+(brasas, calor y `sweep`, el fuego que barre el corte), `exynos.pro-light` con `warm` (la película quemada, color de fuego),
+`exynos.text-motion` 19 (Encender: en la app `Kindle`, porque `Candle` ya es un filtro) y `exynos.text-light` con `flame`
+(llamas sobre las letras; en Texto > Brillo es la cuarta casilla). Con sus valores de fábrica en 0 los efectos viejos dan
+exactamente lo mismo. **Sin probar:** su celular (fluidez y compilación en Adreno).
+
 **Textos que se iban al final (7:05 en vez de 3:47):** al dividir una toma, cerrar la pista principal la mueve millonésimas
 de segundo; los textos la seguían, chocaban con el de junto y `resolve_moves` mandaba a todo el grupo al primer hueco que lo
 aguantaba. Ahora `linkage.rs` ignora lo que mide menos de 2 ms y acomoda cada seguidor por separado (su carril, otro igual o
