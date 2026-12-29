@@ -65,7 +65,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
 - Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
 - Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
-- Versión actual: **0.0.76-beta** (`capcraft.version` y `capcraft.versionCode` en
+- Versión actual: **0.0.77-beta** (`capcraft.version` y `capcraft.versionCode` en
   `src/crates/capcraft-android/android/gradle.properties`).
 
 ### Cómo se publica
@@ -245,8 +245,19 @@ Abraham grabó «Lyric PRO» trabándose. Medido en su video: la línea de tiemp
 - Para medir sin teléfono: un ejemplo en `concat-host` con `Monitor::frame` sobre el proyecto real y Vulkan por software (lavapipe) da los costos relativos. Con FFmpeg 6 hay que quitar el bloque `if pq` de `encode.rs` en una copia.
 - Probado: comparación punto por punto, pruebas de efectos y escenario `fluido`. Falta: medirlo en su S25 Ultra (las líneas «preview … ms a frame» van en el reporte).
 
-### Estado y pendientes (28 dic 2026)
-- Última versión: 0.0.76 (Empalme en textos y subtítulos: Diferencia y los demás modos de fusión, con «Aplicar a todos los subtítulos»; escenario `fusion` del emulador; antes, 0.0.75: fuego y velas: Encender, letras en llamas con rayos, brasas, destellos y paneles; antes, 0.0.74: los textos ya no se van lejos al dividir o mover una toma; antes, 0.0.73: reproducción de lyrics con muchas letras de luz; antes, 0.0.72: nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
+### Exportar: lectura por adelantado (0.0.77)
+- `concat-export/src/ahead.rs`, adaptado de `ahead.rs` de Concat 0.2.15 (https://github.com/jub0t/Concat). Cada clip se lee en su propio
+  hilo, con una cola corta (48 MB o 4 cuadros). Antes se leía en el mismo hilo que dibuja.
+- **Las fotos fijas (títulos, imágenes, figuras) se leen una sola vez.** Antes se convertían y se volvían a subir a la GPU en cada cuadro.
+  Se entrega el mismo `Arc<Frame>`, y `gpu.rs` no vuelve a subir un cuadro cuyo `id` ya tiene. No regreses a `.repeating()` ahí.
+- El reporte «export timing» ahora separa la espera por video de lo que trabajan los hilos lectores.
+- Probado en la nube (2 núcleos, GPU por software) con dos proyectos de prueba a 1080p60: 690 cuadros, 0 distintos. Lyric con 8 títulos:
+  126.7 → 69.3 s. Mezcla de clips: 46.9 → 37.0 s. En 4K la memoria máxima bajó de 2206 a 2059 MB. **Sin probar:** compilación para
+  Android y su S25 Ultra; ahí la ganancia será otra porque la GPU es real.
+- Lo que sigue, también en Concat: cuadros en vuelo en la GPU, conversión a YUV en la GPU (`planar`) y exportar por partes (`parts.rs`).
+
+### Estado y pendientes (29 dic 2026)
+- Última versión: 0.0.77 (exportar lee por adelantado; antes, 0.0.76: Empalme en textos y subtítulos: Diferencia y los demás modos de fusión, con «Aplicar a todos los subtítulos»; escenario `fusion` del emulador; antes, 0.0.75: fuego y velas: Encender, letras en llamas con rayos, brasas, destellos y paneles; antes, 0.0.74: los textos ya no se van lejos al dividir o mover una toma; antes, 0.0.73: reproducción de lyrics con muchas letras de luz; antes, 0.0.72: nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
 - **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**
   0.0.66 línea de tiempo (hecha) →
   0.0.67 Guía de letra (hecha, de otro chat) → 0.0.68 paneles (texto, animaciones y efectos con menos toques y miniaturas en movimiento) → velocidad de exportación.

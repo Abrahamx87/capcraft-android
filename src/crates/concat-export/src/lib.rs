@@ -20,6 +20,7 @@
 //! always-correct fallback. Sound is planned by the engine as one FFmpeg
 //! filtergraph and mixed in a single pass.
 
+mod ahead;
 pub mod chains;
 pub mod flatten;
 mod resolve;
@@ -41,9 +42,7 @@ use concat_core::time::{FrameRate, Rational};
 use concat_core::timeline::{Clip, ClipId, MediaRef, Timeline, Track, TrackKind, Transform};
 use concat_effects::Catalogue;
 use concat_media::audio::{self, AudioClip};
-use concat_media::{
-    DecodeOptions, Decoder, EncodeOptions, Encoder, FrameSink, FrameSource, RateMode, VideoCodec,
-};
+use concat_media::{DecodeOptions, EncodeOptions, Encoder, FrameSink, RateMode, VideoCodec};
 use concat_project::model::{AppliedFilter, ClipMask, ColorSpace, Cutout};
 use concat_render::{
     Compositor, FramePlan, PlannedLayer, PlannedTreatment, Transition, WgpuCompositor, plan_frame,
@@ -1857,7 +1856,8 @@ impl Drop for EncoderLine {
 #[derive(Default)]
 struct StageClock {
     frames: i64,
-    /// Planning, decoding, cutouts and backdrops: everything before the draw.
+    /// Planning, waiting for the readers, cutouts and backdrops: everything
+    /// before the draw.
     prepare: std::time::Duration,
     /// The GPU's drawing, with the picture read back to memory.
     compose: std::time::Duration,
@@ -1865,28 +1865,34 @@ struct StageClock {
     waiting: std::time::Duration,
     /// What the encoder thread had spent when the stretch began.
     encoded_before: std::time::Duration,
+    /// What the readers had spent decoding when the stretch began.
+    read_before: std::time::Duration,
 }
 
 impl StageClock {
     /// Logs the stretch so far, per frame, and starts the next.
-    fn say(&mut self, line: &EncoderLine) {
+    fn say(&mut self, line: &EncoderLine, feeds: &ahead::Feeds) {
         if self.frames == 0 {
             return;
         }
         let encoded = line.busy();
+        let read = feeds.busy();
         let per = |total: std::time::Duration| total.as_secs_f64() * 1000.0 / self.frames as f64;
         log::info!(
-            "export timing, per frame over {} frames: prepare (decode, cutouts) {:.1} ms, \
+            "export timing, per frame over {} frames: prepare (wait for footage, cutouts) {:.1} ms, \
+             reader threads {:.1} ms, \
              GPU draw and read-back {:.1} ms, encoder thread {:.1} ms, \
              drawing waited on the encoder {:.1} ms",
             self.frames,
             per(self.prepare),
+            per(read.saturating_sub(self.read_before)),
             per(self.compose),
             per(encoded.saturating_sub(self.encoded_before)),
             per(self.waiting),
         );
         *self = Self {
             encoded_before: encoded,
+            read_before: read,
             ..Self::default()
         };
     }
@@ -2017,8 +2023,9 @@ fn render_picture(
         // needed and dropped the moment it leaves the playhead. Every decoder is
         // opened at `output rate / clip speed`, so pulling exactly one frame per
         // output frame keeps each of them in step with the plan's source times
-        // without any seeking - including retimed clips.
-        let mut decoders: HashMap<ClipId, Decoder> = HashMap::new();
+        // without any seeking - including retimed clips. Each reads on a thread
+        // of its own, ahead of the drawing; see `ahead`.
+        let mut feeds = ahead::Feeds::default();
 
         for index in 0..total_frames {
             reporter.cancelled()?;
@@ -2070,67 +2077,69 @@ fn render_picture(
                     ));
                     continue;
                 }
-                let decoder = match decoders.entry(layer.clip) {
-                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(entry) => {
-                        // Aspect-correct: decode at the source's fitted size and
-                        // let the compositor place it, rather than stretching to
-                        // the frame and losing the picture's shape.
-                        let (decode_width, decode_height) = decode_sizes
-                            .get(&layer.clip)
-                            .copied()
-                            .unwrap_or((request.width, request.height));
+                let reading = || {
+                    // Aspect-correct: decode at the source's fitted size and
+                    // let the compositor place it, rather than stretching to
+                    // the frame and losing the picture's shape.
+                    let (decode_width, decode_height) = decode_sizes
+                        .get(&layer.clip)
+                        .copied()
+                        .unwrap_or((request.width, request.height));
 
-                        // A retimed clip advances the source by `speed / fps`
-                        // seconds per output frame, so the decoder must emit
-                        // frames exactly that far apart: a rate of `fps / speed`.
-                        // (At 2x, 300 output frames cover 20s of source - the
-                        // decoder emits 15 frames per source second, not 60.)
-                        let decode_rate = if layer.speed == Rational::ONE {
-                            rate
-                        } else {
-                            FrameRate::new(rate.fps() / layer.speed)
-                        };
+                    // A retimed clip advances the source by `speed / fps`
+                    // seconds per output frame, so the decoder must emit
+                    // frames exactly that far apart: a rate of `fps / speed`.
+                    // (At 2x, 300 output frames cover 20s of source - the
+                    // decoder emits 15 frames per source second, not 60.)
+                    let decode_rate = if layer.speed == Rational::ONE {
+                        rate
+                    } else {
+                        FrameRate::new(rate.fps() / layer.speed)
+                    };
 
-                        // Deep - an HDR clip in its own signal, converted on
-                        // the GPU - unless a cutout has to cut it in eight bits;
-                        // the decoder keeps eight bits for a chain itself.
-                        let mut options = DecodeOptions::default()
-                            .starting_at(layer.source_time)
+                    // Deep - an HDR clip in its own signal, converted on
+                    // the GPU - unless a cutout has to cut it in eight bits;
+                    // the decoder keeps eight bits for a chain itself.
+                    let deep = !cutouts.contains_key(&layer.clip);
+                    // A still is a one-frame stream, read from its start; its
+                    // feed holds the picture for as long as the clip lasts.
+                    let still = stills.contains(&layer.clip);
+                    let start = if still {
+                        Rational::ZERO
+                    } else {
+                        layer.source_time
+                    };
+                    ahead::Reading {
+                        media: layer.media.clone(),
+                        options: DecodeOptions::default()
+                            .starting_at(start)
                             .scaled_to(decode_width, decode_height)
                             .at_rate(decode_rate)
                             .in_range(ranges.get(&layer.clip).copied())
-                            .deep(!cutouts.contains_key(&layer.clip));
-
-                        // A still is a one-frame stream. Without looping it would
-                        // contribute a single frame and then disappear.
-                        if stills.contains(&layer.clip) {
-                            options = options.repeating().starting_at(Rational::ZERO);
-                        }
-
-                        entry.insert(
-                            Decoder::open(&layer.media, &options)
-                                .map_err(|error| error.to_string())?,
-                        )
+                            .deep(deep),
+                        bytes: decode_width as usize
+                            * decode_height as usize
+                            * if deep { 8 } else { 4 },
+                        still,
                     }
                 };
 
                 // A source that has run out contributes nothing rather than
                 // aborting the export - a clip trimmed past its media's end is a
                 // mistake in the edit, not a failure of the renderer.
-                if let Some(frame) = decoder.next_frame().map_err(|error| error.to_string())? {
+                if let Some(frame) = feeds.next(layer.clip, reading)? {
                     // The cutout, on the decoded picture before it is placed:
                     // the same frame both compositors then draw.
                     let frame = match cutouts
                         .get(&layer.clip)
                         .and_then(|job| job.cut(&frame, layer.source_time))
                     {
-                        Some(cut) => cut,
+                        Some(cut) => Arc::new(cut),
                         None => frame,
                     };
                     layers.push(filled(
                         layer,
-                        std::sync::Arc::new(frame),
+                        frame,
                         tracks.get(&layer.clip).copied().unwrap_or(0),
                         passes_at(&chains, &reveal_maps, &timeline, layer.clip, time),
                         geometry.get(&layer.clip),
@@ -2205,13 +2214,13 @@ fn render_picture(
             }
             clock.frames += 1;
             if clock.frames >= TIMING_FRAMES {
-                clock.say(&line);
+                clock.say(&line, &feeds);
             }
 
             // Retire decoders whose clip has finished, so a long timeline does not
             // hold an ffmpeg process open for every clip it has ever passed.
             let live: Vec<ClipId> = plan.layers.iter().map(|layer| layer.clip).collect();
-            decoders.retain(|clip, _| live.contains(clip));
+            feeds.retire(&live);
 
             if progress_due(index, said.elapsed()) {
                 reporter.emit(index, total_frames, stage);
@@ -2219,7 +2228,7 @@ fn render_picture(
             }
         }
 
-        clock.say(&line);
+        clock.say(&line, &feeds);
         match line.finish() {
             Ok(()) => return Ok(()),
             Err(error) => {
@@ -3193,6 +3202,7 @@ mod tests {
     }
 
     use super::*;
+    use concat_media::{Decoder, FrameSource};
 
     fn clip(kind: &str, track: usize, start: f64, duration: f64, source_start: f64) -> ExportClip {
         let kind_of = match kind {
