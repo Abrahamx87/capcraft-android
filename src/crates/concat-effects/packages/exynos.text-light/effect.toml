@@ -84,6 +84,27 @@ default = 0
 step = 1
 unit = "%"
 
+# Shafts of light out of the letters, longest as they land.
+[[param]]
+key = "rays"
+label = "Rays"
+type = "int"
+min = 0
+max = 100
+default = 0
+step = 1
+unit = "%"
+
+# Where the first beat falls, for a song that does not start on one.
+[[param]]
+key = "start"
+label = "First beat"
+min = 0
+max = 3
+default = 0
+step = 0.005
+unit = "s"
+
 [wgsl]
 entry = "effect.wgsl"
 space = "display"
@@ -103,3 +124,7 @@ shrink = ["2", "1"]
 [[wgsl.pass]]
 target = "near_down"
 shrink = ["2", "2"]
+
+[[wgsl.pass]]
+target = "shafts"
+shrink = ["4", "4"]

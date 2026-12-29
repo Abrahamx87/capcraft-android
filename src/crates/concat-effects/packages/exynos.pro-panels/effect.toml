@@ -1,0 +1,92 @@
+format = 2
+
+[effect]
+id = "exynos.pro-panels"
+name = "Split Panels"
+version = 1
+kind = "effect"
+category = "Motion"
+order = -21
+intensity = "amount"
+description = "The shot broken into slanted panels that slide in one after another, each closer than the last."
+
+[[param]]
+key = "color"
+label = "Colour"
+type = "color"
+min = 0
+max = 4294967295
+default = 3357545215
+
+[[param]]
+key = "amount"
+label = "Amount"
+type = "int"
+min = 0
+max = 100
+default = 100
+step = 1
+unit = "%"
+
+[[param]]
+key = "panels"
+label = "Panels"
+type = "int"
+min = 2
+max = 5
+default = 3
+step = 1
+
+[[param]]
+key = "slant"
+label = "Slant"
+type = "int"
+min = -100
+max = 100
+default = 35
+step = 1
+unit = "%"
+
+[[param]]
+key = "gap"
+label = "Gap"
+type = "int"
+min = 0
+max = 100
+default = 35
+step = 1
+unit = "%"
+
+[[param]]
+key = "closer"
+label = "Closer"
+type = "int"
+min = 0
+max = 100
+default = 55
+step = 1
+unit = "%"
+
+[[param]]
+key = "stagger"
+label = "One after another"
+type = "int"
+min = 0
+max = 100
+default = 60
+step = 1
+unit = "%"
+
+[[param]]
+key = "tint"
+label = "Side panels tinted"
+type = "int"
+min = 0
+max = 100
+default = 55
+step = 1
+unit = "%"
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"

@@ -271,7 +271,11 @@ identidad. `exynos.pro-velvet` (color: vino, terciopelo y oro; `keep` deja parte
 (brasas, calor y `sweep`, el fuego que barre el corte), `exynos.pro-light` con `warm` (la película quemada, color de fuego),
 `exynos.text-motion` 19 (Encender: en la app `Kindle`, porque `Candle` ya es un filtro) y `exynos.text-light` con `flame`
 (llamas sobre las letras; en Texto > Brillo es la cuarta casilla). Con sus valores de fábrica en 0 los efectos viejos dan
-exactamente lo mismo. **Sin probar:** su celular (fluidez y compilación en Adreno).
+exactamente lo mismo. Abraham vio la primera muestra «muy simple» (chispas iguales y parejas), así que se sumó: en
+`pro-embers` brasas cercanas, estelas, humo (`smoke`), ráfagas (`burst`) y llamas en las orillas (`edge`); `pro-glare`
+(destellos anamórficos, **debajo** de textos detrás del artista quema la letra: bájalo ahí); `pro-panels` (pantalla partida) y
+`rays` en `text-light`. `start` es dónde cae el primer golpe si la canción no empieza en uno (`pro-camera`, `pro-glare`,
+`pro-embers`, `text-light`). **Sin probar:** su celular (fluidez y compilación en Adreno).
 
 **Textos que se iban al final (7:05 en vez de 3:47):** al dividir una toma, cerrar la pista principal la mueve millonésimas
 de segundo; los textos la seguían, chocaban con el de junto y `resolve_moves` mandaba a todo el grupo al primer hueco que lo

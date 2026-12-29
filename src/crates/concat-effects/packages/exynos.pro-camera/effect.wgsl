@@ -1,4 +1,4 @@
-struct Params { punch: f32, bpm: f32, every: f32, hand: f32, split: f32 }
+struct Params { punch: f32, bpm: f32, every: f32, hand: f32, split: f32, start: f32 }
 
 // Beat Camera: written for Exynos (AGPL-3.0-or-later).
 // A hand-held camera that leaps towards the shot on every beat, its edges splitting as it does.
@@ -11,7 +11,7 @@ fn shot(uv: vec2<f32>) -> vec4<f32> {
 
 fn effect(uv: vec2<f32>) -> vec4<f32> {
     let t = frame.time;
-    let count = t * params.bpm / 60.0 / max(params.every, 1.0);
+    let count = (t - params.start) * params.bpm / 60.0 / max(params.every, 1.0);
     let since = fract(count + 0.01) * 60.0 / params.bpm * max(params.every, 1.0);
     let strike = exp(-since * 9.0) * params.punch / 100.0;
     let h = params.hand / 100.0;

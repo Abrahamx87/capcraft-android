@@ -8,7 +8,7 @@ kind = "effect"
 category = "Light"
 order = -22
 intensity = "amount"
-description = "Sparks rising off a fire, its heat at the foot of the frame, and flames that sweep up over a cut."
+description = "A fire close by: sparks near and far, smoke lit from below, bursts on the beat, flames at the edges and over a cut."
 
 [[param]]
 key = "amount"
@@ -17,6 +17,46 @@ type = "int"
 min = 0
 max = 100
 default = 60
+step = 1
+unit = "%"
+
+[[param]]
+key = "near"
+label = "Close embers"
+type = "int"
+min = 0
+max = 100
+default = 50
+step = 1
+unit = "%"
+
+[[param]]
+key = "burst"
+label = "Burst on the beat"
+type = "int"
+min = 0
+max = 100
+default = 0
+step = 1
+unit = "%"
+
+[[param]]
+key = "smoke"
+label = "Lit smoke"
+type = "int"
+min = 0
+max = 100
+default = 40
+step = 1
+unit = "%"
+
+[[param]]
+key = "edge"
+label = "Flames at the edges"
+type = "int"
+min = 0
+max = 100
+default = 0
 step = 1
 unit = "%"
 
@@ -49,6 +89,34 @@ max = 300
 default = 100
 step = 1
 unit = "%"
+
+[[param]]
+key = "every"
+label = "Every"
+type = "int"
+min = 1
+max = 8
+default = 3
+step = 1
+unit = "beats"
+
+[[param]]
+key = "bpm"
+label = "BPM"
+min = 40
+max = 220
+default = 120
+step = 0.1
+
+# Where the first beat falls, for a song that does not start on one.
+[[param]]
+key = "start"
+label = "First beat"
+min = 0
+max = 3
+default = 0
+step = 0.005
+unit = "s"
 
 [[param]]
 key = "seed"

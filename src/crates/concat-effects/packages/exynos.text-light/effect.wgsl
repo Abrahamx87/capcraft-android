@@ -1,4 +1,4 @@
-struct Params { color: vec4<f32>, strength: f32, range: f32, shade: f32, pulse: f32, bpm: f32, flame: f32 }
+struct Params { color: vec4<f32>, strength: f32, range: f32, shade: f32, pulse: f32, bpm: f32, flame: f32, rays: f32, start: f32 }
 
 // The letters' coverage blurred twice over, close (a hundredth of the
 // frame) and far (a twentieth), each along the rows and then down the
@@ -120,17 +120,43 @@ fn fire(uv: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(1.0, 0.27, 0.04) * f + vec3<f32>(0.45, 0.42, 0.20) * pow(f, 3.0);
 }
 
+/// The letters' light drawn out from a lamp behind the middle of the frame,
+/// broken into shafts. Nothing is worked out while there are none.
+fn shafts(uv: vec2<f32>) -> vec4<f32> {
+    if (params.rays < 0.5) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+    let ratio = frame.size.x / max(frame.size.y, 1.0);
+    let lamp = vec2<f32>(0.5, 0.52);
+    let way = (lamp - uv) * 0.62;
+    var sum = 0.0;
+    var total = 0.0;
+    for (var i = 0; i < 30; i++) {
+        let k = (f32(i) + 0.5) / 30.0;
+        let g = pow(1.0 - k, 1.4);
+        sum += near_down_at(uv + way * k).r * g;
+        total += g;
+    }
+    let a = atan2((uv.y - lamp.y), (uv.x - lamp.x) * ratio);
+    let comb = 0.45 + 0.55 * lattice(vec2<f32>(a * 13.0, frame.time * 0.8), 33.0) + 0.35 * (lattice(vec2<f32>(a * 41.0, frame.time * 1.3), 35.0) - 0.5);
+    let l = sum / total * comb;
+    return vec4<f32>(l, l, l, 1.0);
+}
+
 fn effect(uv: vec2<f32>) -> vec4<f32> {
     let wide = down_at(uv).r;
-    if (wide < DARK && textureSampleLevel(source, source_sampler, uv, 0.0).a < 0.0005) { return vec4<f32>(0.0); }
+    let shaft = shafts_at(uv).r;
+    if (wide < DARK && shaft < 0.002 && textureSampleLevel(source, source_sampler, uv, 0.0).a < 0.0005) { return vec4<f32>(0.0); }
     let c = sample(uv);
     let tight = near_down_at(uv).r;
     let t = frame.time;
-    let strike = exp(-fract(t * params.bpm / 60.0 + 0.01) * 60.0 / params.bpm * 8.0) * params.pulse / 100.0;
+    let strike = exp(-fract((t - params.start) * params.bpm / 60.0 + 0.01) * 60.0 / params.bpm * 8.0) * params.pulse / 100.0;
     let flicker = 0.94 + 0.05 * sin(t * 45.6) + 0.03 * sin(t * 27.1);
     let power = params.strength / 50.0 * params.color.a * (flicker + strike);
     var light = params.color.rgb * (tight * 0.20 + wide * 0.55) * power;
     if (params.flame > 0.5) { light += fire(uv) * (1.0 - 0.75 * c.a) * params.flame / 50.0 * (0.85 + 0.6 * strike); }
+    if (params.rays > 0.5) {
+        let landing = 0.42 + 1.25 * exp(-frame.clip_time * 3.2) * smoothstep(0.0, 0.10, frame.clip_time) + 0.5 * strike;
+        light += mix(params.color.rgb, vec3<f32>(1.0, 0.86, 0.62), 0.35) * shaft * 2.3 * landing * params.rays / 100.0 * (1.0 - c.a);
+    }
     // the letters burn with their own light
     let core = c.rgb + light;
     // round them: the picture held down a little, and the light added to it

@@ -58,6 +58,16 @@ default = 40
 step = 1
 unit = "%"
 
+# Where the first beat falls, for a song that does not start on one.
+[[param]]
+key = "start"
+label = "First beat"
+min = 0
+max = 3
+default = 0
+step = 0.005
+unit = "s"
+
 [wgsl]
 entry = "effect.wgsl"
 space = "display"
