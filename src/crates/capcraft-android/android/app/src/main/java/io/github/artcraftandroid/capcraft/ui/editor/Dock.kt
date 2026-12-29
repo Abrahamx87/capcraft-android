@@ -434,6 +434,8 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             Tool("editcaptions", "Edit captions", LucideIcons.TextCursorInput) { vm.panel = Panel.BatchEdit },
             duplicate,
             delete,
+            // how the words mix with the video under them
+            Tool("blend", "Splice", LucideIcons.Layers2) { vm.panel = Panel.Blend },
             Tool("tts", "Text to speech", LucideIcons.AudioLines) { vm.panel = Panel.Speech(clip.id) },
             Tool("basic", "Basic", LucideIcons.SlidersHorizontal) { vm.panel = Panel.Basic },
             layer,
@@ -558,6 +560,8 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             split,
             Tool("style", "Style", LucideIcons.ALargeSmall) { vm.panel = if (clip.kind == "shape") Panel.ShapeStyle else Panel.Text(clip.id) },
             Tool("animation", "Animations", LucideIcons.SquarePlay) { vm.panel = Panel.Animation },
+            // how the title mixes with the video under it, as an overlay does
+            Tool("blend", "Splice", LucideIcons.Layers2) { vm.panel = Panel.Blend },
             delete,
             duplicate,
             divider("d-texttools"),

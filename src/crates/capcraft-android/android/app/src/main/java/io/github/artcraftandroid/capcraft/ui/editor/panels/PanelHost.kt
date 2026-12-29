@@ -715,11 +715,35 @@ private fun BlendPanel(vm: EditorViewModel) {
     val json = remember(clip.json) { vm.clipJson(clip.id) }
     val current = json?.optString("blend")?.ifEmpty { "normal" } ?: "normal"
     var v by remember(clip.id) { mutableFloatStateOf(((json?.optDouble("opacity", 1.0) ?: 1.0) * 100).toFloat()) }
-    PanelFrame("Splice", vm, height = 190.dp) {
+    // a caption's mix goes on every caption the Apply to all toggle reaches, in one step
+    val caption = clip.kind == "text" && clip.id in vm.captions
+    fun mix(patch: JSONObject, gesture: String? = null) {
+        if (!caption) return vm.patch(clip.id, patch, gesture)
+        val batch = JSONArray()
+        captionReach(vm, clip.id).forEach { batch.put(JSONObject().put("op", "updateClip").put("clipId", it).put("patch", patch)) }
+        ownMark(vm, clip.id)?.let(batch::put)
+        vm.command(JSONObject().put("op", "batch").put("commands", batch), gesture)
+    }
+    PanelFrame("Splice", vm, height = if (caption) 222.dp else 190.dp) {
+        if (caption) {
+            val toAll = vm.captionsToAll
+            Row(
+                Modifier.padding(start = 14.dp, top = 8.dp).clickable { vm.captionsToAll = !toAll }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(18.dp).clip(CircleShape)
+                        .then(if (toAll) Modifier.background(Palette.Accent) else Modifier.border(1.5.dp, Palette.TextSecondary, CircleShape)),
+                    contentAlignment = Alignment.Center,
+                ) { if (toAll) Glyph(LucideIcons.Check, Palette.OnAccent, size = 13.dp) }
+                Spacer(Modifier.width(8.dp))
+                Text("Apply to all captions", style = Type.Small.copy(color = Palette.Text))
+            }
+        }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 6.dp, end = 6.dp, top = 10.dp)) {
             BLENDS.forEach { (id, label) ->
                 ChoiceTile(label, current == id, onClick = {
-                    vm.patch(clip.id, JSONObject().put("blend", if (id == "normal") "" else id))
+                    mix(JSONObject().put("blend", if (id == "normal") "" else id))
                 }, size = 52.dp) {
                     BlendSample(id)
                 }
@@ -727,7 +751,7 @@ private fun BlendPanel(vm: EditorViewModel) {
         }
         ValueSlider(v, 0f..100f, { "${it.roundToInt()}" }, {
             v = it
-            vm.patch(clip.id, JSONObject().put("opacity", it / 100.0), gesture = "blend-opacity")
+            mix(JSONObject().put("opacity", it / 100.0), gesture = "blend-opacity")
         }, { vm.endGesture() })
     }
 }
