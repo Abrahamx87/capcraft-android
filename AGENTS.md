@@ -65,7 +65,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
 - Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
 - Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
-- Versión actual: **0.0.74-beta** (`capcraft.version` y `capcraft.versionCode` en
+- Versión actual: **0.0.75-beta** (`capcraft.version` y `capcraft.versionCode` en
   `src/crates/capcraft-android/android/gradle.properties`).
 
 ### Cómo se publica
@@ -246,7 +246,7 @@ Abraham grabó «Lyric PRO» trabándose. Medido en su video: la línea de tiemp
 - Probado: comparación punto por punto, pruebas de efectos y escenario `fluido`. Falta: medirlo en su S25 Ultra (las líneas «preview … ms a frame» van en el reporte).
 
 ### Estado y pendientes (28 dic 2026)
-- Última versión: 0.0.74 (los textos ya no se van lejos al dividir o mover una toma; antes, 0.0.73: reproducción de lyrics con muchas letras de luz; antes, 0.0.72: nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
+- Última versión: 0.0.75 (fuego y velas: Encender, letras en llamas con rayos, brasas, destellos y paneles; antes, 0.0.74: los textos ya no se van lejos al dividir o mover una toma; antes, 0.0.73: reproducción de lyrics con muchas letras de luz; antes, 0.0.72: nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
 - **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**
   0.0.66 línea de tiempo (hecha) →
   0.0.67 Guía de letra (hecha, de otro chat) → 0.0.68 paneles (texto, animaciones y efectos con menos toques y miniaturas en movimiento) → velocidad de exportación.
@@ -265,6 +265,17 @@ capas de efecto, una por toma: `exynos.pro-cut` debajo de los textos (zoom, barr
 (fuga ámbar, grano y `plate`, la película quemada con filo recto que baña también la letra). En `PRO`
 (`OtherPanels.kt`) el orden de la lista es el número del shader: lo nuevo va al final. En Texto > Brillo hay dos
 luces y solo una a la vez: la suave (`GLOW`) y Letras de luz (`LIGHT`).
+
+**Estilo "fuego y velas"** (rama `fuego`, 29 dic 2026; proyecto «Anormal»): mismo esqueleto que el lyric seco con otra
+identidad. `exynos.pro-velvet` (color: vino, terciopelo y oro; `keep` deja parte del color propio), `exynos.pro-embers`
+(brasas, calor y `sweep`, el fuego que barre el corte), `exynos.pro-light` con `warm` (la película quemada, color de fuego),
+`exynos.text-motion` 19 (Encender: en la app `Kindle`, porque `Candle` ya es un filtro) y `exynos.text-light` con `flame`
+(llamas sobre las letras; en Texto > Brillo es la cuarta casilla). Con sus valores de fábrica en 0 los efectos viejos dan
+exactamente lo mismo. Abraham vio la primera muestra «muy simple» (chispas iguales y parejas), así que se sumó: en
+`pro-embers` brasas cercanas, estelas, humo (`smoke`), ráfagas (`burst`) y llamas en las orillas (`edge`); `pro-glare`
+(destellos anamórficos, **debajo** de textos detrás del artista quema la letra: bájalo ahí); `pro-panels` (pantalla partida) y
+`rays` en `text-light`. `start` es dónde cae el primer golpe si la canción no empieza en uno (`pro-camera`, `pro-glare`,
+`pro-embers`, `text-light`). **Sin probar:** su celular (fluidez y compilación en Adreno).
 
 **Textos que se iban al final (7:05 en vez de 3:47):** al dividir una toma, cerrar la pista principal la mueve millonésimas
 de segundo; los textos la seguían, chocaban con el de junto y `resolve_moves` mandaba a todo el grupo al primer hueco que lo

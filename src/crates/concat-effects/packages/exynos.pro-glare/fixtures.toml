@@ -1,0 +1,19 @@
+# Probed on a flat grey at the first frame, and pinned from the shader as
+# first written, so the look stays what it was.
+
+[[probe]]
+name = "a"
+input = [0.18, 0.18, 0.18, 1]
+expect = [0.18005, 0.18005, 0.18005, 1.00000]
+
+[[probe]]
+name = "b"
+at = "min"
+input = [0.18, 0.18, 0.18, 1]
+expect = [0.18005, 0.18005, 0.18005, 1.00000]
+
+[[probe]]
+name = "c"
+at = "max"
+input = [0.18, 0.18, 0.18, 1]
+expect = [0.18005, 0.18005, 0.18005, 1.00000]

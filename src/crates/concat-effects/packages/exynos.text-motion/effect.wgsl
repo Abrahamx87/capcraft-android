@@ -127,7 +127,7 @@ fn ink_near(uv: vec2<f32>) -> f32 {
 /// picture and nothing elsewhere: a scan too dear to make at every pixel.
 fn ends(uv: vec2<f32>) -> vec4<f32> {
     let near = ink_near(uv);
-    let wanted = i32(round(params.enter)) == 18 || i32(round(params.leave)) == 18;
+    let wanted = i32(round(params.enter)) >= 18 || i32(round(params.leave)) >= 18;
     if (!wanted || uv.x > 0.03 || uv.y > 0.05) { return vec4<f32>(0.0, 1.0, near, 1.0); }
     var first = 1.0;
     var last = 0.0;
@@ -174,7 +174,11 @@ fn effect(uv_in: vec2<f32>) -> vec4<f32> {
     var c = vec4<f32>(0.0);
     var glow = vec3<f32>(0.0);
     let open = shutter(kind) * params.blur / 60.0 * (1.0 - x);
-    if (x >= 0.999 || kind == 18 || (kind >= 14 && leaving)) {
+    if (kind == 19 && leaving) {
+        // blown out: it leans away on the breath as it goes
+        let gone = (1.0 - x) * (1.0 - x);
+        c = ink(uv + vec2<f32>(0.0, 0.020 * gone));
+    } else if (x >= 0.999 || kind >= 18 || (kind >= 14 && leaving)) {
         c = ink(uv);
     } else if (kind >= 14) {
         // the short ones: there in six frames, soft for the first four, and
@@ -238,6 +242,7 @@ fn effect(uv_in: vec2<f32>) -> vec4<f32> {
     // what it is made of as it arrives
     let wide = vec2<f32>(uv.x * ratio, uv.y);
     var shown = 1.0;
+    var tone = vec3<f32>(1.0);
     switch kind {
         case 1: {
             shown = smoothstep(0.0, 0.22, x);
@@ -287,6 +292,22 @@ fn effect(uv_in: vec2<f32>) -> vec4<f32> {
             shown = clamp((x * 1.16 - along) / 0.16, 0.0, 1.0);
             shown = shown * shown;
         }
+        case 19: {
+            if (leaving) {
+                // an ember for a moment, and then the dark
+                shown = smoothstep(0.0, 0.55, x);
+                tone = mix(vec3<f32>(1.0, 0.20, 0.05), vec3<f32>(1.0), smoothstep(0.45, 1.0, x));
+            } else {
+                // a taper goes along the words: each takes, flares, and settles
+                let span = ends_at(vec2<f32>(0.008, 0.012)).rg;
+                let along = clamp((uv.x - span.x) / max(span.y - span.x, 0.01), 0.0, 1.0);
+                let catching = clouds(wide * vec2<f32>(9.0, 5.0), 57.0) * 0.16;
+                let own = clamp((x * 1.62 - along - catching + 0.10) / 0.62, 0.0, 1.0);
+                shown = smoothstep(0.02, 0.30, own);
+                tone = mix(vec3<f32>(1.0, 0.16, 0.03), vec3<f32>(1.0), smoothstep(0.12, 0.62, own));
+                glow = (params.accent.rgb * 1.1 + vec3<f32>(0.5, 0.40, 0.22)) * exp(-pow((own - 0.44) * 5.2, 2.0));
+            }
+        }
         case 14, 15, 16, 17: {
             if (leaving) {
                 shown = 0.3 + 0.7 * x;
@@ -299,7 +320,7 @@ fn effect(uv_in: vec2<f32>) -> vec4<f32> {
         default: {}
     }
     c = c * shown;
-    var rgb = c.rgb / max(c.a, 1e-5);
+    var rgb = c.rgb / max(c.a, 1e-5) * tone;
 
     // in metal: dark at the waist and the feet, bright at the shoulders, the
     // edges catching the light, and a gleam that crosses every fourth count

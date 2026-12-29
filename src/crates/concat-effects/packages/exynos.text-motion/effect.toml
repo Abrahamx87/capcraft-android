@@ -28,14 +28,14 @@ default = 4288362239
 # 0 none, 1 slam, 2 whip from the left, 3 from the right, 4 from below, 5
 # from above, 6 burn, 7 smoke, 8 glitch, 9 wave, 10 tilt, 11 focus, 12 neon,
 # 13 light, 14 punch, 15 snap from the left, 16 from the right, 17 swell,
-# 18 letter by letter. The
+# 18 letter by letter, 19 lit like candles. The
 # same numbers for the way out.
 [[param]]
 key = "enter"
 label = "In"
 type = "int"
 min = 0
-max = 18
+max = 19
 default = 0
 step = 1
 
@@ -53,7 +53,7 @@ key = "leave"
 label = "Out"
 type = "int"
 min = 0
-max = 18
+max = 19
 default = 0
 step = 1
 
@@ -129,7 +129,7 @@ unit = "%"
 entry = "effect.wgsl"
 space = "display"
 
-# Where the title's ink begins and ends, for the way in that writes it.
+# Where the title's ink begins and ends, for the ways in that go along it.
 [[wgsl.pass]]
 target = "ends"
 shrink = ["8", "8"]
