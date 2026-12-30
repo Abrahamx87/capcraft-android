@@ -76,7 +76,7 @@ def pick(d, name):
 
 
 def formats(d):
-    want = [(float(s), w) for s, w in re.findall(r"<00:([\d.]+)>([^<\n]*?) ?(?=<|\n)", (HERE / "cancion.lrc").read_text())][:18]
+    want = [(float(s), w) for s, w in re.findall(r"<00:([\d.]+)>([^<\n]*?) ?(?=<|\n)", (HERE / "cancion.lrc").read_text())][:19]
     for name in ("renglones.srt", "youtube.vtt", "karaoke.ass", "apple.ttml", "whisper.json"):
         pick(d, name)
         d.shot(f"formato-{name.replace('.', '-')}")
