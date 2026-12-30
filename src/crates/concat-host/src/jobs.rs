@@ -12,12 +12,16 @@
 //! only ever stop the job that is actually running and a new job can never be
 //! un-cancelled by a stale start or stopped by a stale cancel.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// The slot: at most one running job, identified by its own cancel flag.
 pub struct SingleFlight {
     slot: Mutex<Option<Arc<AtomicBool>>>,
+    /// How many times a cancel was asked for, so a job waiting its turn
+    /// knows one was meant for it.
+    cancels: AtomicUsize,
 }
 
 impl Default for SingleFlight {
@@ -31,6 +35,7 @@ impl SingleFlight {
     pub fn new() -> Self {
         Self {
             slot: Mutex::new(None),
+            cancels: AtomicUsize::new(0),
         }
     }
 
@@ -55,6 +60,33 @@ impl SingleFlight {
         })
     }
 
+    /// [`SingleFlight::begin`], but when the job in the slot was already
+    /// told to stop, waits up to `patience` for it to let go. A model stops
+    /// between steps, seconds after the cancel, and a person who cancels and
+    /// tries again at once should not be told one is running. Blocks: for a
+    /// worker thread.
+    pub fn begin_after_cancelled(
+        self: &Arc<Self>,
+        what: &str,
+        patience: Duration,
+    ) -> Result<Job, String> {
+        let cancels = self.cancels.load(Ordering::SeqCst);
+        let until = Instant::now() + patience;
+        loop {
+            let stopping = self
+                .slot
+                .lock()
+                .is_ok_and(|slot| slot.as_ref().is_some_and(|flag| flag.load(Ordering::Relaxed)));
+            if !stopping || Instant::now() >= until {
+                return self.begin(what);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+            if self.cancels.load(Ordering::SeqCst) != cancels {
+                return Err(format!("{what} cancelled"));
+            }
+        }
+    }
+
     /// Whether a job currently holds the slot.
     pub fn is_busy(&self) -> bool {
         self.slot.lock().map(|slot| slot.is_some()).unwrap_or(false)
@@ -62,6 +94,7 @@ impl SingleFlight {
 
     /// Cancels the running job. Idle is a harmless no-op.
     pub fn cancel(&self) {
+        self.cancels.fetch_add(1, Ordering::SeqCst);
         if let Ok(slot) = self.slot.lock()
             && let Some(cancel) = slot.as_ref()
         {
@@ -256,6 +289,34 @@ mod tests {
         drop(job);
         assert!(!flight.is_busy());
         assert!(flight.begin("export").is_ok(), "slot frees on drop");
+    }
+
+    #[test]
+    fn a_new_job_waits_for_a_cancelled_one_and_only_for_that() {
+        let patience = Duration::from_secs(5);
+        let flight = Arc::new(SingleFlight::new());
+        let first = flight.begin("export").expect("begin");
+        // one nobody stopped is not waited for
+        assert!(flight.begin_after_cancelled("export", patience).is_err());
+        flight.cancel();
+        let slow = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            drop(first);
+        });
+        let second = flight.begin_after_cancelled("export", patience).expect("its turn comes");
+        assert!(!second.cancelled());
+        slow.join().expect("joins");
+
+        // cancelled while it waits: it never starts
+        flight.cancel();
+        let waiting = {
+            let flight = Arc::clone(&flight);
+            std::thread::spawn(move || flight.begin_after_cancelled("export", patience).map(|_| ()))
+        };
+        std::thread::sleep(Duration::from_millis(200));
+        flight.cancel();
+        assert_eq!(waiting.join().expect("joins"), Err("export cancelled".to_owned()));
+        drop(second);
     }
 
     #[test]

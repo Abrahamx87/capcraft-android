@@ -54,6 +54,8 @@ internal fun timeLyric(vm: EditorViewModel, model: SpeechModel, lyric: String) {
 
         override fun onDone(lines: List<TranscriptLine>) {
             Jobs.scope.launch {
+                // se canceló justo al acabar: se respeta, y no se cambia la letra
+                if (run.cancelled) return@launch Jobs.end(run)
                 val words = lines.map { LyricGuide.Word(it.startUs, it.text) }
                 val saved = withContext(Dispatchers.IO) {
                     runCatching {

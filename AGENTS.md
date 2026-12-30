@@ -224,6 +224,9 @@ Abraham reportó que se trababa o brincaba al moverla, y que a veces no respond�
   `time_lyric` (`speech.rs`): oye el proyecto con Whisper, junta los sonidos en una sola voz (`one_voice`), alinea con
   `align.rs` y no pone nada en la línea de tiempo. `agreement` mide si la letra es de esa canción: debajo de 0.12 avisa y
   deja la letra anterior.
+- **Cancelar y volver a intentar (0.0.79, vale para todos los trabajos largos).** Detener `JobService` mientras Android
+  todavía lo está arrancando cierra la app; ahora el servicio se apaga solo en cuanto arranca. Y Whisper tarda unos
+  segundos en parar: `SingleFlight::begin_after_cancelled` espera su turno en vez de responder «ya hay uno corriendo».
 - `lyrics/LyricGuide.kt` (sin Android, se prueba con kotlinc): cada palabra le toca al último texto que empezó y sigue
   en pantalla. Junta los textos gemelos (la misma palabra repetida), ignora los de más de 15 s (marca de agua) y quita
   el crédito «Subtítulos realizados por la comunidad de Amara.org».

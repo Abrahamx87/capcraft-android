@@ -27,6 +27,8 @@ class JobService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == CANCEL) {
             Jobs.scope.launch { Jobs.cancelActive() }
+            // a notification left from before: with no job there is nothing to keep alive
+            if (!wanted) stopSelf(startId)
             return START_NOT_STICKY
         }
         val notification = running(this, intent?.getStringExtra(TITLE) ?: "Tarea en curso", intent?.getStringExtra(TEXT) ?: "", 0)
@@ -35,7 +37,19 @@ class JobService : Service() {
         } else {
             startForeground(ID, notification)
         }
+        // the job ended before the service was up: Android wanted it in the foreground first, and now it can go
+        starting = false
+        if (!wanted) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
         return START_NOT_STICKY
+    }
+
+    /** Android 15 gives this kind of service six hours a day; past them it has to stop by itself, or the app is closed. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     companion object {
@@ -46,6 +60,10 @@ class JobService : Service() {
         private const val CANCEL = "io.github.artcraftandroid.capcraft.CANCEL_JOB"
         private const val TITLE = "title"
         private const val TEXT = "text"
+
+        /** Whether a job goes on, and whether the service was asked for and has not come up yet. Main thread. */
+        private var wanted = false
+        private var starting = false
 
         private fun channels(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -101,12 +119,15 @@ class JobService : Service() {
 
         /** Starts keeping the app alive for a job. */
         fun start(context: Context, title: String, text: String) {
+            wanted = true
+            if (starting) return
+            starting = true
             runCatching {
                 ContextCompat.startForegroundService(
                     context,
                     Intent(context, JobService::class.java).putExtra(TITLE, title).putExtra(TEXT, text),
                 )
-            }
+            }.onFailure { starting = false }
         }
 
         /** Shows how far the job has got. */
@@ -116,7 +137,10 @@ class JobService : Service() {
 
         /** Stops keeping the app alive; with [done] or [failure], leaves a notification saying how it ended. */
         fun finish(context: Context, done: String?, failure: String?, openUri: android.net.Uri? = null, mime: String? = null) {
-            runCatching { context.stopService(Intent(context, JobService::class.java)) }
+            wanted = false
+            // Stopping it while it is still coming up closes the whole app ("did not then call startForeground"):
+            // a job that ends at once leaves that to the service itself, as soon as it is up.
+            if (!starting) runCatching { context.stopService(Intent(context, JobService::class.java)) }
             runCatching { NotificationManagerCompat.from(context).cancel(ID) }
             val (title, text, icon) = when {
                 done != null -> Triple(done, if (openUri != null) "Toca para verlo" else "Toca para volver al proyecto", android.R.drawable.stat_sys_download_done)

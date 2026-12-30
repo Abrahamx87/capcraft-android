@@ -572,7 +572,9 @@ impl Transcriber {
         request: &TranscribeRequest,
         mut progress: impl FnMut(JobStage) + Send + 'static,
     ) -> Result<Vec<Segment>, String> {
-        let job = self.gate.begin("transcription")?;
+        let job = self
+            .gate
+            .begin_after_cancelled("transcription", std::time::Duration::from_secs(90))?;
         let cancel = job.cancel_handle();
 
         let model_path = model_file(dirs, &request.model_id)?;
