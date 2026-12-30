@@ -166,11 +166,12 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
             TopBar(vm = vm, onClose = ::leave, onExport = ::export)
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 // the preview and the timeline share what the bars leave, about 60:40
-                val free = maxHeight - EditorMetrics.PlayBarHeight
+                val free = maxHeight - EditorMetrics.PlayBarHeight - QUICK_HEIGHT
                 val usual = maxOf(EditorMetrics.TimelineHeight, free * 0.4f)
                 // the user's own height; with a panel open the usual one, which panels are made to cover
                 val timelineHeight = if (vm.timelineUser > 0f && vm.panel == null) vm.timelineUser.dp.coerceIn(150.dp, maxOf(150.dp, free * 0.72f)) else usual
-                vm.timelineHeight = usual
+                // los paneles tapan la línea de tiempo y también la barra de corte
+                vm.timelineHeight = usual + QUICK_HEIGHT
                 vm.areaHeight = maxHeight
                 Column(Modifier.fillMaxSize()) {
                     Box(
@@ -186,10 +187,11 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
                     Box(Modifier.fillMaxWidth().height(timelineHeight)) {
                         Timeline(vm, Modifier.fillMaxSize())
                     }
+                    QuickBar(vm)
                     // con la Guía abierta todo sube: la vista previa y la línea de tiempo siguen a la vista
                     val room = (free - timelineHeight - 180.dp).coerceAtLeast(0.dp)
                     val raised by androidx.compose.animation.core.animateDpAsState(
-                        if (vm.panel == Panel.LyricGuide) minOf(GUIDE_HEIGHT - EditorMetrics.DockHeight, room) else 0.dp,
+                        if (vm.panel == Panel.LyricGuide) minOf(GUIDE_HEIGHT - EditorMetrics.DockHeight - QUICK_HEIGHT, room) else 0.dp,
                         label = "guide",
                     )
                     Spacer(Modifier.height(raised))
@@ -320,7 +322,7 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
         // the frame the engine draws: the shown size, at most 1080 on its short side, or 720 while the
         // phone is warm, so the preview asks less of it before it has to slow itself down
         val warm = io.github.artcraftandroid.capcraft.engine.rememberThermalStatus() >= android.os.PowerManager.THERMAL_STATUS_MODERATE
-        val cap = min(1f, (if (warm) 720f else 1080f) / min(shownW, shownH).coerceAtLeast(1f))
+        val cap = min(1f, (if (vm.lightPreview) 480f else if (warm) 720f else 1080f) / min(shownW, shownH).coerceAtLeast(1f))
         val frameW = ((shownW * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
         val frameH = ((shownH * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
         val drawn = remember { intArrayOf(0, 0) }
@@ -619,6 +621,12 @@ private fun PlayBar(vm: EditorViewModel, usual: Float, tallest: Float) {
             Box(Modifier.size(40.dp).clickable { vm.fullscreen = true }, contentAlignment = Alignment.Center) {
                 Glyph(LucideIcons.Expand, Palette.DockText, size = 24.dp, description = "Full screen")
             }
+            // para proyectos pesados: qué tan nítido se ve aquí mientras se edita
+            Text(
+                if (vm.lightPreview) "Rápida" else "Nítida",
+                style = Type.Small.copy(color = if (vm.lightPreview) Palette.Accent else Palette.TextSecondary, fontSize = 12.sp),
+                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Palette.Chip).clickable { vm.toggleLightPreview() }.padding(horizontal = 9.dp, vertical = 5.dp),
+            )
         }
         Box(Modifier.size(44.dp).clickable { vm.togglePlay() }, contentAlignment = Alignment.Center) {
             if (vm.playing) PauseBars() else Glyph(LucideIcons.Play, Palette.DockText, size = 25.dp, description = "Play")

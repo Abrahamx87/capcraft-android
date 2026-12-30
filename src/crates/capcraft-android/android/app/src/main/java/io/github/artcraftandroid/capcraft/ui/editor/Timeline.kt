@@ -891,7 +891,7 @@ private fun trimTogether(vm: EditorViewModel, rows: List<RowView>, ids: List<Str
     if (batch.length() > 0) vm.edit { applyBatch(batch.toString()) }
 }
 
-private fun trimKeepingAnimations(vm: EditorViewModel, rows: List<RowView>, id: String, head: Boolean, deltaUs: Long) {
+internal fun trimKeepingAnimations(vm: EditorViewModel, rows: List<RowView>, id: String, head: Boolean, deltaUs: Long) {
     val clip = vm.clip(id)
     val row = rows.firstOrNull { r -> r.clips.any { it.id == id } }
     val note = animationNotes(vm).optJSONObject(id)

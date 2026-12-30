@@ -201,14 +201,17 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
     fun keep(p: PackageInfo) {
         vm.message = if (Favorites.toggle(context, kind, p.id)) "Added to favorites" else "Removed from favorites"
     }
+    // lo último que se usó, adelante; se lee al abrir, para que nada cambie de lugar bajo el dedo
+    val recent = remember(kind) { Recents.of(context, kind) }
     val shown = when {
         query.isNotBlank() -> all.filter { io.github.artcraftandroid.capcraft.ui.i18n.Es.hit(it.name, query) }
         shelf.kept -> all.filter { it.id in kept }
-        shelf.category == 0 -> all
+        shelf.category == 0 -> Recents.first(all, recent) { it.id }
         else -> all.filter { it.category == categories.getOrNull(shelf.category) }
     }.let { list -> if (shelf.had != null && shelf.category == 0 && query.isBlank() && !shelf.kept) list.filter { it.id == shelf.had } + list.filter { it.id != shelf.had } else list }
     val clip = vm.selectedClip
-    val layerSelected = clip?.kind == "layer"
+    // (una capa de Ajustes no es un filtro: tocar uno lo suma en vez de borrar los ajustes)
+    val layerSelected = clip?.kind == "layer" && (kind != "filter" || clip.effectId != ADJUST)
     val onClip = target == Panel.Target.Clip && clip != null && !layerSelected
     val ids = remember(all) { all.map { it.id }.toSet() }
     // what is applied now
@@ -235,7 +238,11 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
     // the chosen effect's own settings, opened by tapping its tile again
     var adjusting by remember(clip?.id) { mutableStateOf(false) }
 
+    // un filtro nuevo cubre todo el video o solo un pedazo desde la línea blanca
+    var whole by remember { mutableStateOf(Recents.whole(context)) }
+
     fun apply(p: PackageInfo?) {
+        if (p != null) Recents.used(context, kind, p.id)
         if (onClip && clip != null) {
             val key = if (kind == "audio") "filters" else "videoEffects"
             val json = vm.clipJson(clip.id)
@@ -255,7 +262,7 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
                 vm.patch(clip.id, JSONObject().put("name", p.name).put("videoEffects", JSONArray().put(JSONObject().put("id", p.id).put("params", JSONObject()))))
             }
         } else if (p != null) {
-            vm.addLayer(p.id, p.name)
+            vm.addLayer(p.id, p.name, whole = kind == "filter" && whole)
         }
         // an effect is how it moves: it plays at once, and the playhead comes back to where it is seen
         if (p != null && kind == "effect") {
@@ -334,6 +341,28 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
                 Text("Press and hold one to keep it here", style = Type.Small)
             }
             return@run
+        }
+        if (kind == "filter" && !onClip) {
+            val total = vm.timeline?.durationUs ?: 0L
+            val covers = if (layerSelected && clip != null) clip.startUs == 0L && clip.durationUs >= total - 50_000L else whole
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                @Composable
+                fun chip(label: String, lit: Boolean, onClick: () -> Unit) = Text(
+                    label,
+                    style = Type.Small.copy(color = if (lit) Palette.OnAccent else Palette.Text, fontSize = 13.sp),
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (lit) Palette.Accent else Palette.Control)
+                        .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
+                )
+                fun reach(all: Boolean) {
+                    whole = all
+                    Recents.whole(context, all)
+                    if (layerSelected && clip != null && covers != all) vm.layerWhole(clip, all)
+                }
+                chip("Todo el video", covers) { reach(true) }
+                chip("Solo un pedazo", !covers) { reach(false) }
+                // con uno ya puesto, el que sigue lo cambiaría: esto lo deja y pone otro encima
+                if (layerSelected) chip("+ Sumar otro", false) { vm.selected = null }
+            }
         }
         val none = if (query.isBlank() && !shelf.kept) 1 else 0
         ChoiceGrid(shown.size + none, Modifier.weight(1f)) { i ->
@@ -667,6 +696,12 @@ private fun withAdjust(chain: JSONArray, adjust: JSONObject, plus: JSONObject, l
 private fun takesAdjust(clip: ClipView?): Boolean =
     clip != null && (clip.kind == "video" || clip.kind == "image" || (clip.kind == "layer" && (clip.effectId == ADJUST || clip.effectId == PLUS)))
 
+/** Los ajustes de casa: nombre, qué hacen y sus valores. */
+private val HOUSE_LOOKS = listOf(
+    Triple("Tono oscuro", "Más contraste y sombras, en todo el video", mapOf("contrast" to 16.0, "highlights" to -26.0, "blacks" to -14.0, "saturation" to -6.0, "vignette" to 8.0)),
+    Triple("4K", "Más nitidez, en todo el video", mapOf("sharpen" to 34.0, "contrast" to 5.0)),
+)
+
 /** The Presets tab: the adjustments kept with Save preset, put on the selected clip by a tap. */
 @Composable
 private fun ColumnScope.PresetsContent(vm: EditorViewModel) {
@@ -684,6 +719,26 @@ private fun ColumnScope.PresetsContent(vm: EditorViewModel) {
         val plus = params.optJSONObject(PRESET_PLUS)?.let { JSONObject(it.toString()) } ?: JSONObject()
         val chain = vm.clipJson(c.id)?.optJSONArray("videoEffects") ?: JSONArray()
         vm.patch(c.id, JSONObject().put("videoEffects", withAdjust(chain, adjust, plus, layer = c.kind == "layer")))
+    }
+    // los de casa: cada uno es una capa sobre todo el video, así que se pueden sumar
+    HOUSE_LOOKS.forEach { (name, says, params) ->
+        val on = vm.timeline?.rows.orEmpty().any { row -> row.clips.any { it.kind == "layer" && it.name == name } }
+        Row(
+            Modifier.fillMaxWidth().clickable {
+                if (on) vm.message = "Ese ya está puesto en tu video"
+                else vm.addAdjustLayer(name, JSONArray().put(JSONObject().put("id", ADJUST).put("params", JSONObject(params))))
+            }.padding(horizontal = 18.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(if (on) Palette.Accent else Palette.Field), contentAlignment = Alignment.Center) {
+                Glyph(if (on) LucideIcons.Check else LucideIcons.WandSparkles, if (on) Palette.OnAccent else Palette.DockText, size = 18.dp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name, style = Type.Body.copy(color = Palette.Text))
+                Text(says, style = Type.Small.copy(fontSize = 11.sp, color = Palette.TextSecondary))
+            }
+        }
     }
     if (items.isEmpty()) {
         Text(

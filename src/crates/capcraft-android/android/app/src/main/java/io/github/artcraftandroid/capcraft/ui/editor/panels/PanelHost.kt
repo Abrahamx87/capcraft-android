@@ -97,7 +97,7 @@ fun PanelHost(vm: EditorViewModel) {
                 Panel.Adjust -> AdjustPanel(vm)
                 Panel.Quality -> LookPanel(vm, startTab = 2, target = Panel.Target.Clip)
                 // the text sheet's sliders have solid thumbs, as the reference's do
-                is Panel.Text -> androidx.compose.runtime.CompositionLocalProvider(LocalSolidThumbs provides true) { TextPanel(vm, p.clipId, p.tab) }
+                is Panel.Text -> androidx.compose.runtime.CompositionLocalProvider(LocalSolidThumbs provides true) { TextPanel(vm, p.clipId, p.tab, p.fresh) }
                 Panel.Stickers -> StickersPanel(vm)
                 Panel.Animation -> AnimationPanel(vm)
                 Panel.Crop -> CropPanel(vm)
@@ -135,6 +135,7 @@ fun PanelHost(vm: EditorViewModel) {
                 Panel.EnterCaptions -> EnterCaptionsPage(vm)
                 Panel.LyricGuide -> LyricGuidePanel(vm)
                 Panel.BatchEdit -> BatchEditPanel(vm)
+                Panel.TapLyric -> TapLyricPanel(vm)
                 Panel.Beats -> BeatsPanel(vm)
                 Panel.Stabilize -> StabilizePanel(vm)
             }
@@ -1044,10 +1045,13 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
     // as long as half the shorter side, to a tenth of a second
     val shorter = listOfNotNull(before?.durationUs, after?.durationUs).minOrNull() ?: 6_000_000L
     val longest = ((shorter / 2 / 100_000L) / 10f).coerceIn(0.2f, 3f)
-    var duration by remember(clipId) { mutableFloatStateOf((json?.optDouble("duration", 0.5) ?: 0.5).toFloat().coerceIn(0.1f, longest)) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // sin transición todavía, empieza con lo que duró la última que se puso
+    var duration by remember(clipId) { mutableFloatStateOf((json?.optDouble("duration", 0.5)?.toFloat() ?: Recents.seconds(context)).coerceIn(0.1f, longest)) }
     var chosen by remember(clipId) { mutableStateOf(json?.optString("id")?.takeIf { it.isNotEmpty() }) }
     // the sheet stands tall for browsing and sinks once one is chosen, to show it on the picture
-    var browsing by remember(clipId) { mutableStateOf(chosen == null) }
+    // (yendo de corte en corte se queda como estaba)
+    var browsing by remember { mutableStateOf(chosen == null) }
     // the one the cut came with leads the shelf, ringed, so what is on it is seen without looking for it
     val had = remember(clipId) { chosen }
     // whether a choice goes to every cut
@@ -1059,14 +1063,15 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
         listOf("All") + packages.map { it.category }.distinct().sortedBy { TRANSITION_ORDER.indexOf(it).let { i -> if (i < 0) 99 else i } }
     }
     // the bookmark ahead of the tabs: the transitions kept by a long press
-    val context = androidx.compose.ui.platform.LocalContext.current
     var keptTab by remember { mutableStateOf(false) }
     val kept = remember(Favorites.version.intValue) { Favorites.of(context, "transition") }
-    val shown = remember(known, packages, had, query, tab, categories, keptTab, kept) {
+    // lo que más se usa sale adelante; se lee al abrir, para que nada cambie de lugar bajo el dedo
+    val recent = remember(clipId) { Recents.of(context, "transition") }
+    val shown = remember(known, packages, had, query, tab, categories, keptTab, kept, recent) {
         when {
             query.isNotBlank() -> packages.filter { io.github.artcraftandroid.capcraft.ui.i18n.Es.hit(it.name, query) }
             keptTab -> known.filter { it.id in kept }
-            tab == 0 -> known.filter { it.id == had } + packages.filter { it.id != had }
+            tab == 0 -> known.filter { it.id == had } + Recents.first(packages, recent) { it.id }.filter { it.id != had }
             else -> packages.filter { it.category == categories.getOrNull(tab) }
         }
     }
@@ -1079,6 +1084,10 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
         val batch = JSONArray()
         targets.forEach { batch.put(JSONObject().put("op", "updateClip").put("clipId", it).put("patch", JSONObject().put("transitionIn", value))) }
         vm.edit { applyBatch(batch.toString()) }
+        if (id != null) {
+            Recents.used(context, "transition", id)
+            Recents.seconds(context, d)
+        }
         // the cut then plays on the picture, as CapCut does when one is chosen
         if (id != null) {
             val into = vm.clip(clipId)
@@ -1107,6 +1116,7 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
             }
         }
     }) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier
                 .padding(start = 12.dp, top = 6.dp)
@@ -1128,6 +1138,10 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
             ) { if (toAll) Glyph(LucideIcons.Check, Palette.OnAccent, size = 13.dp) }
             Spacer(Modifier.width(8.dp))
             Text("Apply to all", style = Type.Body.copy(color = Palette.Text))
+        }
+        // de corte en corte sin cerrar el panel
+        Spacer(Modifier.weight(1f))
+        CutStep(vm, main?.clips.orEmpty(), at)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val none = if (query.isBlank() && !keptTab) 1 else 0
@@ -1172,6 +1186,26 @@ private fun TransitionPanel(vm: EditorViewModel, clipId: String) {
                 CapSlider(duration, 0.1f..longest, { "%.1fs".format(it) }, { duration = it }, { applyTo(chosen, duration, toAll) }, Modifier.weight(1f).padding(horizontal = 12.dp))
                 Text("%.1fs".format(longest), style = Type.Small.copy(color = Palette.TextSecondary))
             }
+        }
+    }
+}
+
+/** «‹ Corte 3 de 28 ›»: pasa al corte de junto, con el panel abierto y el video parado ahí. */
+@Composable
+private fun CutStep(vm: EditorViewModel, clips: List<io.github.artcraftandroid.capcraft.core.ClipView>, at: Int) {
+    if (clips.size < 3 || at < 1) return
+    fun go(to: Int) {
+        val next = clips.getOrNull(to) ?: return
+        vm.scrub(next.startUs)
+        vm.panel = Panel.Transition(next.id)
+    }
+    Row(Modifier.padding(end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clickable(enabled = at > 1) { go(at - 1) }, contentAlignment = Alignment.Center) {
+            Glyph(LucideIcons.ChevronLeft, if (at > 1) Palette.DockText else Palette.Disabled, size = 22.dp, description = "Corte anterior")
+        }
+        Text("Corte $at de ${clips.size - 1}", style = Type.Small.copy(color = Palette.Text))
+        Box(Modifier.size(40.dp).clickable(enabled = at < clips.size - 1) { go(at + 1) }, contentAlignment = Alignment.Center) {
+            Glyph(LucideIcons.ChevronRight, if (at < clips.size - 1) Palette.DockText else Palette.Disabled, size = 22.dp, description = "Corte siguiente")
         }
     }
 }

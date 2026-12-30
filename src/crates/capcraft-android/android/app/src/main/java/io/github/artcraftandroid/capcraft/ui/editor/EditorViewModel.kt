@@ -56,7 +56,7 @@ sealed interface Panel {
     data class Packages(val kind: String, val target: Target) : Panel
     data object Adjust : Panel
     /** The text panel on [clipId] (a new title when null), opening on tab [tab] (3, Styles, by default). */
-    data class Text(val clipId: String?, val tab: Int = 3) : Panel
+    data class Text(val clipId: String?, val tab: Int = 3, val fresh: Boolean = false) : Panel
     data class Transition(val clipId: String) : Panel
     data object Fade : Panel
     data object Animation : Panel
@@ -99,6 +99,8 @@ sealed interface Panel {
     data object EnterCaptions : Panel
     /** La Guía de letra: las palabras de un .lrc, cada una en el texto que le toca. */
     data object LyricGuide : Panel
+    /** La letra marcada con el dedo mientras suena la canción. */
+    data object TapLyric : Panel
     data object BatchEdit : Panel
     data object Beats : Panel
     data object Stabilize : Panel
@@ -114,6 +116,7 @@ private const val BEATS = "capcraftBeats"
 private const val SETTINGS = "capcraft-settings"
 private const val LINKAGE_KEY = "linkage"
 private const val TIMELINE_KEY = "timeline_height"
+private const val LIGHT_KEY = "light_preview"
 
 /** Where the timeline keeps its linkage note (the bridge's `LINKAGE`). */
 private const val LINKAGE_EXTRA = "capcraftLinkage"
@@ -955,9 +958,108 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         edit(select = { v -> v.createdId.ifEmpty { null }?.also(onCreated) }) { addText(playhead, durationUs, style.toString()) }
     }
 
-    /** Adds a filter or effect layer at the playhead and selects it. */
-    fun addLayer(effectId: String, name: String, durationUs: Long = 3_000_000) {
-        edit(select = { it.createdId.ifEmpty { null } }) { addLayer(effectId, name, playhead, durationUs) }
+    /** Adds a filter or effect layer at the playhead, or over the [whole] video, and selects it. */
+    fun addLayer(effectId: String, name: String, durationUs: Long = 3_000_000, whole: Boolean = false) {
+        val total = timeline?.durationUs ?: 0L
+        edit(select = { it.createdId.ifEmpty { null } }) {
+            if (whole && total > 0) addLayer(effectId, name, 0L, total) else addLayer(effectId, name, playhead, durationUs)
+        }
+    }
+
+    /**
+     * Una capa de ajuste ya hecha sobre todo el video: un filtro de los de casa ("Tono oscuro", "4K") en un toque. No
+     * queda elegida, para que el siguiente se sume y no la cambie.
+     */
+    fun addAdjustLayer(name: String, effects: JSONArray) {
+        val total = timeline?.durationUs?.takeIf { it > 0 } ?: run { message = "Add a clip first"; return }
+        edit {
+            val made = addLayer("concat.adjust", name, 0L, total).createdId
+            val patch = JSONObject().put("op", "updateClip").put("clipId", made).put("patch", JSONObject().put("videoEffects", effects))
+            apply(patch.toString(), null)
+        }
+    }
+
+    /** Estira una capa a todo el video, o la deja de tres segundos en la línea blanca. */
+    fun layerWhole(clip: ClipView, whole: Boolean) {
+        val total = timeline?.durationUs ?: return
+        val at = if (whole) 0L else playhead.coerceAtMost((total - 500_000L).coerceAtLeast(0L))
+        val long = if (whole) total else minOf(3_000_000L, total - at)
+        edit(select = { clip.id }) {
+            if (long < clip.durationUs) { trim(clip.id, false, long - clip.durationUs); moveClip(clip.id, "", at) }
+            else { moveClip(clip.id, "", at); trim(clip.id, false, long - clip.durationUs) }
+        }
+    }
+
+    /** Pone [look] en [ids]: primero cómo se ven y luego sus animaciones, todo en un solo paso de deshacer. */
+    internal fun pasteLook(look: io.github.artcraftandroid.capcraft.ui.editor.panels.ClipLook, ids: List<String>, then: () -> Unit = {}) {
+        val s = session ?: return
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val step = "paste-look-${System.nanoTime()}"
+            fun batch(ops: JSONArray) = JSONObject().put("op", "batch").put("commands", ops).toString()
+            val result = withContext(Threads.commands) {
+                runCatching { s.apply(batch(io.github.artcraftandroid.capcraft.ui.editor.panels.lookOps(this@EditorViewModel, look, ids)), step) }
+            }
+            result.onSuccess { v ->
+                timeline = v
+                val moves = io.github.artcraftandroid.capcraft.ui.editor.panels.lookAnimations(this@EditorViewModel, look, ids)
+                if (moves != null && moves.length() > 0) {
+                    withContext(Threads.commands) { runCatching { s.apply(batch(moves), step) } }.onSuccess { timeline = it }.onFailure { fail(it) }
+                }
+                withContext(Threads.commands) { runCatching { s.endGesture() } }
+                scheduleSave()
+                then()
+            }.onFailure { fail(it) }
+        }
+    }
+
+    /** Las frases marcadas con el dedo, puestas en la línea de tiempo con el estilo que ya lleva el proyecto. */
+    internal fun placePhrases(phrases: List<io.github.artcraftandroid.capcraft.lyrics.TapTimes.Phrase>) {
+        val s = session ?: return
+        val look = io.github.artcraftandroid.capcraft.ui.editor.panels.lastPhrase(this)
+            ?.let { io.github.artcraftandroid.capcraft.ui.editor.panels.lookOf(this, it) } ?: io.github.artcraftandroid.capcraft.ui.editor.panels.firstLook()
+        val before = captions
+        viewModelScope.launch {
+            val result = withContext(Threads.commands) { runCatching { s.importCaptions(io.github.artcraftandroid.capcraft.lyrics.TapTimes.srt(phrases)) } }
+            result.onSuccess { v ->
+                applyView(v)
+                pasteLook(look, (captions - before).toList()) {
+                    message = if (phrases.size == 1) "1 frase puesta" else "${phrases.size} frases puestas"
+                }
+            }.onFailure { fail(it) }
+        }
+    }
+
+    /** Otro texto igual a [clip], en la línea blanca o justo después de él, con el teclado listo para escribirlo. */
+    fun anotherLike(clip: ClipView) {
+        val s = session ?: return
+        val at = if (playhead >= clip.startUs + clip.durationUs) playhead else -1L
+        viewModelScope.launch {
+            val result = withContext(Threads.commands) {
+                runCatching {
+                    val made = s.duplicate(clip.id).createdId
+                    made to if (at >= 0) s.moveClip(made, "", at) else s.view()
+                }
+            }
+            result.onSuccess { (made, v) ->
+                timeline = v
+                scheduleSave()
+                val copy = clip(made) ?: return@onSuccess
+                scrub(copy.startUs)
+                selected = made
+                panel = Panel.Text(made, tab = 0, fresh = true)
+            }.onFailure { fail(it) }
+        }
+    }
+
+    /** La vista previa más ligera, para proyectos pesados: el video final sale igual. */
+    var lightPreview by mutableStateOf(app.getSharedPreferences(SETTINGS, android.content.Context.MODE_PRIVATE).getBoolean(LIGHT_KEY, false))
+        private set
+
+    fun toggleLightPreview() {
+        lightPreview = !lightPreview
+        getApplication<Application>().getSharedPreferences(SETTINGS, android.content.Context.MODE_PRIVATE).edit().putBoolean(LIGHT_KEY, lightPreview).apply()
+        message = if (lightPreview) "Vista rápida: se ve menos nítido aquí, el video final sale igual" else "Vista nítida"
     }
 
     /** A picked picture copied into the project and used as [clipId]'s background (the whole project's when null). */

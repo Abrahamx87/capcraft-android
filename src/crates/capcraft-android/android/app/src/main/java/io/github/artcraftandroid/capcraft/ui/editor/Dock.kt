@@ -57,7 +57,11 @@ import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
 import io.github.artcraftandroid.capcraft.ui.common.MediaKinds
 import io.github.artcraftandroid.capcraft.ui.common.MediaPick
+import io.github.artcraftandroid.capcraft.ui.editor.panels.CopiedLook
 import io.github.artcraftandroid.capcraft.ui.editor.panels.collage
+import io.github.artcraftandroid.capcraft.ui.editor.panels.fits
+import io.github.artcraftandroid.capcraft.ui.editor.panels.lookOf
+import io.github.artcraftandroid.capcraft.ui.editor.panels.sameRowTexts
 
 /** One tool of the bottom bar. */
 data class Tool(
@@ -89,6 +93,12 @@ private fun multiTools(vm: EditorViewModel): List<Tool> {
                 .flatMap { row -> row.clips.map { it.id } }.toSet()
             if (titles.isNotEmpty()) vm.chosen = titles
         },
+        Tool("pastelook", "Pegar estilo", LucideIcons.Check, enabled = CopiedLook.look != null && chosen.isNotEmpty()) {
+            val look = CopiedLook.look
+            val ids = chosen.filter { id -> vm.clip(id)?.let { fits(look, it) } == true }
+            if (look == null || ids.isEmpty()) vm.message = "El estilo copiado no le queda a lo que elegiste"
+            else vm.pasteLook(look, ids) { vm.message = if (ids.size == 1) "Estilo puesto en 1" else "Estilo puesto en ${ids.size}" }
+        },
         Tool("delete", "Delete", LucideIcons.Trash2, enabled = chosen.isNotEmpty()) {
             vm.edit { delete(chosen.toList()) }
             vm.chosen = null
@@ -96,6 +106,31 @@ private fun multiTools(vm: EditorViewModel): List<Tool> {
         Tool("deselect", if (chosen.isEmpty()) "Deselect all" else "Deselect all (${chosen.size})", LucideIcons.SquareCheckBig) { vm.chosen = null },
     )
 }
+
+/** Copiar el estilo de [clip], pegarle el copiado y, en un texto, darles el suyo a los demás de su fila. */
+private fun lookTools(vm: EditorViewModel, clip: ClipView): List<Tool> = listOfNotNull(
+    Tool("copylook", "Copiar estilo", LucideIcons.Paintbrush) {
+        lookOf(vm, clip)?.let {
+            CopiedLook.look = it
+            vm.message = "Estilo copiado: elige otro y toca Pegar estilo"
+        }
+    },
+    if (fits(CopiedLook.look, clip)) {
+        Tool("pastelook", "Pegar estilo", LucideIcons.Check) { CopiedLook.look?.let { look -> vm.pasteLook(look, listOf(clip.id)) } }
+    } else {
+        null
+    },
+    if (clip.kind == "text" && sameRowTexts(vm, clip).isNotEmpty()) {
+        Tool("looktoall", "Estilo a todos", LucideIcons.Layers) {
+            val others = sameRowTexts(vm, clip)
+            lookOf(vm, clip)?.let { look ->
+                vm.pasteLook(look, others) { vm.message = if (others.size == 1) "Estilo puesto en 1 texto más" else "Estilo puesto en ${others.size} textos más" }
+            }
+        }
+    } else {
+        null
+    },
+)
 
 /** The line between two groups of tools. */
 private fun divider(id: String) = Tool(id, "", LucideIcons.X, divider = true) {}
@@ -313,6 +348,8 @@ private fun groupTools(vm: EditorViewModel, id: String, pickers: Pickers): List<
     )
     "text" -> listOf(
         Tool("addtext", "Add text", LucideIcons.Type) { vm.panel = Panel.Text(null) },
+        // la letra marcada con el dedo mientras suena
+        Tool("taplyric", "Letra al ritmo", LucideIcons.Music) { vm.select(null); vm.panel = Panel.TapLyric },
         Tool("autocaptions", "Auto Captions", LucideIcons.Captions) { vm.panel = Panel.Captions },
         Tool("stickers", "Stickers", LucideIcons.Sticker) { vm.panel = Panel.Stickers },
         Tool("draw", "Draw", LucideIcons.Paintbrush) { vm.panel = Panel.Draw },
@@ -428,12 +465,14 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
     // a caption, in the reference's order for one, its cloud tools left out
     if (clip.kind == "text" && clip.id in vm.captions) {
         return listOf(
+            Tool("another", "Otro igual", LucideIcons.SquarePlus) { vm.anotherLike(clip) },
             split,
             Tool("style", "Style", LucideIcons.ALargeSmall) { vm.panel = Panel.Text(clip.id) },
             // every caption's words in one list
             Tool("editcaptions", "Edit captions", LucideIcons.TextCursorInput) { vm.panel = Panel.BatchEdit },
-            duplicate,
             delete,
+        ) + lookTools(vm, clip) + listOf(
+            duplicate,
             // how the words mix with the video under them
             Tool("blend", "Splice", LucideIcons.Layers2) { vm.panel = Panel.Blend },
             Tool("tts", "Text to speech", LucideIcons.AudioLines) { vm.panel = Panel.Speech(clip.id) },
@@ -479,6 +518,7 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             else add(Tool("tomain", "Maintrack", LucideIcons.Shuffle) { vm.switchToMain(clip) })
             add(Tool("adjust", "Adjust", LucideIcons.Settings2) { vm.panel = Panel.Adjust })
             add(Tool("filters", "Filters", LucideIcons.Blend) { vm.panel = Panel.Packages("filter", Panel.Target.Clip) })
+            addAll(lookTools(vm, clip))
             add(divider("d-look"))
             add(Tool("retouch", "Retouch", LucideIcons.Smile) { vm.panel = Panel.Retouch })
             // a clearer copy, for photos and footage alike
@@ -550,12 +590,13 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             Tool("noise", "Reduce noise", LucideIcons.AudioWaveform) { vm.toggleCleaner(clip, "concat.denoise", "Noise reduction") },
             Tool("transcript", "Transcript", LucideIcons.FileText) { vm.panel = Panel.Transcript },
         )
-        "text", "shape" -> listOf(
+        "text", "shape" -> listOfNotNull(
             // a new title from here too, set apart, as the reference starts this bar
             Tool("addtext", "Add text", LucideIcons.Type) {
                 vm.select(null)
                 vm.panel = Panel.Text(null)
             },
+            if (clip.kind == "text") Tool("another", "Otro igual", LucideIcons.SquarePlus) { vm.anotherLike(clip) } else null,
             divider("d-addtext"),
             split,
             Tool("style", "Style", LucideIcons.ALargeSmall) { vm.panel = if (clip.kind == "shape") Panel.ShapeStyle else Panel.Text(clip.id) },
@@ -564,6 +605,7 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             Tool("blend", "Splice", LucideIcons.Layers2) { vm.panel = Panel.Blend },
             delete,
             duplicate,
+            *(if (clip.kind == "text") lookTools(vm, clip) else emptyList()).toTypedArray(),
             divider("d-texttools"),
             Tool("tts", "Text to speech", LucideIcons.AudioLines, enabled = clip.kind == "text") { vm.panel = Panel.Speech(clip.id) },
             // on screen from the first frame to the last

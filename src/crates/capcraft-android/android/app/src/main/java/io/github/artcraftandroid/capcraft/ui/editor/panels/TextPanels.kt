@@ -192,10 +192,12 @@ private fun styleOf(vm: EditorViewModel, clipId: String?): JSONObject =
  */
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
+fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3, fresh: Boolean = false) {
     var id by remember { mutableStateOf(clipId) }
     var style by remember { mutableStateOf(styleOf(vm, clipId)) }
-    var text by remember { mutableStateOf(style.optString("content")) }
+    // [fresh]: un texto recién copiado de otro, con el campo vacío para escribir encima de lo que decía
+    var text by remember { mutableStateOf(if (fresh) "" else style.optString("content")) }
+    val was = remember { style.optString("content").replace('\n', ' ') }
     // 0 is typing (the keyboard up, no tab chosen); 1 to 5 the tabs. A new title starts on the
     // templates with the keyboard down, as the reference opens it; a title being changed starts on
     // its styles, or the tab the tool that opened it names.
@@ -228,6 +230,14 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
         val from = c.startUs + maxOf(((into?.seconds ?: 0f) * 1e6).toLong(), (faded * c.durationUs).toLong())
         val until = c.startUs + c.durationUs - ((out?.seconds ?: 0f) * 1e6).toLong() - 20_000L
         if (vm.playhead < from || vm.playhead > until) vm.scrub(if (from < until) from + minOf(40_000L, (until - from) / 2) else c.startUs + c.durationUs / 2)
+    }
+
+    LaunchedEffect(Unit) {
+        if (startTab == 0) {
+            kotlinx.coroutines.delay(220)
+            runCatching { focus.requestFocus() }
+            keyboard?.show()
+        }
     }
 
     // A new title is made once, with the first letter; what is typed while it is being made
@@ -342,7 +352,7 @@ fun TextPanel(vm: EditorViewModel, clipId: String?, startTab: Int = 3) {
                 decorationBox = { inner ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
-                            if (text.isEmpty()) Text("Enter text", style = Type.Body.copy(fontSize = 16.sp, color = Palette.TextSecondary))
+                            if (text.isEmpty()) Text(if (fresh && was.isNotBlank()) "En vez de «$was»" else "Enter text", style = Type.Body.copy(fontSize = 16.sp, color = Palette.TextSecondary))
                             inner()
                         }
                         Glyph(
