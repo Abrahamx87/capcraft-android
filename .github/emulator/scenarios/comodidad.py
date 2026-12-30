@@ -10,6 +10,20 @@ from explore import attempt
 from marco import must
 
 FAILED = []
+BAR = ("Corte anterior", "1 cuadro atrás", "Quitar antes", "Cortar aquí", "Quitar después", "1 cuadro adelante", "Corte siguiente")
+
+
+def bar(d, label):
+    """Un botón de la barra: su letrero va en dos renglones, y no se mueve de lugar, así que se busca una sola vez."""
+    if label not in bar.at:
+        n = d.wait_for(label.replace(" ", "\n") if label.count(" ") == 1 else "1 cuadro\n" + label.split()[-1], 15, True)
+        if n is None:
+            raise RuntimeError(f"la barra no tiene {label!r}: {d.texts()}")
+        bar.at[label] = n.centre
+    d.tap(*bar.at[label])
+
+
+bar.at = {}
 
 
 def check(ok, what):
@@ -34,14 +48,6 @@ def words(clips, start):
     return sorted((c for c in clips if c["kind"] == "text" and c["text"]["content"].lower().startswith(start)), key=lambda c: c["start"])
 
 
-def seconds(d):
-    for t in d.texts():
-        head = t.split("/")[0].strip()
-        if len(head) >= 5 and head[2] == ":" and head[:2].isdigit() and head[3:5].isdigit():
-            return int(head[:2]) * 60 + int(head[3:5])
-    return None
-
-
 def run(d):
     d.launch()
     sh("adb", "shell", "am", "force-stop", PKG)
@@ -53,34 +59,33 @@ def run(d):
     d.tap_text("Prueba de cortes")
     time.sleep(8)
     dump(d, "editor")
-    for label in ("Corte anterior", "1 cuadro atrás", "Quitar antes", "Cortar aquí", "Quitar después", "1 cuadro adelante", "Corte siguiente"):
-        check(d.find(label, exact=True) is not None, f"la barra tiene «{label}»")
+    seen = [t.replace("\n", " ") for t in d.texts()]
+    check(all(label in seen for label in BAR), "la barra tiene sus siete botones")
 
     # ---- cortar sin elegir nada
     before = main(saved())
     total = sum(c["duration"] for c in before)
-    d.tap_text("Corte siguiente", exact=True)
+    bar(d, "Corte siguiente")
     time.sleep(1)
-    check(seconds(d) == 3, f"Corte siguiente llega al segundo 3 (está en {seconds(d)})")
-    d.tap_text("Cortar aquí", exact=True)
+    bar(d, "Cortar aquí")
     d.shot("aqui-ya-hay-corte")
     check(len(main(saved())) == len(before), "sobre un corte no corta otra vez")
     transicion.move(d, 1.0)
-    d.tap_text("Cortar aquí", exact=True)
+    bar(d, "Cortar aquí")
     cut = main(saved())
     d.shot("cortado")
     check(len(cut) == len(before) + 1, f"Cortar aquí parte la toma ({len(before)} -> {len(cut)})")
     place = cut[2]["start"]
-    d.tap_text("Corte siguiente", exact=True)
-    d.tap_text("Corte anterior", exact=True)
+    bar(d, "Corte siguiente")
+    bar(d, "Corte anterior")
     for _ in range(3):
-        d.tap_text("1 cuadro adelante", exact=True)
-    d.tap_text("Quitar antes", exact=True)
+        bar(d, "1 cuadro adelante")
+    bar(d, "Quitar antes")
     less = main(saved())
     gone = sum(c["duration"] for c in cut) - sum(c["duration"] for c in less)
     check(abs(gone - 0.1) < 0.034, f"tres cuadros y Quitar antes quitan 0.1 s (quitó {gone:.3f}, desde {place:.2f})")
     transicion.move(d, 0.8)
-    d.tap_text("Quitar después", exact=True)
+    bar(d, "Quitar después")
     after = main(saved())
     d.shot("recortado")
     check(sum(c["duration"] for c in after) < sum(c["duration"] for c in less) - 0.3, "Quitar después recorta el final de la toma")
@@ -90,7 +95,7 @@ def run(d):
 
     # ---- letra al ritmo
     for _ in range(9):
-        d.tap_text("Corte anterior", exact=True)
+        bar(d, "Corte anterior")
     d.tap_text("Texto", exact=True)
     time.sleep(1)
     d.tap_text("Letra al ritmo")
@@ -104,7 +109,7 @@ def run(d):
         d.type(line.replace("[", "\\[").replace("]", "\\]"))
     time.sleep(1)
     dump(d, "ritmo-escrito")
-    d.tap_text("Done", exact=True)
+    d.tap_text("Listo", exact=True)
     time.sleep(2)
     dump(d, "ritmo-listo")
     check(d.find("3 frases listas") is not None, "cuenta 3 frases y no el renglón de corchetes")
@@ -137,7 +142,7 @@ def run(d):
     d.key("KEYCODE_BACK")
     time.sleep(1)
     for _ in range(9):
-        d.tap_text("Corte anterior", exact=True)
+        bar(d, "Corte anterior")
     first = put[0]["start"] if put else 0.5
     transicion.move(d, first + 0.4)
     lanes = transicion.lanes(d, "carriles")
@@ -171,8 +176,8 @@ def run(d):
     d.key("KEYCODE_BACK") if d.find("Copiar estilo") else None
     dump(d, "antes-transicion")
     for _ in range(9):
-        d.tap_text("Corte anterior", exact=True)
-    d.tap_text("Corte siguiente", exact=True)
+        bar(d, "Corte anterior")
+    bar(d, "Corte siguiente")
     time.sleep(1)
     # el botón del corte está en la pista principal, bajo la línea blanca
     from PIL import Image

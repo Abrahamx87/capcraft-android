@@ -51,13 +51,13 @@ fun QuickBar(vm: EditorViewModel) {
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Key("Corte anterior", LucideIcons.ChevronsLeft, Modifier.weight(1f), onClick = does { vm.jump(forward = false) })
-        Key("1 cuadro atrás", LucideIcons.ChevronLeft, Modifier.weight(1f), onClick = does { vm.nudge(-1) })
-        Key("Quitar antes", LucideIcons.ArrowRightToLine, Modifier.weight(1f), onClick = does { vm.quickTrim(before = true) })
-        Key("Cortar aquí", LucideIcons.Scissors, Modifier.weight(1f), Palette.Accent, onClick = does { vm.quickSplit() })
-        Key("Quitar después", LucideIcons.ArrowLeftToLine, Modifier.weight(1f), onClick = does { vm.quickTrim(before = false) })
-        Key("1 cuadro adelante", LucideIcons.ChevronRight, Modifier.weight(1f), onClick = does { vm.nudge(1) })
-        Key("Corte siguiente", LucideIcons.ChevronsLeft, Modifier.weight(1f), flip = true, onClick = does { vm.jump(forward = true) })
+        Key("Corte\nanterior", LucideIcons.ChevronsLeft, Modifier.weight(1f), onClick = does { vm.jump(forward = false) })
+        Key("1 cuadro\natrás", LucideIcons.ChevronLeft, Modifier.weight(1f), onClick = does { vm.nudge(-1) })
+        Key("Quitar\nantes", LucideIcons.ArrowRightToLine, Modifier.weight(1f), onClick = does { vm.quickTrim(before = true) })
+        Key("Cortar\naquí", LucideIcons.Scissors, Modifier.weight(1f), Palette.Accent, onClick = does { vm.quickSplit() })
+        Key("Quitar\ndespués", LucideIcons.ArrowLeftToLine, Modifier.weight(1f), onClick = does { vm.quickTrim(before = false) })
+        Key("1 cuadro\nadelante", LucideIcons.ChevronRight, Modifier.weight(1f), onClick = does { vm.nudge(1) })
+        Key("Corte\nsiguiente", LucideIcons.ChevronsLeft, Modifier.weight(1f), flip = true, onClick = does { vm.jump(forward = true) })
     }
 }
 
