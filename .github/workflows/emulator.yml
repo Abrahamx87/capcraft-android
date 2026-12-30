@@ -213,13 +213,13 @@ jobs:
 
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 35
           arch: x86_64
           target: google_apis
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: python3 .github/emulator/run.py "${{ inputs.scenario || 'fluido' }}"
+          script: python3 .github/emulator/run.py "${{ inputs.scenario || 'guia' }}"
 
       - uses: actions/upload-artifact@v7
         if: always()

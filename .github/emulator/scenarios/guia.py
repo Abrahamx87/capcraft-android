@@ -1,6 +1,8 @@
-"""La Guía de letra: abre un proyecto con textos por llenar, carga un .lrc con el selector de Android,
+"""La Guía de letra: abre un proyecto con textos por llenar, carga letras en varios formatos con el selector de
+Android, acomoda con la voz del video una letra sin tiempos, y con un .lrc
 pone una caja, una frase y toda la letra, corrige una palabra, deshace, y revisa el proyecto guardado."""
 import json
+import re
 import time
 from pathlib import Path
 
@@ -25,10 +27,17 @@ def install():
     sh("adb", "shell", "mkdir", "-p", f"{ROOT}/media")
     sh("adb", "push", str(doc), f"{ROOT}/concat.json")
     sh("adb", "push", "media/sample.mp4", f"{ROOT}/media/sample.mp4")
+    # un modelo de voz ligero, para no bajar el grande en cada corrida
+    model = Path("media/ggml-base.bin")
+    sh("curl", "-sSfL", "--retry", "3", "-o", str(model), "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin", timeout=600)
+    sh("adb", "shell", "mkdir", "-p", f"/data/data/{PKG}/files/engine/whisper-models")
+    sh("adb", "push", str(model), f"/data/data/{PKG}/files/engine/whisper-models/ggml-base.bin", timeout=300)
     owner = sh("adb", "shell", "stat", "-c", "%u:%g", f"/data/data/{PKG}").strip()
     sh("adb", "shell", "chown", "-R", owner, f"/data/data/{PKG}/files")
     sh("adb", "shell", "restorecon", "-R", f"/data/data/{PKG}/files", check=False)
-    sh("adb", "push", str(HERE / "cancion.lrc"), "/sdcard/Download/cancion.lrc")
+    for f in HERE.iterdir():
+        if f.name != "concat.json":
+            sh("adb", "push", str(f), f"/sdcard/Download/{f.name}")
     doc.unlink()
 
 
@@ -37,6 +46,86 @@ def saved():
     time.sleep(2.5)
     doc = json.loads(sh("adb", "shell", "cat", f"{ROOT}/concat.json"))
     return {c["id"]: c["text"]["content"] for t in doc["timelines"] for c in t["clips"] if c.get("text")}
+
+
+def lyric():
+    """La letra que guardó el proyecto: segundos y palabra."""
+    text = sh("adb", "shell", "cat", f"{ROOT}/guia.lrc", check=False)
+    return [(int(m) * 60 + float(s), w.strip()) for m, s, w in re.findall(r"<(\d+):([\d.]+)> ?([^<\n]*)", text)]
+
+
+def pick(d, name):
+    """Elige un archivo de Descargas en el selector de Android."""
+    d.tap_text("Elegir archivo de letra")
+    time.sleep(3)
+    if not d.find(name, exact=True) and d.find("Show roots") and not d.find("Files in Download"):
+        # el selector abre en Recientes: Descargas está en su menú
+        d.tap_text("Show roots", seconds=8)
+        time.sleep(1.5)
+        d.tap_text("Downloads", exact=True)
+        time.sleep(2)
+    w, h = d.size
+    for _ in range(4):
+        if d.find(name, exact=True):
+            break
+        d.swipe(w // 2, int(h * 0.8), w // 2, int(h * 0.4), 500)
+        time.sleep(1.5)
+    # exacto: el botón de vista previa también lleva el nombre del archivo
+    d.tap_text(name, exact=True)
+    time.sleep(3)
+
+
+def formats(d):
+    want = [(float(s), w) for s, w in re.findall(r"<00:([\d.]+)>([^<\n]*?) ?(?=<|\n)", (HERE / "cancion.lrc").read_text())][:18]
+    for name in ("renglones.srt", "youtube.vtt", "karaoke.ass", "apple.ttml", "whisper.json"):
+        pick(d, name)
+        d.shot(f"formato-{name.replace('.', '-')}")
+        must(d.wait_for("de 5", 15) is not None, f"{name}: carga y son 5 frases")
+        got = lyric()
+        must([w for _, w in got] == [w for _, w in want], f"{name}: trae las palabras de la canción")
+        slack = 0.6 if name.endswith("srt") else 0.03
+        worst = max(abs(a - b) for (a, _), (b, _) in zip(got, want))
+        must(worst <= slack, f"{name}: los tiempos quedan bien (el que más se aleja, {worst:.2f} s)")
+        d.tap_text("Cambiar letra")
+        time.sleep(1)
+    dump(d, "cambiar")
+    for name in ("voz.docx", "voz.pdf"):
+        pick(d, name)
+        dump(d, f"sin-tiempos-{name[-4:].strip('.')}")
+        must(d.find("Esta letra no trae tiempos") is not None, f"{name}: saca la letra")
+        text = sh("adb", "shell", "cat", f"{ROOT}/guia-letra.txt")
+        must("Vamos a ver si cada palabra" in text and "Muchas gracias por escuchar." in text, f"{name}: la letra está completa")
+        d.tap_text("Dejar la letra anterior")
+        time.sleep(1.5)
+        must(d.find("de 5") is not None, "vuelve la letra de antes")
+        d.tap_text("Cambiar letra")
+        time.sleep(1)
+
+    # otra canción: se dice, y no se guarda nada
+    before = lyric()
+    pick(d, "otra.txt")
+    d.tap_text("Acomodar con la canción")
+    time.sleep(2)
+    d.shot("oyendo")
+    must(d.wait_for("no parece ser de esta canción", 400) is not None, "avisa si la letra es de otra canción")
+    must(lyric() == before, "y deja la letra que había")
+    d.tap_text("Dejar la letra anterior")
+    time.sleep(1)
+    d.tap_text("Cambiar letra")
+    time.sleep(1)
+
+    pick(d, "voz.txt")
+    d.tap_text("Acomodar con la canción")
+    must(d.wait_for("Letra acomodada", 400) is not None, "acomoda con la voz una letra sin tiempos")
+    dump(d, "acomodada")
+    got = lyric()
+    print("ACOMODADA:", got)
+    said = " ".join(w for _, w in got)
+    must("cada palabra aparece justo cuando" in said and "gracias por escuchar" in said, "con las palabras de la letra")
+    must("Prueba de voz" not in said, "sin el título, que no se dice")
+    must(all(a <= b for (a, _), (b, _) in zip(got, got[1:])) and got[-1][0] - got[0][0] > 6, "repartidas en lo que dura la voz")
+    d.tap_text("Cambiar letra")
+    time.sleep(1)
 
 
 def count(d, label):
@@ -60,19 +149,9 @@ def run(d):
     d.tap_text("Guía", exact=True)
     time.sleep(2)
     dump(d, "sin-letra")
-    must(d.find("Elegir archivo .lrc") is not None, "sin letra, la Guía pide el .lrc")
-    d.tap_text("Elegir archivo .lrc")
-    time.sleep(4)
-    dump(d, "selector")
-    if not d.find("cancion.lrc"):
-        # el selector abre en Recientes: Descargas está en su menú
-        d.tap_text("Show roots", seconds=8)
-        time.sleep(1.5)
-        d.tap_text("Downloads", exact=True)
-        time.sleep(2)
-        dump(d, "descargas")
-    # exacto: el botón de vista previa también lleva el nombre del archivo
-    d.tap_text("cancion.lrc", exact=True)
+    must(d.find("Elegir archivo de letra") is not None, "sin letra, la Guía la pide")
+    formats(d)
+    pick(d, "cancion.lrc")
     must(d.wait_for("de 5", 15) is not None, "la letra se cargó y son 5 frases")
     dump(d, "frase-1")
     must(d.find("Frase 1", exact=True) is not None, "empieza en la frase del cabezal")

@@ -1037,6 +1037,9 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     /** The transcript heard for this project, kept while it is open; null until one is made. */
     var transcript: List<io.github.artcraftandroid.capcraft.core.TranscriptLine>? by mutableStateOf(null)
 
+    /** Moves on when the lyric guide's lyric was changed from outside its panel, so the panel reads it again. */
+    var guideChanged by mutableStateOf(0)
+
     /** Silences the timeline's sound (while recording a voice-over). */
     fun setMuted(muted: Boolean) {
         viewModelScope.launch(Threads.commands) { runCatching { io.github.artcraftandroid.capcraft.core.setMuted(muted) } }

@@ -1,0 +1,8 @@
+Prueba de voz
+
+Hola, esta es una prueba
+de subtítulos automáticos.
+Vamos a ver si cada palabra
+aparece justo cuando
+la digo en voz alta.
+Muchas gracias por escuchar.

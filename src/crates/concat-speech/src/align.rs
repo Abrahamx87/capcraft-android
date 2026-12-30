@@ -326,9 +326,44 @@ pub fn align(lyric: &str, heard: &[Word]) -> Vec<Vec<Word>> {
     verses_out
 }
 
+/// How much of a lyric that was set to a sound is really said in it, 0 to 1:
+/// of its longer words, the ones heard, the same or nearly, about where they
+/// were put. The right lyric over a song whisper hears badly still has a good
+/// part of them; another song's has almost none, since the little words any
+/// two songs share are not counted. `None` when there are too few to tell.
+pub fn agreement(verses: &[Vec<Word>], heard: &[Word]) -> Option<f64> {
+    let heard: Vec<(f64, Vec<char>)> = heard.iter().map(|w| (w.0, plain(&w.2).chars().collect())).collect();
+    let mut told = 0usize;
+    let mut found = 0usize;
+    for word in verses.iter().flatten() {
+        let letters: Vec<char> = plain(&word.2).chars().collect();
+        if letters.len() < 4 {
+            continue;
+        }
+        told += 1;
+        let near = |(at, other): &(f64, Vec<char>)| (at - word.0).abs() < 1.5 && distance(&letters, other) * 4 <= letters.len();
+        found += usize::from(heard.iter().any(near));
+    }
+    (told >= 6).then(|| found as f64 / told as f64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_right_lyric_agrees_and_another_does_not() {
+        let sung = heard(&[
+            ("sería", 0.3), ("una", 0.7), ("pena", 1.0), ("que", 2.1), ("no", 2.4), ("sea", 2.8), ("nada", 3.4), ("de", 3.9),
+            ("esto", 4.1), ("yo", 6.3), ("me", 6.6), ("sé", 6.9), ("tus", 7.1), ("secreto", 7.4), ("dijimos", 9.1), ("cuento", 10.2),
+        ]);
+        let right = align(SONG, &sung);
+        assert!(agreement(&right, &sung).unwrap() > 0.5, "{:?}", agreement(&right, &sung));
+        let other = "La noche que te fuiste no volví\nBuscando una mirada me perdí\nCaminando tus calles yo cantaba\nMientras nadie de aquí me esperaba";
+        let wrong = align(other, &sung);
+        assert!(agreement(&wrong, &sung).is_none_or(|a| a < 0.12), "{:?}", agreement(&wrong, &sung));
+        assert!(agreement(&[], &sung).is_none());
+    }
 
     fn heard(words: &[(&str, f64)]) -> Vec<Word> {
         words

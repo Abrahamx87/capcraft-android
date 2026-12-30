@@ -46,7 +46,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.capcraft.core.RowKind
+import io.github.artcraftandroid.capcraft.core.SpeechModel
+import io.github.artcraftandroid.capcraft.core.captionModels
+import io.github.artcraftandroid.capcraft.engine.Jobs
+import io.github.artcraftandroid.capcraft.engine.Threads
+import io.github.artcraftandroid.capcraft.lyrics.LyricFiles
 import io.github.artcraftandroid.capcraft.lyrics.LyricGuide
+import io.github.artcraftandroid.capcraft.lyrics.LyricPdf
 import io.github.artcraftandroid.capcraft.ui.Glyph
 import io.github.artcraftandroid.capcraft.ui.LucideIcons
 import io.github.artcraftandroid.capcraft.ui.Palette
@@ -63,17 +69,17 @@ import org.json.JSONObject
 val GUIDE_HEIGHT = 296.dp
 
 /** Dónde guarda el proyecto su letra, y las palabras corregidas a mano. */
-private const val LRC_FILE = "guia.lrc"
-private const val FIXES_FILE = "guia-cambios.json"
+internal const val LRC_FILE = "guia.lrc"
+internal const val FIXES_FILE = "guia-cambios.json"
 
-/** Lo que dice un archivo de letra, venga en UTF-8 o en la codificación vieja de Windows. */
-private fun lyricText(bytes: ByteArray): String {
-    val text = String(bytes, Charsets.UTF_8)
-    return (if ('\uFFFD' in text) String(bytes, charset("windows-1252")) else text).removePrefix("\uFEFF")
-}
+/** Una letra que llegó sin tiempos y espera a que se acomode con la canción. */
+internal const val UNTIMED_FILE = "guia-letra.txt"
+
+/** Lo más que se lee de un archivo de letra: un PDF con fotos pesa, pero no tanto. */
+private const val MOST_BYTES = 24 shl 20
 
 /**
- * La Guía de letra: con el .lrc de la canción, dice qué palabras van en cada texto del proyecto y las
+ * La Guía de letra: con la letra de la canción, en casi cualquier formato, dice qué palabras van en cada texto del proyecto y las
  * pone con un toque. Sigue al cabezal, y Siguiente lleva a la frase que viene.
  */
 @Composable
@@ -86,18 +92,29 @@ fun LyricGuidePanel(vm: EditorViewModel) {
     var fixes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var phrases by remember { mutableStateOf<List<LyricGuide.Phrase>?>(null) }
     var index by remember { mutableIntStateOf(0) }
+    // la letra sin tiempos que espera a la canción, y si se está eligiendo otra
+    var untimed by remember { mutableStateOf<String?>(null) }
+    var choosing by remember { mutableStateOf(false) }
+    var model by remember { mutableStateOf<SpeechModel?>(null) }
 
-    LaunchedEffect(vm.path) {
-        val (words, changed) = withContext(Dispatchers.IO) {
+    LaunchedEffect(vm.path, vm.guideChanged) {
+        val (words, changed, waiting) = withContext(Dispatchers.IO) {
             val words = runCatching { File(vm.path, LRC_FILE).readText() }.getOrDefault("")
             val changed = runCatching {
                 val json = JSONObject(File(vm.path, FIXES_FILE).readText())
                 json.keys().asSequence().associateWith { json.getString(it) }
             }.getOrDefault(emptyMap())
-            words to changed
+            Triple(words, changed, runCatching { File(vm.path, UNTIMED_FILE).readText().ifBlank { null } }.getOrNull())
         }
         fixes = changed
+        untimed = waiting
         lrc = words
+    }
+    LaunchedEffect(untimed) {
+        if (untimed != null) model = withContext(Threads.thumbnails) {
+            runCatching { captionModels().filter { it.id in CAPTION_MODEL_ORDER }.sortedBy { CAPTION_MODEL_ORDER.indexOf(it.id) } }.getOrDefault(emptyList())
+                .let { all -> all.firstOrNull { it.downloaded } ?: all.firstOrNull() }
+        }
     }
 
     // las cajas se vuelven a leer cuando cambia el proyecto: al poner, al deshacer, al mover un texto
@@ -139,29 +156,78 @@ fun LyricGuidePanel(vm: EditorViewModel) {
         }
     }
 
+    /** Se queda con la letra que se leyó: lista si trae tiempos, o a la espera de la canción si no. */
+    suspend fun take(lyric: LyricFiles.Lyric) {
+        when (lyric) {
+            is LyricFiles.Lyric.Timed -> {
+                withContext(Dispatchers.IO) {
+                    runCatching { File(vm.path, LRC_FILE).writeText(lyric.lrc) }
+                    runCatching { File(vm.path, FIXES_FILE).delete() }
+                    runCatching { File(vm.path, UNTIMED_FILE).delete() }
+                }
+                fixes = emptyMap()
+                untimed = null
+                lrc = lyric.lrc
+                vm.message = if (lyric.exact) "Letra cargada" else "Letra cargada. Solo trae tiempos por renglón: revisa cada frase"
+            }
+            is LyricFiles.Lyric.Plain -> {
+                withContext(Dispatchers.IO) { runCatching { File(vm.path, UNTIMED_FILE).writeText(lyric.text) } }
+                untimed = lyric.text
+            }
+            else -> {
+                vm.message = "Ahí no encontré una letra. Prueba con otro archivo"
+                return
+            }
+        }
+        choosing = false
+    }
+
     fun load(uri: Uri) {
         scope.launch {
-            val text = withContext(Dispatchers.IO) {
+            var why: String? = null
+            val lyric = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }?.takeIf { it.size <= (2 shl 20) }?.let(::lyricText)
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { from ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(64 * 1024)
+                        while (out.size() <= MOST_BYTES) {
+                            val n = from.read(buffer)
+                            if (n < 0) break
+                            out.write(buffer, 0, n)
+                        }
+                        out.toByteArray()
+                    } ?: return@runCatching null
+                    if (bytes.size > MOST_BYTES) return@runCatching null
+                    val read = LyricFiles.read(bytes)
+                    if (read != LyricFiles.Lyric.Pdf) return@runCatching read
+                    if (!LyricPdf.able) {
+                        why = "Este celular no puede leer PDF. Copia la letra y toca Pegar letra copiada"
+                        return@runCatching null
+                    }
+                    val said = LyricPdf.read(context, bytes)
+                    if (said.isBlank()) why = "Ese PDF es una foto de la letra. Copia la letra y toca Pegar letra copiada"
+                    LyricFiles.text(said)
                 }.getOrNull()
             }
-            val words = text?.let { withContext(Dispatchers.Default) { runCatching { LyricGuide.parse(it) }.getOrDefault(emptyList()) } }.orEmpty()
-            if (text == null || words.isEmpty()) {
-                vm.message = "Ese archivo no trae letra con tiempos. Elige un .lrc"
-                return@launch
-            }
-            withContext(Dispatchers.IO) {
-                runCatching { File(vm.path, LRC_FILE).writeText(text) }
-                runCatching { File(vm.path, FIXES_FILE).delete() }
-            }
-            fixes = emptyMap()
-            lrc = text
-            vm.message = if (LyricGuide.wordTimed(text)) "Letra cargada" else "Letra cargada. Solo trae tiempos por renglón: revisa cada frase"
+            if (why != null) vm.message = why else take(lyric ?: LyricFiles.Lyric.None)
         }
     }
-    // los .lrc no tienen un tipo fijo en Android: se deja elegir cualquiera y se revisa al leerlo
+    // muchos archivos de letra no tienen un tipo fijo en Android: se deja elegir cualquiera y se revisa al leerlo
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::load) }
+
+    fun paste() {
+        val text = runCatching {
+            context.getSystemService(android.content.ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+        }.getOrNull()
+        if (text.isNullOrBlank()) vm.message = "No hay nada copiado. Copia la letra y vuelve a tocar aquí"
+        else scope.launch { take(withContext(Dispatchers.Default) { runCatching { LyricFiles.text(text) }.getOrDefault(LyricFiles.Lyric.None) }) }
+    }
+
+    /** Deja de lado la letra sin tiempos: vuelve la de antes, o la pregunta del principio. */
+    fun forget() {
+        untimed = null
+        scope.launch(Dispatchers.IO) { runCatching { File(vm.path, UNTIMED_FILE).delete() } }
+    }
 
     fun said(box: LyricGuide.Box) = fixes[box.key] ?: box.words
     fun placed(box: LyricGuide.Box) = said(box).isNotBlank() && LyricGuide.same(box.now, said(box))
@@ -190,27 +256,53 @@ fun LyricGuidePanel(vm: EditorViewModel) {
         height = GUIDE_HEIGHT + 52.dp * extra,
         titleOnTop = true,
         left = {
-            if (!lrc.isNullOrEmpty()) {
+            if (!lrc.isNullOrEmpty() && !choosing && untimed == null) {
                 Row(
-                    Modifier.height(44.dp).clickable { picker.launch(arrayOf("*/*")) }.padding(horizontal = 4.dp),
+                    Modifier.height(44.dp).clickable { focus.clearFocus(); choosing = true }.padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Glyph(LucideIcons.FileText, Palette.TextSecondary, size = 18.dp)
                     Spacer(Modifier.width(6.dp))
-                    Text("Cambiar .lrc", style = Type.Small)
+                    Text("Cambiar letra", style = Type.Small)
                 }
             }
         },
     ) {
+        val running = jobOf(TIMING_JOB)
+        val waiting = untimed
         when {
-            lrc == null || (lrc!!.isNotEmpty() && phrases == null) -> Box(Modifier.fillMaxSize())
-            lrc!!.isEmpty() -> Note("Carga la letra de tu canción", "Usa un archivo .lrc con los tiempos de cada palabra.") {
-                GuideButton("Elegir archivo .lrc", Modifier.width(220.dp)) { picker.launch(arrayOf("*/*")) }
+            lrc == null -> Box(Modifier.fillMaxSize())
+            running != null -> Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center) {
+                Text("Acomodando la letra con la canción", style = Type.Title)
+                Spacer(Modifier.height(14.dp))
+                JobLine(running, stop = "Cancelar")
             }
+            choosing || (lrc!!.isEmpty() && waiting == null) -> Note(
+                "Carga la letra de tu canción",
+                "Puede ser LRC, SRT, VTT, ASS, PDF, Word o texto. Si no trae tiempos, Exynos los saca de la canción.",
+            ) {
+                GuideButton("Elegir archivo de letra", Modifier.width(240.dp)) { picker.launch(arrayOf("*/*")) }
+                Spacer(Modifier.height(8.dp))
+                GuideButton("Pegar letra copiada", Modifier.width(240.dp), Look.Quiet) { paste() }
+                if (choosing) GuideLink("Dejar la que ya está") { choosing = false }
+            }
+            waiting != null -> Note(
+                "Esta letra no trae tiempos",
+                "Exynos puede oír la canción de tu proyecto y poner cada palabra en su momento. Mientras, puedes seguir editando.",
+            ) {
+                val m = model
+                val size = if (m != null && !m.downloaded) " (descarga de %.0f MB)".format(m.sizeBytes.toLong() / 1_048_576.0) else ""
+                GuideButton("Acomodar con la canción$size", Modifier.fillMaxWidth(), enabled = m != null) {
+                    if (Jobs.active != null) vm.message = "Espera a que termine: ${Jobs.active?.title}"
+                    else if (m != null) timeLyric(vm, m, waiting)
+                }
+                GuideLink(if (lrc!!.isEmpty()) "Usar otra letra" else "Dejar la letra anterior") { forget() }
+            }
+            phrases == null -> Box(Modifier.fillMaxSize())
             phrase == null -> Note(
                 "Ningún texto coincide con la letra",
-                "La Guía llena los textos que ya están en la línea de tiempo. Revisa que el .lrc sea de esta canción.",
-            ) { GuideButton("Elegir otro .lrc", Modifier.width(220.dp)) { picker.launch(arrayOf("*/*")) } }
+                "La Guía llena los textos que ya están en la línea de tiempo. Revisa que la letra sea de esta canción.",
+            ) { GuideButton("Elegir otra letra", Modifier.width(240.dp)) { choosing = true } }
             else -> Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
                 Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(30.dp, 38.dp).clickable(enabled = index > 0) { go(index - 1) }, contentAlignment = Alignment.CenterStart) {
@@ -299,6 +391,14 @@ private fun GuideButton(label: String, modifier: Modifier = Modifier, look: Look
             .clickable(enabled = enabled && look != Look.Done, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Text(label, style = Type.BodyStrong.copy(color = ink, fontWeight = FontWeight.SemiBold), maxLines = 1) }
+}
+
+/** Una salida discreta debajo de los botones. */
+@Composable
+private fun GuideLink(label: String, onClick: () -> Unit) {
+    Box(Modifier.height(44.dp).clickable(onClick = onClick).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+        Text(label, style = Type.Small.copy(color = Palette.TextSecondary))
+    }
 }
 
 /** Un aviso al centro del panel, con lo que se puede hacer. */

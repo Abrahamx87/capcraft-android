@@ -63,7 +63,7 @@ def run(d):
     time.sleep(1)
     d.tap_text("Guía", exact=True)
     time.sleep(1.5)
-    must(d.find("Elegir archivo .lrc") is not None, "la Guía abre mientras se dibujan los textos")
+    must(d.find("Elegir archivo de letra") is not None, "la Guía abre mientras se dibujan los textos")
     print(f"LISTO en {time.time() - begun:.1f} s")
     dump(d, "guia-abierta")
     time.sleep(25)

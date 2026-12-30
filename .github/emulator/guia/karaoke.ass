@@ -1,0 +1,8 @@
+[Script Info]
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.78,0:00:02.61,D,,0,0,0,,{\k36}La {\k35}ciudad {\k62}duerme {\k50}nosotros,
+Dialogue: 0,0:00:03.27,0:00:04.52,D,,0,0,0,,{\k30}No {\k45}hay {\k50}frenos
+Dialogue: 0,0:00:04.50,0:00:06.30,D,,0,0,0,,{\k35}Luces {\k35}de {\k60}colres {\k50}brillando
+Dialogue: 0,0:00:07.11,0:00:08.78,D,,0,0,0,,{\k55}Motores {\k31}toda {\k31}la {\k50}madrugada
+Dialogue: 0,0:00:08.84,0:00:10.62,D,,0,0,0,,{\k20}La {\k55}avenida {\k53}es {\k50}mía

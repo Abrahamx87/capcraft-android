@@ -55,6 +55,36 @@ pub struct TranscriptLine {
     pub text: String,
 }
 
+/// Said when a lyric is to be timed and nothing on the timeline sounds.
+const NO_SONG: &str = "There is no sound on the timeline to time the lyrics by.";
+/// Said when a lyric does not go with what is sung.
+const ANOTHER_SONG: &str = "These lyrics do not match the song.";
+/// The least of a lyric's words that must be heard where they were put.
+const LEAST_AGREEMENT: f64 = 0.12;
+
+/// The words of every sound as one voice, in time order. The same song is
+/// often there twice (the clip's own sound and the song under it): where two
+/// sounds are heard at once the one with more words is kept.
+fn one_voice(mut sounds: Vec<Vec<(f64, f64, String)>>) -> Vec<(f64, f64, String)> {
+    sounds.sort_by_key(|words| std::cmp::Reverse(words.len()));
+    let mut taken: Vec<(f64, f64)> = Vec::new();
+    let mut voice = Vec::new();
+    for words in sounds {
+        let (Some(first), Some(last)) = (words.first(), words.last()) else {
+            continue;
+        };
+        let span = (first.0, last.1);
+        voice.extend(
+            words
+                .into_iter()
+                .filter(|word| !taken.iter().any(|&(from, to)| word.0 >= from && word.0 <= to)),
+        );
+        taken.push(span);
+    }
+    voice.sort_by(|a, b| a.0.total_cmp(&b.0));
+    voice
+}
+
 /// What a transcript job reports.
 #[uniffi::export(with_foreign)]
 pub trait TranscriptListener: Send + Sync {
@@ -740,6 +770,78 @@ impl MobileSession {
         Ok(())
     }
 
+    /// The words of `lyric` with the time each is sung, one to a line, heard
+    /// with `model_id`: what is on the timeline is listened to only to time
+    /// them and nothing is placed. For the lyric guide, given a lyric without
+    /// times. Runs on a thread of its own.
+    pub fn time_lyric(
+        self: Arc<Self>,
+        model_id: String,
+        lyric: String,
+        listener: Arc<dyn TranscriptListener>,
+    ) -> Result<(), MobileError> {
+        let dirs = context()?.dirs.clone();
+        let windows = heard(&self, &model_id, true)?;
+        if windows.is_empty() {
+            return Err(MobileError::Failed(NO_SONG.to_owned()));
+        }
+        std::thread::Builder::new()
+            .name("capcraft-lyric".to_owned())
+            .spawn(move || {
+                let count = windows.len() as f32;
+                let mut sounds: Vec<Vec<(f64, f64, String)>> = Vec::new();
+                for (index, (start, speed, request)) in windows.iter().enumerate() {
+                    let progress = Arc::clone(&listener);
+                    let base = index as f32;
+                    let result = transcriber().transcribe(&dirs, request, move |stage| {
+                        let (done, name) = stage_of(stage);
+                        progress.on_progress((base + done) / count, name);
+                    });
+                    match result {
+                        Ok(segments) => sounds.push(
+                            segments
+                                .iter()
+                                .filter(|segment| !is_sound_tag(segment.text.trim()))
+                                .flat_map(|segment| segment.words.iter())
+                                .map(|word| {
+                                    (
+                                        start + word.start / speed.max(1e-6),
+                                        start + word.end / speed.max(1e-6),
+                                        word.text.clone(),
+                                    )
+                                })
+                                .collect(),
+                        ),
+                        Err(message) => {
+                            listener.on_failed(message);
+                            return;
+                        }
+                    }
+                }
+                let sung = one_voice(sounds);
+                let verses = concat_speech::align::align(&lyric, &sung);
+                if verses.is_empty()
+                    || concat_speech::align::agreement(&verses, &sung).is_some_and(|share| share < LEAST_AGREEMENT)
+                {
+                    listener.on_failed(ANOTHER_SONG.to_owned());
+                    return;
+                }
+                listener.on_done(
+                    verses
+                        .into_iter()
+                        .flatten()
+                        .map(|(from, to, text)| TranscriptLine {
+                            start_us: crate::micros(from),
+                            end_us: crate::micros(to),
+                            text,
+                        })
+                        .collect(),
+                );
+            })
+            .map_err(|error| MobileError::Failed(format!("could not start: {error}")))?;
+        Ok(())
+    }
+
     /// Reads a title's words aloud with `model_id` and `voice`, and puts
     /// the reading on an audio row where the title starts. Runs on a thread
     /// of its own.
@@ -1411,6 +1513,15 @@ impl MobileSession {
 #[cfg(test)]
 mod word_tests {
     use super::*;
+
+    #[test]
+    fn a_song_that_sounds_twice_is_heard_once() {
+        let song = sung(&[(1.0, 1.2, "me"), (1.3, 1.8, "pegué"), (2.0, 2.4, "un")]);
+        let clip = sung(&[(1.1, 1.2, "me"), (5.0, 5.4, "adiós")]);
+        let voice = one_voice(vec![clip, Vec::new(), song]);
+        let said: Vec<&str> = voice.iter().map(|w| w.2.as_str()).collect();
+        assert_eq!(said, ["me", "pegué", "un", "adiós"]);
+    }
 
     fn sung(list: &[(f64, f64, &str)]) -> Vec<(f64, f64, String)> {
         list.iter()
