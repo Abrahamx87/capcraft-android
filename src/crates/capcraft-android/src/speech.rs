@@ -821,7 +821,7 @@ impl MobileSession {
                 let sung = one_voice(sounds);
                 let verses = concat_speech::align::align(&lyric, &sung);
                 if verses.is_empty()
-                    || concat_speech::align::agreement(&verses, &sung).is_some_and(|share| share < LEAST_AGREEMENT)
+                    || concat_speech::align::agreement(&lyric, &verses, &sung).is_some_and(|share| share < LEAST_AGREEMENT)
                 {
                     listener.on_failed(ANOTHER_SONG.to_owned());
                     return;

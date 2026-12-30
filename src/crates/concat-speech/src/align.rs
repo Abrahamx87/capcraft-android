@@ -326,25 +326,36 @@ pub fn align(lyric: &str, heard: &[Word]) -> Vec<Vec<Word>> {
     verses_out
 }
 
-/// How much of a lyric that was set to a sound is really said in it, 0 to 1:
-/// of its longer words, the ones heard, the same or nearly, about where they
-/// were put. The right lyric over a song whisper hears badly still has a good
-/// part of them; another song's has almost none, since the little words any
-/// two songs share are not counted. `None` when there are too few to tell.
-pub fn agreement(verses: &[Vec<Word>], heard: &[Word]) -> Option<f64> {
-    let heard: Vec<(f64, Vec<char>)> = heard.iter().map(|w| (w.0, plain(&w.2).chars().collect())).collect();
-    let mut told = 0usize;
+/// How well `lyric`, set to a sound as `verses` by [`align`], goes with what
+/// was heard, 0 to 1: of its longer words, the ones heard, the same or
+/// nearly, about where they were put. The right lyric over a song whisper
+/// hears badly still has a good part of them; another song's has almost none,
+/// since the little words any two songs share are not counted. When only a
+/// few lines found a place it is measured against all that could have: the
+/// words heard or the lyric's, whichever are fewer. `None` when there are too
+/// few words to tell.
+pub fn agreement(lyric: &str, verses: &[Vec<Word>], heard: &[Word]) -> Option<f64> {
+    let long = |word: &str| -> Option<Vec<char>> {
+        let letters: Vec<char> = plain(word).chars().collect();
+        (letters.len() >= 4).then_some(letters)
+    };
+    let heard: Vec<(f64, Vec<char>)> =
+        heard.iter().filter_map(|w| long(&w.2).map(|letters| (w.0, letters))).collect();
+    let mut placed = 0usize;
     let mut found = 0usize;
     for word in verses.iter().flatten() {
-        let letters: Vec<char> = plain(&word.2).chars().collect();
-        if letters.len() < 4 {
+        let Some(letters) = long(&word.2) else {
             continue;
-        }
-        told += 1;
-        let near = |(at, other): &(f64, Vec<char>)| (at - word.0).abs() < 1.5 && distance(&letters, other) * 4 <= letters.len();
+        };
+        placed += 1;
+        let near = |(at, other): &(f64, Vec<char>)| {
+            (at - word.0).abs() < 1.5 && distance(&letters, other) * 4 <= letters.len()
+        };
         found += usize::from(heard.iter().any(near));
     }
-    (told >= 6).then(|| found as f64 / told as f64)
+    let given = lyric.split_whitespace().filter(|word| long(word).is_some()).count();
+    let could = placed.max(given.min(heard.len()));
+    (could >= 5).then(|| found as f64 / could as f64)
 }
 
 #[cfg(test)]
@@ -358,11 +369,22 @@ mod tests {
             ("esto", 4.1), ("yo", 6.3), ("me", 6.6), ("sé", 6.9), ("tus", 7.1), ("secreto", 7.4), ("dijimos", 9.1), ("cuento", 10.2),
         ]);
         let right = align(SONG, &sung);
-        assert!(agreement(&right, &sung).unwrap() > 0.5, "{:?}", agreement(&right, &sung));
+        assert!(agreement(SONG, &right, &sung).unwrap() > 0.5, "{:?}", agreement(SONG, &right, &sung));
         let other = "La noche que te fuiste no volví\nBuscando una mirada me perdí\nCaminando tus calles yo cantaba\nMientras nadie de aquí me esperaba";
         let wrong = align(other, &sung);
-        assert!(agreement(&wrong, &sung).is_none_or(|a| a < 0.12), "{:?}", agreement(&wrong, &sung));
-        assert!(agreement(&[], &sung).is_none());
+        assert!(agreement(other, &wrong, &sung).is_some_and(|a| a < 0.12), "{:?}", agreement(other, &wrong, &sung));
+        // spoken words, and a lyric that shares only the small ones with them
+        let spoken = heard(&[
+            ("Hola,", 0.1), ("esta", 0.6), ("es", 0.9), ("una", 1.1), ("prueba", 1.3), ("de", 1.7), ("subtítulos", 1.9),
+            ("automáticos.", 2.7), ("Vamos", 4.0), ("a", 4.3), ("ver", 4.4), ("si", 4.7), ("cada", 4.9), ("palabra", 5.2),
+            ("aparece", 5.7), ("justo", 6.2), ("cuando", 6.6), ("la", 7.0), ("digo", 7.1), ("en", 7.4), ("voz", 7.5), ("alta.", 7.8),
+        ]);
+        let wrong = align(other, &spoken);
+        assert!(agreement(other, &wrong, &spoken).is_some_and(|a| a < 0.12), "{:?}", agreement(other, &wrong, &spoken));
+        // a few seconds of a long song are enough
+        let bit = heard(&[("yo", 6.3), ("me", 6.6), ("sé", 6.9), ("tus", 7.1), ("secretos", 7.4), ("dejemos", 9.0), ("de", 9.6), ("cuentos", 9.9), ("esta", 11.0), ("vez", 11.3), ("viendo", 12.0)]);
+        assert!(agreement(SONG, &align(SONG, &bit), &bit).unwrap() > 0.5);
+        assert!(agreement("hola", &[], &sung).is_none());
     }
 
     fn heard(words: &[(&str, f64)]) -> Vec<Word> {
