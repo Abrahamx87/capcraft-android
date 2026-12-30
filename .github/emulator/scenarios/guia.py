@@ -110,6 +110,9 @@ def formats(d):
     d.tap_text("Cancelar", exact=True)
     must(d.wait_for("Acomodar con la canción", 120) is not None and lyric() == before, "Cancelar para y no toca nada")
     d.tap_text("Acomodar con la canción")
+    # en cuanto se cancela, otra vez: la voz de antes todavía está parando, y la app no debe cerrarse
+    time.sleep(1)
+    d.shot("otra-vez-oyendo")
     must(d.wait_for("no parece ser de esta canción", 400) is not None, "avisa si la letra es de otra canción")
     must(lyric() == before, "y deja la letra que había")
     d.tap_text("Dejar la letra anterior")
