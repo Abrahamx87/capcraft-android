@@ -65,7 +65,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
 - Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
 - Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
-- Versión actual: **0.0.78-beta** (`capcraft.version` y `capcraft.versionCode` en
+- Versión actual: **0.0.79-beta** (`capcraft.version` y `capcraft.versionCode` en
   `src/crates/capcraft-android/android/gradle.properties`).
 
 ### Cómo se publica
@@ -211,16 +211,28 @@ Abraham reportó que se trababa o brincaba al moverla, y que a veces no respond�
   **Sin probar:** su celular (fluidez con todo encendido y compilación de los efectos en Adreno).
 
 ### Guía de letra (0.0.67)
-- Botón **Guía** en la barra: carga el .lrc de la canción y dice qué palabras van en cada texto del proyecto. «Poner»
+- Botón **Guía** en la barra: carga la letra de la canción y dice qué palabras van en cada texto del proyecto. «Poner»
   llena una caja, «Poner todo» la frase, «Siguiente» mueve el cabezal, «Poner toda la letra» llena todo en un solo
   paso de deshacer. Las palabras se corrigen ahí mismo.
+- **Formatos (0.0.79).** `lyrics/LyricFiles.kt` (sin Android, se prueba con kotlinc y org.json) los reconoce por lo que
+  traen dentro, no por la extensión. Con tiempos: LRC (también con el tiempo de cada palabra entre corchetes y con
+  `offset`), SRT, VTT (con las marcas por palabra de YouTube), SBV, ASS/SSA (karaoke `\k`), TTML, JSON (Whisper, LRCLIB,
+  Spotify, YouTube), TSV/CSV de Whisper, etiquetas de Audacity y texto con el minuto al inicio. Todo se guarda como
+  `guia.lrc`, así que el resto del código solo conoce LRC. Sin tiempos: TXT, RTF, DOCX, ODT, PDF (`LyricPdf.kt`, con el
+  lector de Android: 15 en adelante, o 12+ con la extensión 13) y «Pegar letra copiada».
+- **Letra sin tiempos:** queda en `guia-letra.txt` y «Acomodar con la canción» (`LyricTiming.kt`, trabajo `guide`) llama a
+  `time_lyric` (`speech.rs`): oye el proyecto con Whisper, junta los sonidos en una sola voz (`one_voice`), alinea con
+  `align.rs` y no pone nada en la línea de tiempo. `agreement` mide si la letra es de esa canción: debajo de 0.12 avisa y
+  deja la letra anterior.
 - `lyrics/LyricGuide.kt` (sin Android, se prueba con kotlinc): cada palabra le toca al último texto que empezó y sigue
   en pantalla. Junta los textos gemelos (la misma palabra repetida), ignora los de más de 15 s (marca de agua) y quita
   el crédito «Subtítulos realizados por la comunidad de Amara.org».
 - `ui/editor/panels/LyricGuidePanel.kt`: el panel. La letra y las correcciones se guardan en la carpeta del proyecto
-  (`guia.lrc`, `guia-cambios.json`); `ExynosCloud.upload` no los sube: en otro celular se vuelve a cargar el .lrc.
+  (`guia.lrc`, `guia-cambios.json`); `ExynosCloud.upload` no los sube: en otro celular se vuelve a cargar la letra.
 - Con la Guía abierta el editor sube (`EditorScreen.kt`) y abre las filas de texto (`Timeline.kt`).
-- Se prueba con el escenario `guia` del emulador. Falta: probarla en el celular de Abraham.
+- Se prueba con el escenario `guia` del emulador (Android 15, para poder leer PDF): cinco formatos con tiempos, DOCX y
+  PDF, Cancelar, letra de otra canción y letra acomodada con voz hablada. Falta: el celular de Abraham, una canción de
+  verdad (en el emulador es una voz sintética y el modelo `base`) y «Pegar letra copiada», que no se probó en pantalla.
 
 ### Menús para cualquiera (0.0.71)
 Abraham no es programador y pidió interfaces "más amigables con el usuario, o sea yo". Reglas para toda pantalla nueva:
@@ -257,7 +269,7 @@ Abraham grabó «Lyric PRO» trabándose. Medido en su video: la línea de tiemp
 - Lo que sigue, también en Concat: cuadros en vuelo en la GPU, conversión a YUV en la GPU (`planar`) y exportar por partes (`parts.rs`).
 
 ### Estado y pendientes (29 dic 2026)
-- Última versión: 0.0.78 (la nube baja en paralelo y reanuda; antes, 0.0.77: exportar lee por adelantado; antes, 0.0.76: Empalme en textos y subtítulos: Diferencia y los demás modos de fusión, con «Aplicar a todos los subtítulos»; escenario `fusion` del emulador; antes, 0.0.75: fuego y velas: Encender, letras en llamas con rayos, brasas, destellos y paneles; antes, 0.0.74: los textos ya no se van lejos al dividir o mover una toma; antes, 0.0.73: reproducción de lyrics con muchas letras de luz; antes, 0.0.72: nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
+- Última versión: 0.0.79 (la Guía acepta casi cualquier archivo de letra y acomoda con la canción la que no trae tiempos; antes, 0.0.78: la nube baja en paralelo y reanuda; antes, 0.0.77: exportar lee por adelantado; antes, 0.0.76: Empalme en textos y subtítulos: Diferencia y los demás modos de fusión, con «Aplicar a todos los subtítulos»; escenario `fusion` del emulador; antes, 0.0.75: fuego y velas: Encender, letras en llamas con rayos, brasas, destellos y paneles; antes, 0.0.74: los textos ya no se van lejos al dividir o mover una toma; antes, 0.0.73: reproducción de lyrics con muchas letras de luz; antes, 0.0.72: nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
 - **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**
   0.0.66 línea de tiempo (hecha) →
   0.0.67 Guía de letra (hecha, de otro chat) → 0.0.68 paneles (texto, animaciones y efectos con menos toques y miniaturas en movimiento) → velocidad de exportación.
