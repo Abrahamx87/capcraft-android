@@ -91,7 +91,7 @@ def lanes(d, tag):
     """Los carriles: el color de cada franja lejos de las letras, de arriba a abajo."""
     im = Image.open(d.shot(tag)).convert("RGB")
     out, last = [], None
-    for y in range(1690, 2080):
+    for y in range(1610, 2025):
         r, g, b = im.getpixel((900, y))
         kind = "audio" if b > r + 40 and g > r + 40 else "texto" if r > 180 and g < 175 and b < 70 else None
         if kind and kind != last:
@@ -138,7 +138,7 @@ def run(d):
         far = min(abs(r - 30) + abs(g - 180) + abs(b - 60), abs(r - 230) + abs(g - 120) + abs(b - 20))
         must(far > 60, f"{name} se ve en su corte (a {far} de los colores limpios)")
         if i == 1:
-            d.tap(540, 1612)
+            d.tap(540, 1532)
             time.sleep(9)
             dump(d, "panel")
             must(d.find("Aplicar a todo") is not None, "el botón del corte abre las transiciones")

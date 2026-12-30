@@ -146,7 +146,8 @@ def run(d):
     first = put[0]["start"] if put else 0.5
     transicion.move(d, first + 0.4)
     lanes = transicion.lanes(d, "carriles")
-    texts = [y for k, y in lanes if k == "texto"]
+    # de abajo hacia arriba: las frases, y no la firma
+    texts = [y for k, y in lanes if k == "texto"][::-1]
     picked = False
     for y in texts:
         d.tap(545, y + 35)
@@ -204,11 +205,6 @@ def run(d):
         time.sleep(1)
 
     # ---- filtros sobre todo el video
-    for _ in range(3):
-        if d.find("Filtros", exact=True):
-            break
-        d.key("KEYCODE_BACK")
-        time.sleep(1)
     attempt(d, "filtros", lambda: scroll_tap(d, "Filtros"))
     time.sleep(6)
     dump(d, "filtros")
@@ -226,7 +222,7 @@ def run(d):
     long = max(c["start"] + c["duration"] for c in now if c["kind"] != "layer")
     print("CAPAS", {k: (c["start"], c["duration"], c["videoEffects"]) for k, c in layers.items()}, "TOTAL", long)
     check(set(layers) >= {"Tono oscuro", "4K"}, "Tono oscuro y 4K se suman")
-    check(all(c["start"] == 0 and abs(c["duration"] - long) < 0.05 for c in layers.values()), "y cubren todo el video")
+    check(bool(layers) and all(c["start"] == 0 and abs(c["duration"] - long) < 0.05 for c in layers.values()), "y cubren todo el video")
 
     d.tap_text("Done", exact=True)
     time.sleep(1)
