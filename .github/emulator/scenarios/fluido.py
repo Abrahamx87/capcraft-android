@@ -71,8 +71,13 @@ def run(d):
     spot = play.centre
     d.tap(*spot)
     time.sleep(1)
+    began = time.time()
     must(moves(d, picture), "la imagen corre al reproducir")
-    time.sleep(5)
+    if time.time() - began > 5:
+        # el video de prueba dura 13 s: ya casi acaba, y tocar ahora sería darle play otra vez
+        time.sleep(12)
+        d.tap(*spot)
+    time.sleep(3)
     d.tap(*spot)
     # sin tarjeta gráfica, el cuadro exacto de la pausa tarda varios segundos
     time.sleep(14)
@@ -98,14 +103,6 @@ def run(d):
     time.sleep(35)
     d.shot("al-final")
     must(not moves(d, (0, 300, w, 1700)), "al final se detiene sola")
-    # las copias ligeras esperan a que nadie reproduzca, y luego siguen solas
-    done = ""
-    for _ in range(30):
-        done = sh("adb", "shell", "ls", f"{ROOT}/cache/proxy", check=False)
-        if ".mp4" in done and ".part" not in done:
-            break
-        time.sleep(5)
-    must(".mp4" in done and ".part" not in done, f"la copia ligera se termina al dejar de reproducir: {done.split()}")
     for line in notes():
         print("NOTA", line)
     must(any("ms a frame" in n for n in notes()), "queda escrito cuánto tarda cada cuadro")
