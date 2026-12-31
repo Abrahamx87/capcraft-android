@@ -7,10 +7,10 @@ from pathlib import Path
 
 PUNTOS = [
     (1, "La app abre sin cerrarse", "smoke"),
-    (2, "Exportar termina y el video sale completo", "exportar"),
-    (3, "Imagen y sonido van juntos en el video exportado", "exportar"),
-    (4, "La letra entra y sale a tiempo en el video exportado", "exportar"),
-    (5, "Exportar sigue aunque salgas de la app", "exportar"),
+    (2, "Exportar da un video completo (1080p y 4K a 60)", "motor"),
+    (3, "Imagen y sonido van juntos en el video exportado", "motor"),
+    (4, "La letra entra y sale a tiempo en el video exportado", "motor"),
+    (5, "Si sales mientras exporta, sigue viva y avisa", "exportar"),
     (6, "No se pierde trabajo si la app se cierra de golpe", "guardar"),
     (7, "Cortar y poner letra al ritmo", "comodidad"),
     (8, "Las transiciones de proyectos viejos se ven", "transicion"),
@@ -20,7 +20,11 @@ PUNTOS = [
 
 
 def app(folder, n, scenario):
-    """(estado, nota) de un punto de la app."""
+    """(estado, nota) de un punto de la app, o de los que mide pruebas/exportar_motor.py."""
+    if scenario == "motor":
+        found = list((folder / "criticas-motor").rglob("exportar.json"))
+        got = json.loads(found[0].read_text()).get(str(n)) if found else None
+        return got, {True: "", False: "falló", None: "no se pudo comprobar: no se exportó"}[got]
     found = list((folder / f"criticas-{scenario}").rglob("resultado.json"))
     if not found:
         return None, "no se pudo comprobar: la prueba no llegó al final"

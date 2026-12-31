@@ -1,4 +1,4 @@
-# Las 10 cosas que no pueden fallar (pruebas/TABLA.md). Corre las pruebas del motor en Linux y siete escenarios en el
+# Las 10 cosas que no pueden fallar (pruebas/TABLA.md). Corre las pruebas del motor en Linux, exporta y mide un video, y corre siete escenarios en el
 # emulador, y al final escribe un semáforo en el resumen de la corrida. No publica nada ni detiene una publicación.
 # Corre sola cuando `espanol` cambia de versión, y a mano en Actions › Criticas (cuando este archivo ya esté en `main`).
 name: Criticas
@@ -37,7 +37,7 @@ jobs:
       - name: FFmpeg y Vulkan
         run: |
           sudo apt-get update >/dev/null
-          sudo apt-get install -y mesa-vulkan-drivers libasound2-dev libclang-dev nasm cmake pkg-config fonts-inter fonts-dejavu-core >/dev/null
+          sudo apt-get install -y mesa-vulkan-drivers libasound2-dev libclang-dev nasm cmake pkg-config fonts-freefont-ttf >/dev/null
           mkdir -p "$RUNNER_TEMP/ffmpeg"
           curl -fsSL --retry 5 https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-gpl-shared-8.1.tar.xz | tar xJ --strip 1 -C "$RUNNER_TEMP/ffmpeg"
           echo "PKG_CONFIG_PATH=$RUNNER_TEMP/ffmpeg/lib/pkgconfig" >>"$GITHUB_ENV"
@@ -65,11 +65,18 @@ jobs:
             cargo test --no-fail-fast $(printf -- '-p %s ' $part) 2>&1 | tee -a ../out/motor.txt || bad=1
           done
           exit $bad
+      - name: Exportar y medir el video
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --manifest-path src/Cargo.toml -p concat-host --example exportar
+          python3 pruebas/exportar_motor.py src/target/debug/examples/exportar out 1080 2160
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: criticas-motor
-          path: out/motor.txt
+          path: |
+            out/motor.txt
+            out/exportar.json
 
   # el primero arma el APK y lo deja guardado para los demás
   abrir:
