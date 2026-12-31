@@ -121,7 +121,7 @@ def run(d):
     print("NITIDEZ quieto %.1f, corriendo con 540 %.1f y con 1080 %.1f" % (rest, seen[540], seen[1080]))
     must(seen[1080] > seen[540] * 1.3, "corriendo se ve más nítido que antes")
 
-    d.tap(620, transicion.lanes(d, "carriles")[0][1] + 40)
+    d.tap(300, 1674)  # el texto, a la izquierda de la línea blanca (el video terminó de correr)
     time.sleep(1.5)
     d.shot("texto-elegido")
     attempt(d, "estilo", lambda: scroll_tap(d, "Estilo"))
