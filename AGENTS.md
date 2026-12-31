@@ -55,6 +55,9 @@ Cómo se conectan:
 
 ---
 
+> **Antes de tocar código en este repo:** lee los títulos de `decisiones/` (qué se decidió, por qué y qué no funcionó) y
+> `pruebas/TABLA.md` (las 10 cosas que no pueden fallar). Al terminar, apunta ahí lo que hayas decidido.
+
 ## 1. Exynos (este repo: fork de `capcraft-android`, rama `espanol`)
 
 Editor de video para Android **tipo CapCut**, basado en el proyecto open source CapCraft
@@ -288,6 +291,8 @@ Abraham grabó «Lyric PRO» trabándose. Medido en su video: la línea de tiemp
 
 ### Estado y pendientes (29 dic 2026)
 - Última versión: 0.0.81 (vista previa nítida con videos horizontales y espacio entre palabras; antes, 0.0.80: editar más cómodo, ver «Comodidad al editar»; antes, 0.0.79: la Guía acepta casi cualquier archivo de letra y acomoda con la canción la que no trae tiempos; antes, 0.0.78: la nube baja en paralelo y reanuda; antes, 0.0.77: exportar lee por adelantado; antes, 0.0.76: Empalme en textos y subtítulos: Diferencia y los demás modos de fusión, con «Aplicar a todos los subtítulos»; escenario `fusion` del emulador; antes, 0.0.75: fuego y velas: Encender, letras en llamas con rayos, brasas, destellos y paneles; antes, 0.0.74: los textos ya no se van lejos al dividir o mover una toma; antes, 0.0.73: reproducción de lyrics con muchas letras de luz; antes, 0.0.72: nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
+- **Pruebas críticas (30 dic, rama `pruebas-criticas`):** `criticas.yml` corre las pruebas del motor y siete escenarios, y arma un
+  semáforo. Escenarios nuevos: `exportar` (exporta y mide el archivo) y `guardar` (mata la app y revisa el proyecto). Solo avisa.
 - **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**
   0.0.66 línea de tiempo (hecha) →
   0.0.67 Guía de letra (hecha, de otro chat) → 0.0.68 paneles (texto, animaciones y efectos con menos toques y miniaturas en movimiento) → velocidad de exportación.

@@ -17,11 +17,18 @@ on:
         default: smoke
         required: false
 
+  # las 10 pruebas críticas (criticas.yml) corren varios escenarios a la vez
+  workflow_call:
+    inputs:
+      scenario:
+        type: string
+        required: true
+
 permissions:
   contents: read
 
 concurrency:
-  group: emulator-${{ github.ref }}
+  group: emulator-${{ github.workflow }}-${{ github.ref }}-${{ inputs.scenario }}
   cancel-in-progress: true
 
 env:
@@ -187,6 +194,7 @@ jobs:
 
       # el mismo APK x86_64, para instalarlo en Waydroid o en un emulador de PC
       - uses: actions/upload-artifact@v7
+        if: github.workflow == 'Emulator'
         with:
           name: app-x86_64
           path: dist/app-x86_64.apk
@@ -224,6 +232,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: emulator-run
+          name: ${{ github.workflow == 'Emulator' && 'emulator-run' || format('criticas-{0}', inputs.scenario) }}
           path: out/*
           if-no-files-found: warn

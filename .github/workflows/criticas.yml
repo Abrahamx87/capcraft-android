@@ -1,0 +1,96 @@
+# Las 10 cosas que no pueden fallar (pruebas/TABLA.md). Corre las pruebas del motor en Linux y siete escenarios en el
+# emulador, y al final escribe un semáforo en el resumen de la corrida. No publica nada ni detiene una publicación.
+# Corre sola cuando `espanol` cambia de versión, y a mano en Actions › Criticas (cuando este archivo ya esté en `main`).
+name: Criticas
+
+on:
+  push:
+    branches: [espanol, pruebas-criticas]
+    paths:
+      - src/crates/capcraft-android/android/gradle.properties
+      - .github/workflows/criticas.yml
+      - pruebas/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: criticas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  motor:
+    name: Motor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: 0
+      GGML_NATIVE: "OFF"
+    steps:
+      - uses: actions/checkout@v7
+      # el motor pide un FFmpeg más nuevo que el de Ubuntu; la gráfica es por software (lavapipe)
+      - name: FFmpeg y Vulkan
+        run: |
+          sudo apt-get update >/dev/null
+          sudo apt-get install -y mesa-vulkan-drivers libasound2-dev libclang-dev nasm cmake pkg-config >/dev/null
+          mkdir -p "$RUNNER_TEMP/ffmpeg"
+          curl -fsSL --retry 5 https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-gpl-shared-8.1.tar.xz | tar xJ --strip 1 -C "$RUNNER_TEMP/ffmpeg"
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/ffmpeg/lib/pkgconfig" >>"$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/ffmpeg/lib" >>"$GITHUB_ENV"
+          echo "$RUNNER_TEMP/ffmpeg/bin" >>"$GITHUB_PATH"
+          echo "VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json" >>"$GITHUB_ENV"
+      - name: Rust
+        working-directory: src
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+          key: criticas-motor
+      - name: La regla de medir videos
+        run: python3 .github/emulator/test_medir.py
+      - name: Pruebas del motor
+        working-directory: src
+        run: |
+          set -o pipefail
+          mkdir -p ../out
+          cargo test --no-fail-fast -p concat-core -p concat-project -p concat-effects -p concat-text -p concat-media \
+            -p concat-render -p concat-export -p concat-host -p concat-speech -p capcraft-android 2>&1 | tee ../out/motor.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: criticas-motor
+          path: out/motor.txt
+
+  # el primero arma el APK y lo deja guardado para los demás
+  abrir:
+    name: App
+    uses: ./.github/workflows/emulator.yml
+    with:
+      scenario: smoke
+
+  app:
+    name: App
+    needs: abrir
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [exportar, guardar, comodidad, transicion, muchos, amigable]
+    uses: ./.github/workflows/emulator.yml
+    with:
+      scenario: ${{ matrix.scenario }}
+
+  semaforo:
+    name: Semáforo
+    needs: [motor, abrir, app]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: criticas-*
+          path: resultados
+      - run: python3 pruebas/semaforo.py resultados | tee -a "$GITHUB_STEP_SUMMARY"; exit "${PIPESTATUS[0]}"

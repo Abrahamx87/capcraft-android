@@ -1,5 +1,6 @@
 """Installs the emulator APK, gives it a sample video, and runs one scenario from scenarios/."""
 import importlib.util
+import json
 import sys
 import traceback
 from pathlib import Path
@@ -7,6 +8,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).parent / "scenarios"))
 from device import OUT, PKG, Device, sh  # noqa: E402
+
+module = None
 
 class Tee:
     def __init__(self, *streams):
@@ -64,4 +67,7 @@ finally:
     crashes = d.crashes()
     (OUT / "crashes.txt").write_text(crashes or "no crashes")
     print("CRASHES:", crashes or "none")
+    # lo lee pruebas/semaforo.py para armar la tabla; un cierre de la app cuenta aunque el escenario haya seguido
+    (OUT / "resultado.json").write_text(json.dumps({"escenario": scenario, "ok": status == 0, "cierre": PKG in crashes,
+                                                    "puntos": getattr(module, "PUNTOS", {})}))
 sys.exit(status)
