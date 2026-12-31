@@ -1099,7 +1099,7 @@ object Es {
         m["Removed from favorites"] = "Quitado de favoritos"
         m["Removing the background"] = "Quitando el fondo"
         m["Rename"] = "Renombrar"
-        m["Replace"] = "Reemplazar"
+        m["Replace"] = "Sustituir"
         m["Replace current captions"] = "Reemplazar subtítulos actuales"
         m["There are captions already. Delete them before making these?"] = "Ya hay subtítulos. ¿Quieres borrarlos antes de generar estos?"
         m["Delete them"] = "Borrar los anteriores"

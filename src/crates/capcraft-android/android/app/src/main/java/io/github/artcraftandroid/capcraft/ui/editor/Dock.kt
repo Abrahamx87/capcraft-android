@@ -57,6 +57,7 @@ import io.github.artcraftandroid.capcraft.ui.Palette
 import io.github.artcraftandroid.capcraft.ui.Type
 import io.github.artcraftandroid.capcraft.ui.common.MediaKinds
 import io.github.artcraftandroid.capcraft.ui.common.MediaPick
+import io.github.artcraftandroid.capcraft.ui.common.TrimRequest
 import io.github.artcraftandroid.capcraft.ui.editor.panels.CopiedLook
 import io.github.artcraftandroid.capcraft.ui.editor.panels.collage
 import io.github.artcraftandroid.capcraft.ui.editor.panels.fits
@@ -141,6 +142,8 @@ class Pickers(
     val single: (onPicked: (Uri) -> Unit) -> Unit,
     val audio: (onPicked: (Uri) -> Unit) -> Unit,
     val video: (onPicked: (Uri) -> Unit) -> Unit,
+    /** What takes a clip's place, and where in it to start. */
+    val swap: (clip: ClipView, onPicked: (Uri, Long) -> Unit) -> Unit,
     /** A caption file, through the system's document picker. */
     val captions: (onPicked: (Uri) -> Unit) -> Unit,
     /** Where a SubRip file of the captions goes, through the system's save dialog, starting from a name. */
@@ -164,6 +167,10 @@ fun rememberPickers(): Pickers {
         single = { cb -> MediaPick.open(MediaKinds.BOTH, multiple = false) { cb(it.first()) } },
         audio = { cb -> PickerCallbacks.audio = cb; audio.launch(arrayOf("audio/*")) },
         video = { cb -> MediaPick.open(MediaKinds.VIDEO, multiple = false) { cb(it.first()) } },
+        swap = { clip, cb ->
+            val span = (clip.durationUs * clip.speed.coerceAtLeast(0.01)).toLong()
+            MediaPick.open(MediaKinds.BOTH, multiple = false, trim = TrimRequest(clip.durationUs, span, clip.muted, cb)) { cb(it.first(), 0L) }
+        },
         // caption files have no settled type: SubRip comes as text, as its own type or as bytes
         captions = { cb ->
             PickerCallbacks.captions = cb
@@ -513,7 +520,7 @@ private fun clipTools(vm: EditorViewModel, clip: ClipView, row: RowKind, pickers
             if (video) add(Tool("beats", "Beats", LucideIcons.Flag, enabled = clip.audible) { vm.panel = Panel.Beats })
             add(Tool("crop", "Crop", LucideIcons.Crop) { vm.panel = Panel.Crop })
             add(duplicate)
-            add(Tool("replace", "Replace", LucideIcons.Repeat) { pickers.single { vm.replace(clip, it) } })
+            add(Tool("replace", "Replace", LucideIcons.Repeat) { pickers.swap(clip) { uri, startUs -> vm.replace(clip, uri, startUs) } })
             if (main) add(Tool("tooverlay", "Overlay", LucideIcons.Shuffle) { vm.switchToOverlay(clip) })
             else add(Tool("tomain", "Maintrack", LucideIcons.Shuffle) { vm.switchToMain(clip) })
             add(Tool("adjust", "Adjust", LucideIcons.Settings2) { vm.panel = Panel.Adjust })

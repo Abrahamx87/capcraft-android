@@ -2069,6 +2069,42 @@ mod tests {
     }
 
     #[test]
+    fn a_photo_in_a_videos_place_makes_the_clip_a_photo_and_back() {
+        let (mut editor, _, clip_id) = fixture();
+        let file = |path: &str, kind, duration| NewMedia {
+            path: path.into(),
+            name: path.into(),
+            duration,
+            kind,
+            width: Some(1080),
+            height: Some(1920),
+            frame_rate: None,
+            frame_rate_fraction: None,
+            video_codec: None,
+            audio_codec: None,
+            has_audio: false,
+            audio_tracks: Vec::new(),
+            origin: None,
+            color_space: Default::default(),
+        };
+        let mut put = |item, start| {
+            editor
+                .apply(Command::ReplaceClipMedia {
+                    clip_id: clip_id.clone(),
+                    item,
+                    source_start: Some(start),
+                    enhanced: false,
+                    offset: 0.0,
+                })
+                .expect("replaces");
+            let clip = editor.project().active().clip(&clip_id).expect("clip");
+            (clip.kind, clip.source_start)
+        };
+        assert_eq!(put(file("/a.png", MediaKind::Image, None), 0.0), (ClipKind::Image, 0.0));
+        assert_eq!(put(file("/b.mp4", MediaKind::Video, Some(30.0)), 4.5), (ClipKind::Video, 4.5));
+    }
+
+    #[test]
     fn freeze_frame_holds_a_second_and_ripples_the_tail() {
         let (mut editor, media_id, clip_id) = fixture();
         let still = NewMedia {

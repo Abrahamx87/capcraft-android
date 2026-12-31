@@ -928,14 +928,15 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         command(JSONObject().put("op", "setClipTransform").put("clipId", clip.id).put("rotation", next))
     }
 
-    fun replace(clip: ClipView, uri: Uri) {
+    /** Puts another file in a clip's place, played from [startUs] on. */
+    fun replace(clip: ClipView, uri: Uri, startUs: Long = 0L) {
         val s = session ?: return
         viewModelScope.launch {
             busy = "Importing"
             val result = withContext(Threads.commands) {
                 runCatching {
                     val file = Media.importUri(getApplication(), path, uri)
-                    s.replaceMedia(clip.id, file.absolutePath)
+                    s.replaceMedia(clip.id, file.absolutePath, startUs)
                 }
             }
             busy = null
