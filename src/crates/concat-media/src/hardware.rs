@@ -262,10 +262,10 @@ pub fn mediacodec_decoder(codec: ffmpeg::codec::Id, format: Pixel) -> Option<&'s
 /// keeps up to eight warm readers plus the filmstrip's and the export's,
 /// while what a person watches needs few at once: the clip under the
 /// playhead, the next one ready at a cut, and one more for a layer over
-/// them or a scrub elsewhere. So three; the fourth reader on decodes on
+/// them, a second cut close behind or a scrub elsewhere. So four; the next decodes on
 /// the CPU as before, and a seat comes free when its reader closes or
 /// falls back.
-pub const MEDIACODEC_READERS: usize = 3;
+pub const MEDIACODEC_READERS: usize = 4;
 
 /// Pictures smaller than this, in pixels, are decoded in software even on
 /// a phone: a thumbnail or a scrub copy being written wants its frames at

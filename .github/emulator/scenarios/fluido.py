@@ -41,10 +41,14 @@ def notes():
 
 
 def moves(d, box, wait=5):
+    """Si la imagen cambia. El emulador tarda segundos por cuadro: mientras no cambie, se mira otra vez."""
     a = Image.open(d.shot("mueve-a")).convert("RGB").crop(box)
-    time.sleep(wait)
-    b = Image.open(d.shot("mueve-b")).convert("RGB").crop(box)
-    return ImageChops.difference(a, b).getbbox() is not None
+    for _ in range(2):
+        time.sleep(wait)
+        b = Image.open(d.shot("mueve-b")).convert("RGB").crop(box)
+        if ImageChops.difference(a, b).getbbox() is not None:
+            return True
+    return False
 
 
 def run(d):
@@ -94,6 +98,14 @@ def run(d):
     time.sleep(35)
     d.shot("al-final")
     must(not moves(d, (0, 300, w, 1700)), "al final se detiene sola")
+    # las copias ligeras esperan a que nadie reproduzca, y luego siguen solas
+    done = ""
+    for _ in range(30):
+        done = sh("adb", "shell", "ls", f"{ROOT}/cache/proxy", check=False)
+        if ".mp4" in done and ".part" not in done:
+            break
+        time.sleep(5)
+    must(".mp4" in done and ".part" not in done, f"la copia ligera se termina al dejar de reproducir: {done.split()}")
     for line in notes():
         print("NOTA", line)
     must(any("ms a frame" in n for n in notes()), "queda escrito cuánto tarda cada cuadro")

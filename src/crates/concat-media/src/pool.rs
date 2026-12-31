@@ -743,6 +743,37 @@ impl ReaderPool {
         before - readers.warm.len()
     }
 
+    /// Closes the warm readers of files a playback has left behind: every
+    /// one but those of `wanted` - the originals' names - that nobody has
+    /// asked for in `idle` and no decode is using. A phone's chip decodes
+    /// only a few files at once, and in an edit of a cut a second the clips
+    /// already gone by kept its seats while the one on screen, 4K or near
+    /// it, was left to the CPU. Returns how many went.
+    pub fn close_passed(
+        &self,
+        wanted: &std::collections::HashSet<PathBuf>,
+        idle: std::time::Duration,
+    ) -> usize {
+        // what each is read as now: itself, or either of its copies
+        let mut names: std::collections::HashSet<PathBuf> = wanted.clone();
+        names.extend(wanted.iter().filter_map(|path| self.proxy_of(path)));
+        names.extend(wanted.iter().filter_map(|path| self.scrub_of(path)));
+        let Ok(mut readers) = self.readers.lock() else {
+            return 0;
+        };
+        let now = std::time::Instant::now();
+        let (kept, gone): (Vec<Warm>, Vec<Warm>) =
+            std::mem::take(&mut readers.warm).into_iter().partition(|warm| {
+                names.contains(&warm.key.0)
+                    || Arc::strong_count(&warm.reader) > 1
+                    || now.duration_since(warm.touched) < idle
+            });
+        readers.warm = kept;
+        drop(readers);
+        // closing a decoder takes its time: not under the lock
+        gone.len()
+    }
+
     /// Makes `frame` the still at `path`, a name no file has, until
     /// [`STILLS_HELD`] newer ones have come. Frames already cut from an
     /// earlier still of that name are let go, so the name never shows
@@ -1176,6 +1207,19 @@ impl ReaderPool {
             && let Some(frame) = &latest
         {
             remember(target, Arc::clone(frame));
+        }
+
+        // The stream was already at its end, and the frame it ended on is in
+        // hand: it is the answer. Looking for it by seeking back read the
+        // whole of a short clip again, half a second on a phone, in the last
+        // frame before the cut - the picture froze at every cut out of a
+        // file used to its end.
+        if latest.is_none()
+            && let Some((before, held)) = reader.last.clone()
+            && before <= target
+        {
+            remember(target, Arc::clone(&held));
+            return Ok(Some(held));
         }
 
         // Nothing at all means the seek itself landed past the end of the
@@ -1843,6 +1887,33 @@ pub(crate) mod tests {
         let again = pool.frame(&past).expect("still");
         assert!(Arc::ptr_eq(&first, &again), "the same remembered frame");
         assert_eq!(pool.stats().since(before).decoded, 0, "no second walk");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// Played to its end and asked for one frame more, a file answers with
+    /// the frame in hand: it used to be read again from its beginning.
+    #[test]
+    fn playing_past_the_end_does_not_read_the_file_again() {
+        let path = counting_video("played-out", 32, 30);
+        let pool = ReaderPool::new(64 * 1024 * 1024, 1);
+        let rate = FrameRate::THIRTY;
+        let facts = MediaFacts {
+            rate,
+            still: false,
+            frames: None,
+            size: Some((32, 32)),
+        };
+        let mut reader =
+            Reader::open(&path, 32, 32, None, None, None, false, rate, false, 20).expect("opens");
+        let forget = |_: i64, _: Arc<Frame>| {};
+        let mut last = None;
+        for index in 20..30 {
+            last = pool.pull(&mut reader, &facts, index, &forget).expect("reads");
+        }
+        let before = pool.stats();
+        let more = pool.pull(&mut reader, &facts, 30, &forget).expect("answers");
+        assert!(Arc::ptr_eq(&more.expect("a frame"), &last.expect("a frame")));
+        assert_eq!(pool.stats().since(before).decoded, 0, "read again");
         let _ = std::fs::remove_file(&path);
     }
 

@@ -280,6 +280,8 @@ fn write_with(
     .map_err(|error| error.to_string())?;
     let result = (|| {
         while let Some(frame) = decoder.next_frame().map_err(|error| error.to_string())? {
+            // never beside a playback: it needs the cores and the chip
+            crate::scheduler().yield_to_playback();
             encoder
                 .write_frame(&frame)
                 .map_err(|error| error.to_string())?;

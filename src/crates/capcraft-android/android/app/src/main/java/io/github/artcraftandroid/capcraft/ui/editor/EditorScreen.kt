@@ -231,7 +231,8 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
             if (background != null && vm.panel == null && !exporting && !vm.exportSheet) {
                 JobBanner(background, onOpen = if (background.kind == "export") ({ exporting = true }) else null)
             }
-            if (!exporting && !vm.fullscreen && vm.panel == null && !vm.exportSheet && vm.allTools == null) ProxyBadge(vm.path, Modifier.padding(start = 12.dp))
+            // al reproducir se detienen las copias, y el letrero taparía el video
+            if (!exporting && !vm.playing && !vm.fullscreen && vm.panel == null && !vm.exportSheet && vm.allTools == null) ProxyBadge(vm.path, Modifier.padding(start = 12.dp))
         }
         if (exporting) {
             ExportScreen(vm, onClose = { exporting = false }, onHome = { exporting = false; leave() })
@@ -383,8 +384,11 @@ private class ScrubMeter {
     }
 }
 
-/** How many frames are made ahead of the playhead while it plays: a sixth of a second at 24 a second. */
-private const val FRAMES_AHEAD = 4
+/**
+ * How many frames are made ahead of the playhead while it plays: a sixth of a second whatever the project's rate. Four
+ * were that at 24 a second, but at 60 only a fifteenth, and any cut dearer than that was seen as a jolt.
+ */
+private fun framesAhead(num: Long, den: Long): Int = (num / (6 * den)).toInt().coerceIn(4, 12)
 
 /**
  * How sharp the monitor plays: the size of the screen while the phone keeps up, and a step or two less where a
@@ -445,6 +449,7 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
             fun frameAt(us: Long) = us * num / (den * 1_000_000L)
             fun timeOf(frame: Long) = (4 * frame + 1) * den * 1_000_000L / (4 * num)
             val period = den * 1_000_000_000.0 / num
+            val lead = framesAhead(num, den)
             val end = vm.timeline?.durationUs ?: 0L
             // a play that ran with time to spare lets the next one try a step sharper
             vm.previewLoad.begin()
@@ -483,14 +488,14 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
                     var usual = 0.0
                     while (isActive && vm.playing) {
                         val now = frameAt(vm.playhead)
-                        if (last > now + FRAMES_AHEAD + 1) {
+                        if (last > now + lead + 1) {
                             // the playhead went back: what is waiting is from another place
                             while (ahead.isNotEmpty()) free.addLast(ahead.removeFirst().second)
                             last = now - 1
                         }
                         val late = if (last < 0) 0L else (usual / period).toLong().coerceIn(0L, 30L)
                         val next = if (last >= now) last + 1 else maxOf(last + 1, now + late)
-                        if (ahead.size >= FRAMES_AHEAD || (end > 0 && timeOf(next) >= end)) {
+                        if (ahead.size >= lead || (end > 0 && timeOf(next) >= end)) {
                             androidx.compose.runtime.withFrameNanos { }
                             continue
                         }

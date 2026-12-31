@@ -1337,10 +1337,20 @@ impl MobileSession {
             color_space,
             canvas: settings.canvas,
         };
+        // Copies being written, waveforms and the like wait for the play to
+        // end. Said before and after, since a frame can take longer than
+        // that lasts.
+        let playing = || {
+            if motion == Motion::Playing {
+                concat_host::scheduler().mark_playing();
+            }
+        };
+        playing();
         let rgba = context
             .monitor
             .frame(Arc::clone(&clips), &settings, spec)
             .map_err(MobileError::Failed)?;
+        playing();
         // A drag goes either way, and its next instant is a cheap read of
         // the scrub copy: nothing is decoded ahead of it.
         // A picture at rest is prepared as if play were pressed next: the

@@ -33,9 +33,16 @@ use concat_core::frame::Frame;
 use crate::pool::{FrameRequest, ReaderPool};
 
 /// How many frame instants the prefetcher decodes ahead of the cursor.
-/// A quarter of a second at thirty: enough that a decode never lands
-/// after its frame is due, small enough that a seek wastes little.
-pub const AHEAD: u32 = 8;
+/// A quarter of a second at sixty, half of one at thirty: enough that a
+/// decode never lands after its frame is due, small enough that a seek
+/// wastes little. At eight, a 60 fps timeline had an eighth of a second,
+/// less than a phone takes to open the file a cut leads into.
+pub const AHEAD: u32 = 16;
+
+/// How long after its last frame a picture still counts as playing; see
+/// [`Prefetcher::playing`]. Longer than any stall, so the background does
+/// not pile onto a playback that has just fallen behind.
+const PLAYING_FOR: std::time::Duration = std::time::Duration::from_millis(2000);
 
 /// How far a cursor may move on from the last one, in its own direction
 /// and at its own rate, and still be the same playback: its queue is kept
@@ -154,7 +161,17 @@ struct Queue {
     proxy_running: usize,
     /// Jobs of any priority running now.
     running: usize,
+    /// Of those, the ones that are not playback's own.
+    other_running: usize,
+    /// When a moving playback last asked for frames.
+    played: Option<std::time::Instant>,
     closed: bool,
+}
+
+impl Queue {
+    fn playing(&self) -> bool {
+        self.played.is_some_and(|at| at.elapsed() < PLAYING_FOR)
+    }
 }
 
 struct Lane {
@@ -168,10 +185,19 @@ struct Lane {
 impl Lane {
     /// The most urgent job a worker may take now, honouring the reserve:
     /// background work never takes the last free worker, and a proxy runs
-    /// alone among proxies.
+    /// alone among proxies. While the timeline plays, no background work
+    /// begins at all and the rest takes one worker, so the picture has the
+    /// others.
     fn take(&self, queue: &mut Queue) -> Option<(Priority, Job)> {
         let reserve = if self.workers > 1 { 1 } else { 0 };
+        let playing = queue.playing();
         for priority in Priority::ALL {
+            if playing
+                && priority != Priority::Playback
+                && (priority.background() || (self.workers > 1 && queue.other_running > 0))
+            {
+                continue;
+            }
             if priority.background() && queue.background_running + reserve >= self.workers {
                 continue;
             }
@@ -221,6 +247,8 @@ impl Prefetcher {
                 background_running: 0,
                 proxy_running: 0,
                 running: 0,
+                other_running: 0,
+                played: None,
                 closed: false,
             }),
             ready: Condvar::new(),
@@ -254,12 +282,35 @@ impl Prefetcher {
         Self::new(pool, Self::default_workers())
     }
 
-    /// How many decoders run at once: a quarter of the machine's threads,
-    /// two at least and four at most. A decoder is single-threaded on the
-    /// walk from a keyframe, so this is roughly the share of the machine
-    /// decoding may take while the window and the mix keep the rest.
+    /// How many decoders run at once: half the machine's threads, three at
+    /// least and four at most. A quarter gave a phone of eight cores two:
+    /// one could be busy with a filmstrip and the other opening the file of
+    /// the next cut, and nobody decoded the frame on screen.
     pub fn default_workers() -> usize {
-        std::thread::available_parallelism().map_or(2, |threads| (threads.get() / 4).clamp(2, 4))
+        std::thread::available_parallelism().map_or(3, |threads| (threads.get() / 2).clamp(3, 4))
+    }
+
+    /// Says that a frame of a playing timeline is being made. Told, not
+    /// guessed from the cursors: a phone too slow for its project skips
+    /// along in jumps that look like seeks, and that is when the background
+    /// most has to keep away.
+    pub fn mark_playing(&self) {
+        lock(&self.lane.queue).played = Some(std::time::Instant::now());
+    }
+
+    /// Whether the timeline is playing now; see [`Self::mark_playing`].
+    pub fn playing(&self) -> bool {
+        lock(&self.lane.queue).playing()
+    }
+
+    /// Waits while the timeline plays: for long background work - a proxy
+    /// being written - to call between frames. Decoding and encoding beside
+    /// a playback took its cores and the phone's video chip, and the picture
+    /// froze for as long as the copies meant to help it were being made.
+    pub fn yield_to_playback(&self) {
+        while self.playing() {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
     }
 
     /// The pool the frames land in.
@@ -421,12 +472,23 @@ fn work(lane: &Lane) {
                     if taken.0 == Priority::Proxy {
                         queue.proxy_running += 1;
                     }
+                    if taken.0 != Priority::Playback {
+                        queue.other_running += 1;
+                    }
                     break taken;
                 }
-                queue = lane
-                    .ready
-                    .wait(queue)
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                // Work held back by a playback is looked at again by
+                // itself: nothing says when a playback ends.
+                queue = if queue.playing() {
+                    lane.ready
+                        .wait_timeout(queue, std::time::Duration::from_millis(300))
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .0
+                } else {
+                    lane.ready
+                        .wait(queue)
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                };
             }
         };
         let finished = Finished { lane, priority };
@@ -458,6 +520,9 @@ impl Drop for Finished<'_> {
         if self.priority == Priority::Proxy {
             queue.proxy_running -= 1;
         }
+        if self.priority != Priority::Playback {
+            queue.other_running -= 1;
+        }
         drop(queue);
         // A finished job frees a worker for a job the reserve was holding
         // back, and is what a drain waits for.
@@ -481,6 +546,24 @@ mod tests {
     /// A job that panics is counted as finished: the worker carries on,
     /// the next job runs, and a drain returns rather than waiting on a
     /// counter nothing will ever bring down.
+    /// While the timeline plays, no background work begins, and it carries on
+    /// by itself once the play is over: nobody tells the workers it ended.
+    #[test]
+    fn background_work_waits_for_a_playback_to_end() {
+        let prefetcher = Prefetcher::new(Arc::new(ReaderPool::with_defaults()), 3);
+        assert!(!prefetcher.playing());
+        prefetcher.mark_playing();
+        assert!(prefetcher.playing());
+        let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mark = Arc::clone(&ran);
+        prefetcher.submit(Priority::Proxy, move || mark.store(true, Ordering::Release));
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert!(!ran.load(Ordering::Acquire), "it began beside a playback");
+        std::thread::sleep(PLAYING_FOR + std::time::Duration::from_millis(500));
+        assert!(ran.load(Ordering::Acquire), "it never began");
+        assert!(!prefetcher.playing());
+    }
+
     #[test]
     fn a_panicking_job_does_not_take_the_worker_with_it() {
         let pool = Arc::new(ReaderPool::new(1024, 1));
@@ -796,8 +879,8 @@ mod tests {
         assert_eq!(pool.stats().since(warmed).decoded, 0, "frame 5 was ahead");
 
         // The cursor at 5 carries on from 0: the instants more than a frame
-        // behind it are released, 4..=8 stay, and of 6..=13 only 9..=13 -
-        // the ones not held already - are decoded and join them.
+        // behind it are released, the rest stay, and of the ones after it
+        // only those not held already are decoded and join them.
         prefetcher.advance(cursor(5), 1.0 / fps, moments(5));
         prefetcher.drain();
         let mut held: Vec<i64> = prefetcher
@@ -806,13 +889,13 @@ mod tests {
             .map(|time| (time * fps).round() as i64)
             .collect();
         held.sort_unstable();
-        assert_eq!(held, (4..=13).collect::<Vec<_>>(), "each held once");
+        assert_eq!(held, (4..=5 + i64::from(AHEAD)).collect::<Vec<_>>(), "each held once");
 
         // A cursor far ahead: nothing held behind it survives, and an
         // instant queued for it that it has already passed is skipped -
         // asked for at a size nothing else uses, it is a fresh decode
         // afterwards, so it cannot have been prefetched.
-        let mut stale = moments(20);
+        let mut stale = moments(26);
         stale.insert(
             0,
             Moment {
@@ -820,7 +903,7 @@ mod tests {
                 frames: vec![FrameRequest::new(&path, rate.time_of_frame(2), 8, 8)],
             },
         );
-        prefetcher.advance(cursor(20), 1.0 / fps, stale);
+        prefetcher.advance(cursor(26), 1.0 / fps, stale);
         prefetcher.drain();
         assert_eq!(prefetcher.held_ahead(), AHEAD as usize);
         let before = pool.stats();
