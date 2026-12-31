@@ -117,6 +117,7 @@ fn main() {
         }
         let t = from + next as f64 / fps;
         let began = Instant::now();
+        concat_host::scheduler().mark_playing();
         let got = monitor.frame_sources(Arc::clone(&clips), &settings, spec(t));
         let ms = began.elapsed().as_secs_f64() * 1e3;
         if let Err(e) = got {

@@ -39,10 +39,10 @@ use crate::pool::{FrameRequest, ReaderPool};
 /// less than a phone takes to open the file a cut leads into.
 pub const AHEAD: u32 = 16;
 
-/// How long after the last cursor that carried on the picture still counts
-/// as playing; see [`Prefetcher::playing`]. Longer than any stall, so the
-/// background does not pile onto a playback that has just fallen behind.
-const PLAYING_FOR: std::time::Duration = std::time::Duration::from_millis(1500);
+/// How long after its last frame a picture still counts as playing; see
+/// [`Prefetcher::playing`]. Longer than any stall, so the background does
+/// not pile onto a playback that has just fallen behind.
+const PLAYING_FOR: std::time::Duration = std::time::Duration::from_millis(2000);
 
 /// How far a cursor may move on from the last one, in its own direction
 /// and at its own rate, and still be the same playback: its queue is kept
@@ -290,7 +290,15 @@ impl Prefetcher {
         std::thread::available_parallelism().map_or(3, |threads| (threads.get() / 2).clamp(3, 4))
     }
 
-    /// Whether the timeline is playing now, as far as the cursors say.
+    /// Says that a frame of a playing timeline is being made. Told, not
+    /// guessed from the cursors: a phone too slow for its project skips
+    /// along in jumps that look like seeks, and that is when the background
+    /// most has to keep away.
+    pub fn mark_playing(&self) {
+        lock(&self.lane.queue).played = Some(std::time::Instant::now());
+    }
+
+    /// Whether the timeline is playing now; see [`Self::mark_playing`].
     pub fn playing(&self) -> bool {
         lock(&self.lane.queue).playing()
     }
@@ -344,9 +352,6 @@ impl Prefetcher {
         let mut queue = lock(&self.lane.queue);
         if queue.closed {
             return;
-        }
-        if continues {
-            queue.played = Some(std::time::Instant::now());
         }
         let mut queued = lock(&self.shared.queued);
         // Read under `queued`: a job pins its frames before it leaves
@@ -546,14 +551,8 @@ mod tests {
     #[test]
     fn background_work_waits_for_a_playback_to_end() {
         let prefetcher = Prefetcher::new(Arc::new(ReaderPool::with_defaults()), 3);
-        let cursor = |time| Cursor {
-            time,
-            direction: Direction::Forward,
-            rate: 1.0,
-        };
-        prefetcher.advance(cursor(1.0), 1.0 / 60.0, Vec::new());
-        assert!(!prefetcher.playing(), "one look is a pause getting ready");
-        prefetcher.advance(cursor(1.02), 1.0 / 60.0, Vec::new());
+        assert!(!prefetcher.playing());
+        prefetcher.mark_playing();
         assert!(prefetcher.playing());
         let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mark = Arc::clone(&ran);

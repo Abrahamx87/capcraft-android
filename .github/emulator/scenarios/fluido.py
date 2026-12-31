@@ -41,10 +41,14 @@ def notes():
 
 
 def moves(d, box, wait=5):
+    """Si la imagen cambia. El emulador tarda segundos por cuadro: mientras no cambie, se mira otra vez."""
     a = Image.open(d.shot("mueve-a")).convert("RGB").crop(box)
-    time.sleep(wait)
-    b = Image.open(d.shot("mueve-b")).convert("RGB").crop(box)
-    return ImageChops.difference(a, b).getbbox() is not None
+    for _ in range(2):
+        time.sleep(wait)
+        b = Image.open(d.shot("mueve-b")).convert("RGB").crop(box)
+        if ImageChops.difference(a, b).getbbox() is not None:
+            return True
+    return False
 
 
 def run(d):
