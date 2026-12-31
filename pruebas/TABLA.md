@@ -8,7 +8,7 @@ La regla: **con un punto en rojo no se publica versión nueva.** Lo que no se pu
 | 2 | Exportar da un video completo | `pruebas/exportar_motor.py` | En 1080p y en 4K, a 60: 360 cuadros (máximo 1 de diferencia), duración exacta y colores correctos |
 | 3 | Imagen y sonido van juntos | `pruebas/exportar_motor.py` | Un destello y un pitido coinciden (menos de 0.045 s) al inicio y al final del video |
 | 4 | La letra entra y sale a tiempo | `pruebas/exportar_motor.py` | El texto aparece y se va a menos de 0.04 s de su lugar |
-| 5 | Si sales mientras exporta, sigue viva y avisa | `exportar` | Android la deja trabajando, avisa cómo terminó y no se cierra |
+| 5 | Si sales mientras exporta, sigue viva y avisa | `exportar` | Android la deja trabajando, avisa cómo terminó y no se cierra; si dice «Video exportado», ese video está completo |
 | 6 | No se pierde trabajo si la app se cierra de golpe | `guardar` | Se mata la app 4 s después de un cambio y el proyecto abre con ese cambio |
 | 7 | Cortar y poner letra al ritmo | `comodidad` | Los cortes quedan pegados y las frases en orden, revisado en el proyecto guardado |
 | 8 | Las transiciones de proyectos viejos se ven | `transicion` | Cuatro transiciones retiradas del catálogo siguen saliendo en su corte |
