@@ -5,7 +5,7 @@ name: Criticas
 
 on:
   push:
-    branches: [espanol, pruebas-criticas]
+    branches: [espanol, 'pruebas-*']
     paths:
       - src/crates/capcraft-android/android/gradle.properties
       - .github/workflows/criticas.yml

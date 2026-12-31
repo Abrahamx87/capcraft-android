@@ -747,6 +747,18 @@ impl Attempt {
             Attempt::AsAsked | Attempt::Plain => !Family::of(encoder_name).hardware(),
         }
     }
+
+    /// Whether the encoder is asked for its headers before the first frame,
+    /// where the container wants them up front (`container`). FFmpeg gets
+    /// them out of MediaCodec by encoding a made-up frame, ending the stream
+    /// and flushing the codec, and Android's own software component does not
+    /// come back from that whole: it takes a few frames and stops, or goes
+    /// on counting from the made-up one, so the file starts without its
+    /// first keyframe. Not asked, it sends them with its first packet, and
+    /// the muxer reads them there.
+    fn headers_up_front(self, container: bool) -> bool {
+        container && !matches!(self, Attempt::Component(_))
+    }
 }
 
 /// The ways to ask `encoder_name`, in order, that `options` allows: every
@@ -841,7 +853,7 @@ fn open_video(
             (*context).thread_count = i32::from(options.threads);
         }
     }
-    if global_header {
+    if attempt.headers_up_front(global_header) {
         video.set_flags(ffmpeg::codec::Flags::GLOBAL_HEADER);
     }
     if pq {
@@ -1194,6 +1206,9 @@ pub struct Encoder {
     height: u32,
     written: u64,
     finished: bool,
+    /// Whether a packet has gone to the file: the first has to be a
+    /// keyframe, or nothing can be shown until the next one.
+    started: bool,
     /// Which FFmpeg encoder took the job.
     encoder_name: &'static str,
     /// Whether it is the platform's hardware doing the work. Not the same
@@ -1664,6 +1679,7 @@ impl Encoder {
             height,
             written: 0,
             finished: false,
+            started: false,
             encoder_name,
             hardware,
             color_range: options.color_range.as_ffmpeg(),
@@ -1765,6 +1781,16 @@ impl Encoder {
             let mut packet = ffmpeg::Packet::empty();
             match self.encoder.receive_packet(&mut packet) {
                 Ok(()) => {
+                    // A file whose first picture is only the changes from
+                    // one that is not there is broken however well the rest
+                    // goes: said now, so a chip that did it is passed over
+                    // for the CPU, and never handed over as a finished video.
+                    if !self.started && !packet.is_key() {
+                        return Err(self.stalled(
+                            "the encoder left out the first picture of the video".to_owned(),
+                        ));
+                    }
+                    self.started = true;
                     // One frame, in the encoder's own time base - unset,
                     // this defaults to zero, and a muxer that never hears a
                     // packet's duration falls back to inferring the stream's
@@ -2499,6 +2525,16 @@ mod tests {
             stall(true).to_string(),
             "encode failed for out.mp4: the encoder took no frame for 10 seconds"
         );
+    }
+
+    /// Android's software component is never put through FFmpeg's made-up
+    /// first frame; a chip and the desktop encoders are asked as before.
+    #[test]
+    fn androids_own_component_sends_its_headers_with_the_first_packet() {
+        assert!(!Attempt::Component("c2.android.avc.encoder").headers_up_front(true));
+        assert!(Attempt::AsAsked.headers_up_front(true));
+        assert!(Attempt::Plain.headers_up_front(true));
+        assert!(!Attempt::AsAsked.headers_up_front(false));
     }
 
     /// Asked for the CPU alone, an export opens on a software encoder and
