@@ -21,7 +21,7 @@ def prepare():
     line = doc["timelines"][0]
     # rayas horizontales de 8 px en 4K: 4 px en la copia de 1080, 2 en la de 540
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
-                    "nullsrc=size=3840x2160:rate=24:duration=6,format=gray,geq=lum='if(mod(floor(Y/8),2),225,30)'",
+                    "testsrc2=size=3840x2160:rate=24:duration=6",
                     "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "out/rayas.mp4"], check=True)
     sh("adb", "push", "out/rayas.mp4", f"{transicion.ROOT}/media/rayas.mp4")
     Path("out/rayas.mp4").unlink()
