@@ -83,3 +83,8 @@ tempfile = "3"
 
 [lints]
 workspace = true
+
+# Measures playback without a phone; see the file.
+[[example]]
+name = "pace"
+required-features = ["gpu"]

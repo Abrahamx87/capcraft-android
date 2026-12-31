@@ -74,6 +74,54 @@ impl FrameSpec {
     }
 }
 
+/// What [`Monitor::prefetch`] has looked at ahead of the playhead.
+#[derive(Default)]
+struct Early {
+    /// The output frame the last look was made from.
+    here: Option<i64>,
+    /// The output frame it has looked up to.
+    looked: Option<i64>,
+    /// Every stretch of a file met on the way, so each is opened once.
+    heads: Vec<Head>,
+}
+
+/// A stretch of one file, played on from frame to frame. A file cut into
+/// pieces has one for each: the piece a cut jumps to needs a reader there.
+struct Head {
+    path: PathBuf,
+    /// The last instant of the file asked for.
+    source: f64,
+    /// The last instant of the timeline that asked for it.
+    last: f64,
+}
+
+impl Early {
+    /// Notes that `path` is read at `source` when the timeline is at `time`;
+    /// true when that carries on a stretch already met.
+    fn meets(&mut self, path: &std::path::Path, source: f64, time: f64) -> bool {
+        let head = self.heads.iter_mut().find(|head| {
+            head.path == path
+                && (time - head.last).abs() < 0.25
+                && (source - head.source).abs() < 1.0
+        });
+        match head {
+            Some(head) => {
+                head.source = source;
+                head.last = time;
+                true
+            }
+            None => {
+                self.heads.push(Head {
+                    path: path.to_owned(),
+                    source,
+                    last: time,
+                });
+                false
+            }
+        }
+    }
+}
+
 /// The reader pool behind the monitor, shareable across threads.
 #[derive(Clone)]
 pub struct Monitor {
@@ -84,7 +132,7 @@ pub struct Monitor {
     plan: Arc<Mutex<Option<PlanEntry>>>,
     /// The files a coming cut leads into that playback has already sent
     /// to be opened early, so each is opened once and not once a frame.
-    early: Arc<Mutex<Vec<PathBuf>>>,
+    early: Arc<Mutex<Early>>,
     #[cfg(feature = "gpu")]
     gpu: Option<Arc<Mutex<concat_render::WgpuCompositor>>>,
 }
@@ -116,7 +164,7 @@ impl Monitor {
         Self {
             pool: Arc::clone(crate::scheduler().pool()),
             plan: Arc::new(Mutex::new(None)),
-            early: Arc::new(Mutex::new(Vec::new())),
+            early: Arc::new(Mutex::new(Early::default())),
             #[cfg(feature = "gpu")]
             gpu: None,
         }
@@ -130,7 +178,7 @@ impl Monitor {
         Self {
             pool: Arc::clone(crate::scheduler().pool()),
             plan: Arc::new(Mutex::new(None)),
-            early: Arc::new(Mutex::new(Vec::new())),
+            early: Arc::new(Mutex::new(Early::default())),
             gpu: Some(Arc::new(Mutex::new(
                 concat_render::WgpuCompositor::with_device(device, queue),
             ))),
@@ -347,53 +395,6 @@ impl Monitor {
             spec.reading(),
         );
         let fps = (settings.rate_num as f64 / settings.rate_den.max(1) as f64).max(1.0);
-        // The file a cut leads into, read a second early: opening a reader
-        // and seeking it costs more than the quarter second the frames
-        // ahead cover, so a cut would otherwise wait on it. Only files the
-        // frames ahead do not read already, and not pinned - this is to
-        // have the reader open and its first frames cached by the cut.
-        // Once per file: this runs every frame, the pool opens a reader
-        // outside its lock, and a file sent again before its first open
-        // finished would be opened again beside it.
-        let mut early = self
-            .early
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !spec.moving {
-            early.clear();
-        } else {
-            let far =
-                concat_export::preview_moments(&plan, spec.time + NEXT_CUT, 1, spec.reading())
-                    .pop()
-                    .map(|far| far.frames)
-                    .unwrap_or_default();
-            let near = |path: &PathBuf| {
-                moments
-                    .iter()
-                    .any(|near| near.frames.iter().any(|read| &read.path == path))
-            };
-            // A file stays sent while a cut ahead or the frames ahead
-            // still read it; after that, a later cut into it opens it anew.
-            early.retain(|path| near(path) || far.iter().any(|read| &read.path == path));
-            let fresh: Vec<_> = far
-                .into_iter()
-                .filter(|request| {
-                    !request.still && !near(&request.path) && !early.contains(&request.path)
-                })
-                .collect();
-            early.extend(fresh.iter().map(|request| request.path.clone()));
-            if !fresh.is_empty() {
-                let pool = Arc::clone(&self.pool);
-                // At the playback priority: at the filmstrips' it waited behind
-                // the tiles of every clip of the timeline, and the cut came first.
-                crate::scheduler().submit(concat_media::Priority::Playback, move || {
-                    for request in &fresh {
-                        let _ = pool.frame(request);
-                    }
-                });
-            }
-        }
-        drop(early);
         crate::scheduler().advance(
             concat_media::Cursor {
                 time: spec.time,
@@ -403,16 +404,69 @@ impl Monitor {
             1.0 / fps,
             moments,
         );
+        // The files the cuts ahead lead into, opened and brought to their
+        // first frame two seconds early: that costs more than the frames
+        // ahead cover, so a cut would otherwise wait on it. Queued after the
+        // cursor has moved, since a cursor that jumps empties the queue: sent
+        // before it, what a play needed first was thrown away and still
+        // counted as sent.
+        let mut early = self
+            .early
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !spec.moving {
+            *early = Early::default();
+            return;
+        }
+        // From where the last look ended, or, after a jump, all of the two
+        // seconds: looking only at their far end left every cut before it
+        // cold, and the first seconds after pressing play froze at each one.
+        let far = ((spec.time + NEXT_CUT) * fps).floor() as i64;
+        let here = (spec.time * fps + 1e-6).floor() as i64;
+        let jumped = early.here.is_none_or(|before| !(before..=before + fps as i64).contains(&here));
+        if jumped {
+            *early = Early::default();
+        }
+        early.here = Some(here);
+        let from = early.looked.unwrap_or(here).max(here);
+        let mut fresh = Vec::new();
+        if far > from {
+            let count = u32::try_from(far - from).unwrap_or(0);
+            let start = from as f64 / fps;
+            for moment in concat_export::preview_moments(&plan, start, count, spec.reading()) {
+                let source: Vec<_> = moment.frames.into_iter().filter(|read| !read.still).collect();
+                for request in source {
+                    if early.meets(&request.path, request.time.as_f64(), moment.time) {
+                        continue;
+                    }
+                    fresh.push(request);
+                }
+            }
+            early.looked = Some(far);
+        }
+        early.heads.retain(|head| head.last >= spec.time - 0.1);
+        let wanted = early.heads.iter().map(|head| head.path.clone()).collect();
+        drop(early);
+        let pool = Arc::clone(&self.pool);
+        pool.close_passed(&wanted, std::time::Duration::from_millis(400));
+        // One job a file, at the playback priority: at the filmstrips' they
+        // waited behind the tiles of every clip of the timeline.
+        for request in fresh {
+            let pool = Arc::clone(&pool);
+            crate::scheduler().submit(concat_media::Priority::Playback, move || {
+                let _ = pool.frame(&request);
+            });
+        }
     }
 
     /// Lets every file read early be read early again. A picture at rest warms the files a play from it
     /// would need, but by the time play is pressed others may have taken their readers: counted as sent,
     /// they were not opened anew, and the cut froze until they were.
     pub fn forget_early(&self) {
-        self.early
+        *self
+            .early
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clear();
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Early::default();
     }
 
     /// Forgets the kept plan, so the next frame builds it again: for when
@@ -434,9 +488,9 @@ impl Monitor {
             .plan
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-        self.early
+        *self
+            .early
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clear();
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Early::default();
     }
 }
