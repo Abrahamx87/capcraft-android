@@ -186,7 +186,8 @@ def run(d):
     d.tap_text("Poner al día con la nube", exact=True)
     time.sleep(6)
     names = [p.rsplit("/", 1)[-1] for p in cloud.puts]
-    must("concat.json" in names and "sample.mp4" not in names, f"sube solo lo que cambió: {names}")
+    # la copia ligera (media/proxy/) se llama igual que el video y sí puede ir, la primera vez que el celular la tiene lista
+    must("concat.json" in names and not any(p.endswith("/media/sample.mp4") for p in cloud.puts), f"sube solo lo que cambió: {cloud.puts}")
     must(json.loads(cloud.files["proyectos/p1700000000001/concat.json"])["name"] == "Lyric mio", "la nube recibió el cambio")
     must(PKG.encode() not in cloud.files["proyectos/p1700000000001/concat.json"], "lo que sube no lleva rutas del celular")
 

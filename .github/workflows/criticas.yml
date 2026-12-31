@@ -37,7 +37,7 @@ jobs:
       - name: FFmpeg y Vulkan
         run: |
           sudo apt-get update >/dev/null
-          sudo apt-get install -y mesa-vulkan-drivers libasound2-dev libclang-dev nasm cmake pkg-config >/dev/null
+          sudo apt-get install -y mesa-vulkan-drivers libasound2-dev libclang-dev nasm cmake pkg-config fonts-inter fonts-dejavu-core >/dev/null
           mkdir -p "$RUNNER_TEMP/ffmpeg"
           curl -fsSL --retry 5 https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-gpl-shared-8.1.tar.xz | tar xJ --strip 1 -C "$RUNNER_TEMP/ffmpeg"
           echo "PKG_CONFIG_PATH=$RUNNER_TEMP/ffmpeg/lib/pkgconfig" >>"$GITHUB_ENV"

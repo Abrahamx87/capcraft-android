@@ -1,6 +1,7 @@
 """Exporta de verdad y revisa el archivo que sale, no la pantalla. El proyecto trae dos tomas de color conocido, un
 destello blanco con un pitido en el mismo instante cerca del inicio y otro cerca del final, y un texto que entra y
-sale en segundos exactos. A media exportación se sale de la app. Los números son los de pruebas/TABLA.md."""
+sale en segundos exactos. A media exportación se sale de la app. Se exporta con la opción WhatsApp (720p a 30): el codificador por
+software del emulador se atora en 1080p a 60, ver decisiones/2026-12-31-exportar-en-el-emulador.md."""
 import copy
 import json
 import subprocess
@@ -16,6 +17,7 @@ ROOT = f"/data/data/{PKG}/files/projects/pexportar"
 LONG = 6.0            # segundos que dura el proyecto
 FLASH = (0.5, 5.4)    # segundos de la línea de tiempo con destello y pitido
 WORDS = (1.5, 3.0)    # segundos en que el texto está en pantalla
+SIZE, FPS = [720, 1280], 30
 GREEN, ORANGE = (30, 180, 60), (230, 120, 20)
 
 
@@ -99,7 +101,13 @@ def run(d):
     # la grabación de pantalla ocupa el mismo codificador del emulador que la exportación
     d.stop_recording()
 
-    d.tap_text("Exportar", exact=True)
+    d.tap_text("1080P")
+    time.sleep(2)
+    d.tap_text("WhatsApp", exact=True)
+    time.sleep(1)
+    dump(d, "opciones")
+    # el título de la hoja dice lo mismo que el botón: el botón es el de abajo
+    d.tap(*max((n for n in d.nodes() if n.label() == "Exportar el video"), key=lambda n: n.centre[1]).centre)
     if not d.wait_for("%", 40):
         dump(d, "no-empezo")
     time.sleep(3)
@@ -110,7 +118,7 @@ def run(d):
     while time.time() - start < 1200 and not new:
         time.sleep(5)
         new = [f for f in exports() if f not in before]
-        if d.find("Error al exportar") or sum("encode failed" in line for line in stuck()) > 1:
+        if "No se pudo terminar" in sh("adb", "shell", "dumpsys", "notification", "--noredact", check=False):
             break
     took = time.time() - start
     d.shot("fuera-de-la-app")
@@ -123,9 +131,9 @@ def run(d):
 
     m = measure("out/exportado.mp4")
     print("MEDIDO:", json.dumps({k: v for k, v in m.items() if k != "corner"}))
-    point(2, m["size"] == [1080, 1920], f"mide 1080x1920 (salió {m['size']})")
-    point(2, abs(m["fps"] - 60) < 0.1, f"va a 60 cuadros por segundo (salió {m['fps']:.2f})")
-    point(2, abs(m["frames"] - LONG * 60) <= 2, f"no le faltan cuadros (salieron {m['frames']} de {LONG * 60:.0f})")
+    point(2, m["size"] == SIZE, f"mide {SIZE[0]}x{SIZE[1]} (salió {m['size']})")
+    point(2, abs(m["fps"] - FPS) < 0.1, f"va a {FPS} cuadros por segundo (salió {m['fps']:.2f})")
+    point(2, abs(m["frames"] - LONG * FPS) <= 1, f"no le faltan cuadros (salieron {m['frames']} de {LONG * FPS:.0f})")
     point(2, abs(m["seconds"] - LONG) < 0.1, f"dura {LONG} s (salió {m['seconds']:.2f})")
     for name, at, want in (("primera", 1.0, GREEN), ("segunda", 4.6, ORANGE)):
         got = m["corner"][int(at * m["fps"])]
