@@ -154,4 +154,23 @@ fn main() {
             .map(|w| format!("{:.0}ms@{:.2}", w.0, w.1))
             .collect::<Vec<_>>()
     );
+    if proxies {
+        // Held while it played; now they must go on by themselves.
+        let written = || {
+            std::fs::read_dir(std::path::Path::new(session.path()).join("cache/proxy")).map_or(
+                0,
+                |dir| {
+                    dir.flatten()
+                        .filter(|file| !file.file_name().to_string_lossy().contains(".part"))
+                        .count()
+                },
+            )
+        };
+        let at_once = written();
+        std::thread::sleep(Duration::from_secs(20));
+        println!(
+            "copies written: {at_once} during the play, {} twenty seconds on",
+            written()
+        );
+    }
 }
