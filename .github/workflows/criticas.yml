@@ -1,23 +1,25 @@
 # Las 10 cosas que no pueden fallar (pruebas/TABLA.md). Corre las pruebas del motor en Linux, exporta y mide un video, y corre siete escenarios en el
-# emulador, y al final escribe un semáforo en el resumen de la corrida. No publica nada ni detiene una publicación.
-# Corre sola cuando `espanol` cambia de versión, y a mano en Actions › Criticas (cuando este archivo ya esté en `main`).
+# emulador, y al final escribe un semáforo en el resumen de la corrida. No publica nada, pero release.yml la llama con cada
+# versión nueva y sin todo en verde no publica. En una rama `pruebas-*` corre sola, para revisar un arreglo antes de unirlo.
 name: Criticas
 
 on:
   push:
-    branches: [espanol, 'pruebas-*']
+    branches: ['pruebas-*']
     paths:
       - src/crates/capcraft-android/android/gradle.properties
       - .github/workflows/criticas.yml
       - pruebas/**
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: criticas-${{ github.ref }}
-  cancel-in-progress: true
+  # las de una publicación van aparte y nadie las cancela a medias
+  group: criticas-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.workflow == 'Criticas' }}
 
 jobs:
   motor:

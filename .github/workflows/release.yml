@@ -7,8 +7,12 @@
 #     as it is (a tag v<version> already exists) releases nothing.
 #   - Pushing a version tag (v0.0.1-beta, v0.2.0, v1.0.0-rc.1, …) does the same for that tag.
 #
+# Nothing is published unless the critical checks (criticas.yml, pruebas/TABLA.md) are all green. They run
+# beside the build. A version stopped in red has no tag, so the next push to espanol tries it again, with
+# or without a new version number.
+#
 # A manual run (Actions › Release › Run workflow) is a dry run: it builds the APK at the version in
-# gradle.properties and keeps it as the run's artifact, and releases nothing.
+# gradle.properties, keeps it as the run's artifact, runs the critical checks, and releases nothing.
 #
 # The engine needs two native libraries a phone build cannot fetch from crates.io: FFmpeg, built
 # from source by src/scripts/ffmpeg-mobile.sh (cached, keyed by the script and the NDK), and the
@@ -285,9 +289,37 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release.p12"
 
+  criticas:
+    name: Críticas
+    needs: gate
+    if: needs.gate.outputs.release == 'true'
+    uses: ./.github/workflows/criticas.yml
+
+  # la única puerta: sin las pruebas en verde no hay publicación
+  permiso:
+    name: ¿Se puede publicar?
+    needs: [gate, apk, criticas]
+    if: ${{ !cancelled() && needs.gate.outputs.release == 'true' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          APK: ${{ needs.apk.result }}
+          CRITICAS: ${{ needs.criticas.result }}
+        run: |
+          if [ "$CRITICAS" != success ]; then
+            echo "🔴 **No se publicó:** hay puntos en rojo en el semáforo. La versión anterior sigue como estaba." >>"$GITHUB_STEP_SUMMARY"
+            echo "::error::Semáforo en rojo: esta versión no se publica (ver el semáforo de esta corrida)"
+            exit 1
+          fi
+          if [ "$APK" != success ]; then
+            echo "::error::El APK no se pudo armar"
+            exit 1
+          fi
+          echo "🟢 Semáforo en verde y APK listo: se puede publicar." >>"$GITHUB_STEP_SUMMARY"
+
   release:
     name: GitHub Release
-    needs: apk
+    needs: [apk, permiso]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:

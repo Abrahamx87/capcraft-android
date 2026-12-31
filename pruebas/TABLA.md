@@ -19,11 +19,13 @@ Además corren las pruebas internas del motor (Rust). Existían, pero ningún fl
 
 ## Cómo se corren
 - Antes de unir un arreglo: en una rama que empiece con `pruebas-`, al cambiar algo de `pruebas/`.
-- Solas, cuando la rama `espanol` cambia de versión: `.github/workflows/criticas.yml`. El semáforo sale en el resumen
-  de la corrida: https://github.com/Abrahamx87/capcraft-android/actions/workflows/criticas.yml
+- Con cada versión nueva en `espanol`: `release.yml` arma el APK y corre esta tabla al mismo tiempo. El semáforo sale en
+  el resumen de la corrida: https://github.com/Abrahamx87/capcraft-android/actions/workflows/release.yml
 - Los escenarios viven en `.github/emulator/scenarios/`, y el video de prueba se arma en `.github/emulator/proyecto.py`. `medir.py` mide el video exportado y `test_medir.py`
   comprueba que esa regla detecte sonido tarde, letra tarde, letra que falta y video mudo.
-- **Hoy solo avisan.** No detienen `release.yml`; ese paso lo decide Abraham.
+- **En rojo no se publica.** La versión anterior se queda como estaba. Al subir el arreglo a `espanol` se intenta otra
+  vez, sin cambiar el número de versión.
+- Si el rojo fue de GitHub y no de Exynos (un servidor que no respondió), en la corrida: «Re-run failed jobs».
 
 ## Solo en tu celular
 Los puntos 2 a 4 usan el motor de Exynos en una computadora de GitHub, con otro codificador. El chip de video y la

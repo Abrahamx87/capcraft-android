@@ -74,7 +74,8 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 ### Cómo se publica
 - `.github/workflows/release.yml`: un push a `espanol` que **cambia la versión** en ese `gradle.properties` arma el
   APK firmado, crea la etiqueta `v<versión>` y publica la release (las notas son los commits desde la anterior).
-  Un push que deja la versión igual **no publica nada**. La compilación del motor nativo (Rust, FFmpeg,
+  Un push que deja igual una versión ya publicada **no publica nada**. **Con el semáforo de `pruebas/TABLA.md` en rojo tampoco se
+  publica** (unos 30 min por versión); al subir el arreglo se intenta de nuevo con el mismo número. La compilación del motor nativo (Rust, FFmpeg,
   sherpa-onnx) se guarda en caché para que la release tarde ~6 min en vez de ~12.
 - El actualizador de la app (`update/Updater.kt`, `DeltaPatch.java`) encuentra la release en menos de un minuto y
   baja **solo los bytes que cambiaron** (parches bsdiff) con descargas en varias conexiones. Meta de Abraham: que
@@ -310,7 +311,7 @@ Abraham grabó «Lyric PRO» trabándose. Medido en su video: la línea de tiemp
 - Última versión: 0.0.84 (el rescate al exportar entrega el video completo y nunca uno sin su primer cuadro; antes, 0.0.83: reproducir edits con muchos cortes sin congelarse; antes, 0.0.82: Sustituir como en CapCut: se elige qué pedazo del video entra; antes, 0.0.81: vista previa nítida con videos horizontales y espacio entre palabras; antes, 0.0.80: editar más cómodo, ver «Comodidad al editar»; antes, 0.0.79: la Guía acepta casi cualquier archivo de letra y acomoda con la canción la que no trae tiempos; antes, 0.0.78: la nube baja en paralelo y reanuda; antes, 0.0.77: exportar lee por adelantado; antes, 0.0.76: Empalme en textos y subtítulos: Diferencia y los demás modos de fusión, con «Aplicar a todos los subtítulos»; escenario `fusion` del emulador; antes, 0.0.75: fuego y velas: Encender, letras en llamas con rayos, brasas, destellos y paneles; antes, 0.0.74: los textos ya no se van lejos al dividir o mover una toma; antes, 0.0.73: reproducción de lyrics con muchas letras de luz; antes, 0.0.72: nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
 - **Pruebas críticas (30 dic, rama `pruebas-criticas`):** `criticas.yml` corre las pruebas del motor y siete escenarios, y arma un
   semáforo. `pruebas/exportar_motor.py` exporta a 1080p y 4K y mide el archivo. Escenarios nuevos: `exportar` (salir a media
-  exportación) y `guardar` (matar la app y revisar el proyecto). Solo avisa. El rescate al exportar
+  exportación) y `guardar` (matar la app y revisar el proyecto). En rojo no se publica. El rescate al exportar
   ya entrega el video completo (`decisiones/2026-12-31-rescate-al-exportar.md`).
 - **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**
   0.0.66 línea de tiempo (hecha) →

@@ -1,5 +1,5 @@
 # Diez pruebas críticas y una carpeta de decisiones
-Estado: vigente; falta decidir si un punto en rojo detiene la publicación
+Estado: vigente. Lo de publicar quedó en `2026-12-31-semaforo-frena-la-publicacion.md`
 Decidió: Abraham aprobó la tabla y esta carpeta
 ## Qué se decidió
 Una tabla corta (`pruebas/TABLA.md`) con semáforo, y memoria escrita dentro del repo.
