@@ -35,11 +35,17 @@ jobs:
       RUSTFLAGS: "-C link-arg=-Wl,--allow-multiple-definition"
     steps:
       - uses: actions/checkout@v7
+      # los paquetes de Ubuntu se bajan una vez por versión de la máquina de GitHub
+      - id: maquina
+        run: echo "version=$ImageVersion" >>"$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        with:
+          path: debs
+          key: debs-motor-${{ steps.maquina.outputs.version }}-${{ hashFiles('.github/paquetes.sh') }}
       # el motor pide un FFmpeg más nuevo que el de Ubuntu; la gráfica es por software (lavapipe)
       - name: FFmpeg y Vulkan
         run: |
-          sudo apt-get update >/dev/null
-          sudo apt-get install -y mesa-vulkan-drivers libasound2-dev libclang-dev nasm cmake pkg-config fonts-freefont-ttf >/dev/null
+          .github/paquetes.sh debs mesa-vulkan-drivers libasound2-dev libclang-dev nasm cmake pkg-config fonts-freefont-ttf
           mkdir -p "$RUNNER_TEMP/ffmpeg"
           curl -fsSL --retry 5 https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-gpl-shared-8.1.tar.xz | tar xJ --strip 1 -C "$RUNNER_TEMP/ffmpeg"
           echo "PKG_CONFIG_PATH=$RUNNER_TEMP/ffmpeg/lib/pkgconfig" >>"$GITHUB_ENV"
