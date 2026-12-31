@@ -87,6 +87,14 @@ def run(d):
     by = 600
     strip(d, by)
     d.shot("deslizada")
+    colours = set()
+    for _ in range(12):
+        im = Image.open(d.shot("tira-llena")).convert("RGB")
+        colours = {im.getpixel((x, d.strip + 20)) for x in range(240, 840, 60)}
+        if len(colours) >= 5:
+            break
+        time.sleep(2)
+    must(len(colours) >= 5, f"la tira se llena con los cuadros de ese pedazo ({len(colours)} distintos)")
     want = by / (1080 * 0.69) * 3.0
     d.tap_text("CONFIRMAR", exact=True)
     time.sleep(6)

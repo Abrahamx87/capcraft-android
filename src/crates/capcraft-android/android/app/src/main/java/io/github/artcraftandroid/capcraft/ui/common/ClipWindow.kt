@@ -73,6 +73,9 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
@@ -152,6 +155,8 @@ fun ClipWindow(uri: Uri, clipUs: Long, spanUs: Long, muted: Boolean, onBack: () 
     var headUs by remember(uri) { mutableDoubleStateOf(0.0) }
     var totalUs by remember(uri) { mutableLongStateOf(0L) }
     val frames = remember(uri) { mutableStateMapOf<Int, ImageBitmap>() }
+    // de qué cuadros ya se tiene el exacto
+    val sharp = remember(uri) { mutableSetOf<Int>() }
     val player = remember(uri) { LoopPlayer(muted) }
     val lastStart = (totalUs - span).coerceAtLeast(0L).toDouble()
 
@@ -215,15 +220,21 @@ fun ClipWindow(uri: Uri, clipUs: Long, spanUs: Long, muted: Boolean, onBack: () 
                     }
                     val side = with(density) { 90.dp.roundToPx() }
                     snapshotFlow { visible() }.collectLatest { range ->
-                        for (i in range) {
-                            if (i in frames) continue
+                        // los de dentro del marco primero; de cada uno, el cuadro clave (sale enseguida) y luego el exacto
+                        val middle = (startUs / tileUs).toInt() + TILES / 2
+                        val order = range.sortedBy { abs(it - middle) }
+                        for (exact in listOf(false, true)) for (i in order) {
+                            if (i in sharp || (!exact && i in frames)) continue
+                            currentCoroutineContext().ensureActive()
                             val at = (i * tileUs + tileUs / 2).toLong().coerceIn(0L, (totalUs - 1).coerceAtLeast(0L))
-                            val picture = withContext(Dispatchers.IO) {
-                                runCatching { reader.getScaledFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST, side, side) }.getOrNull()
-                            } ?: continue
+                            val how = if (exact) MediaMetadataRetriever.OPTION_CLOSEST else MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                            // el que ya se empezó se termina y se guarda, aunque la tira se siga moviendo
+                            withContext(Dispatchers.IO + NonCancellable) {
+                                runCatching { reader.getScaledFrameAtTime(at, how, side, side) }.getOrNull()
+                            }?.let { frames[i] = it.asImageBitmap() }
+                            if (exact) sharp += i
                             // de un video largo se quedan los cuadros cercanos nada más
-                            if (frames.size > 160) frames.keys.sortedByDescending { abs(it - i) }.take(60).forEach(frames::remove)
-                            frames[i] = picture.asImageBitmap()
+                            if (frames.size > 160) frames.keys.sortedByDescending { abs(it - i) }.take(60).forEach { far -> frames.remove(far); sharp -= far }
                         }
                     }
                 } finally {

@@ -65,7 +65,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
 - Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
 - Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
-- Versión actual: **0.0.81-beta** (`capcraft.version` y `capcraft.versionCode` en
+- Versión actual: **0.0.82-beta** (`capcraft.version` y `capcraft.versionCode` en
   `src/crates/capcraft-android/android/gradle.properties`).
 
 ### Cómo se publica
@@ -210,6 +210,16 @@ Abraham reportó que se trababa o brincaba al moverla, y que a veces no respond�
 - Probado: escenarios `muchos` y `paneles` del emulador, valores fijados de cada efecto y render con el motor en Linux.
   **Sin probar:** su celular (fluidez con todo encendido y compilación de los efectos en Adreno).
 
+### Sustituir (0.0.82)
+
+- Pedido de Abraham con video comparando con CapCut: tocar un video de la galería abre `ui/common/ClipWindow.kt` (sin
+  círculos ni «Agregar»): el pedazo se repite en grande, con su sonido si el clip lo tiene, y abajo su tira se desliza bajo
+  un marco del largo del clip. La flecha regresa a la galería; CONFIRMAR llama a `replace_media(clip, archivo, inicio)`.
+- El clip conserva lugar, largo y estilo. Con el clip acelerado o lento, el marco vale lo que el clip toma del archivo
+  (`duración × velocidad`). Un video más corto que el clip se queda en su último cuadro, y se avisa. Una foto entra directo,
+  y el clip cambia de clase (video ↔ foto).
+- Escenario `sustituir` del emulador. Falta: el S25 Ultra, sobre todo la rapidez de la tira con videos 4K.
+
 ### Guía de letra (0.0.67)
 - Botón **Guía** en la barra: carga la letra de la canción y dice qué palabras van en cada texto del proyecto. «Poner»
   llena una caja, «Poner todo» la frase, «Siguiente» mueve el cabezal, «Poner toda la letra» llena todo en un solo
@@ -287,7 +297,7 @@ Abraham grabó «Lyric PRO» trabándose. Medido en su video: la línea de tiemp
 - Lo que sigue, también en Concat: cuadros en vuelo en la GPU, conversión a YUV en la GPU (`planar`) y exportar por partes (`parts.rs`).
 
 ### Estado y pendientes (29 dic 2026)
-- Última versión: 0.0.81 (vista previa nítida con videos horizontales y espacio entre palabras; antes, 0.0.80: editar más cómodo, ver «Comodidad al editar»; antes, 0.0.79: la Guía acepta casi cualquier archivo de letra y acomoda con la canción la que no trae tiempos; antes, 0.0.78: la nube baja en paralelo y reanuda; antes, 0.0.77: exportar lee por adelantado; antes, 0.0.76: Empalme en textos y subtítulos: Diferencia y los demás modos de fusión, con «Aplicar a todos los subtítulos»; escenario `fusion` del emulador; antes, 0.0.75: fuego y velas: Encender, letras en llamas con rayos, brasas, destellos y paneles; antes, 0.0.74: los textos ya no se van lejos al dividir o mover una toma; antes, 0.0.73: reproducción de lyrics con muchas letras de luz; antes, 0.0.72: nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
+- Última versión: 0.0.82 (Sustituir como en CapCut: se elige qué pedazo del video entra; antes, 0.0.81: vista previa nítida con videos horizontales y espacio entre palabras; antes, 0.0.80: editar más cómodo, ver «Comodidad al editar»; antes, 0.0.79: la Guía acepta casi cualquier archivo de letra y acomoda con la canción la que no trae tiempos; antes, 0.0.78: la nube baja en paralelo y reanuda; antes, 0.0.77: exportar lee por adelantado; antes, 0.0.76: Empalme en textos y subtítulos: Diferencia y los demás modos de fusión, con «Aplicar a todos los subtítulos»; escenario `fusion` del emulador; antes, 0.0.75: fuego y velas: Encender, letras en llamas con rayos, brasas, destellos y paneles; antes, 0.0.74: los textos ya no se van lejos al dividir o mover una toma; antes, 0.0.73: reproducción de lyrics con muchas letras de luz; antes, 0.0.72: nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
 - **Plan aprobado por Abraham (27 dic), parecido a CapCut en comodidad pero con estilo propio:**
   0.0.66 línea de tiempo (hecha) →
   0.0.67 Guía de letra (hecha, de otro chat) → 0.0.68 paneles (texto, animaciones y efectos con menos toques y miniaturas en movimiento) → velocidad de exportación.
