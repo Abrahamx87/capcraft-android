@@ -24,23 +24,26 @@ use concat_core::time::{FrameRate, Rational};
 use concat_media::decode::{DecodeOptions, Decoder, FrameSource};
 use concat_media::{ColorRange, FrameSink, ScrubWriter};
 
-/// The copy's long side, never more than the file's: coarse, and shown
-/// only while it moves under a finger. A minute of it is about ten
-/// megabytes.
-const LONG_SIDE: u32 = 480;
+/// The copy's short side, never more than the file's: coarse, and shown only
+/// while it moves under a finger. A wide file gets more, as an upright canvas
+/// shows a third of its width blown up: at 270 lines a drag was a smear.
+const SHORT_SIDE_WIDE: u32 = 640;
+const SHORT_SIDE_TALL: u32 = 360;
 /// The copy keeps at most this many frames a second: a drag lands between
 /// them, and the playhead at rest shows the file's own frame.
 const MOST_FPS: i64 = 15;
 /// Each frame's JPEG quantiser, 2 (best) to 31 (worst).
 const QUALITY: u8 = 6;
 
-/// The copy's size for a `width` by `height` file: the long side
-/// [`LONG_SIDE`], or the file's own where that is smaller, the aspect
+/// The copy's size for a `width` by `height` file: the short side
+/// [`SHORT_SIDE_WIDE`] or [`SHORT_SIDE_TALL`], or the file's own where that is smaller, the aspect
 /// kept, both sides even.
 pub fn size_for(width: u32, height: u32) -> (u32, u32) {
     let (width, height) = (width.max(2), height.max(2));
-    let long = width.max(height);
-    let scale = f64::from(LONG_SIDE.min(long)) / f64::from(long);
+    let short = width.min(height);
+    let wide = width > height;
+    let target = if wide { SHORT_SIDE_WIDE } else { SHORT_SIDE_TALL };
+    let scale = f64::from(target.min(short)) / f64::from(short);
     let side = |px: u32| (((f64::from(px) * scale).round() as u32) & !1).max(2);
     (side(width), side(height))
 }
@@ -61,6 +64,7 @@ pub fn rate_for(rate: FrameRate) -> FrameRate {
 pub fn path_for(project: &Path, media: &str, range: Option<ColorRange>) -> Option<PathBuf> {
     let meta = std::fs::metadata(media).ok()?;
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (SHORT_SIDE_WIDE, SHORT_SIDE_TALL).hash(&mut hasher);
     media.hash(&mut hasher);
     meta.len().hash(&mut hasher);
     if let Some(range) = range {
@@ -254,8 +258,8 @@ mod tests {
 
     #[test]
     fn a_scrub_copy_is_small_and_never_larger_than_the_file() {
-        assert_eq!(size_for(3840, 2160), (480, 270));
-        assert_eq!(size_for(1080, 1920), (270, 480));
+        assert_eq!(size_for(3840, 2160), (1138, 640));
+        assert_eq!(size_for(1080, 1920), (360, 640));
         assert_eq!(size_for(320, 180), (320, 180));
         let (w, h) = size_for(1921, 1081);
         assert!(w % 2 == 0 && h % 2 == 0);
@@ -305,7 +309,7 @@ mod tests {
         let copy = path_for(&project, &source, None).expect("a path");
         let info = concat_media::probe(&copy).expect("the copy was written");
         let video = info.video.expect("has pictures");
-        assert_eq!((video.width, video.height), (480, 270));
+        assert_eq!((video.width, video.height), (1138, 640));
         assert_eq!(video.frame_rate, FrameRate::from_int(15));
         let pool = crate::scheduler().pool();
         assert_eq!(

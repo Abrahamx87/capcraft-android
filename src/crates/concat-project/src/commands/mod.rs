@@ -1150,6 +1150,7 @@ impl Command {
                             style.stroke_width,
                             style.line_height,
                             style.tracking,
+                            style.word_spacing,
                             style.max_width,
                             style.max_height,
                         ])
@@ -1232,6 +1233,7 @@ impl Command {
                             style.stroke_width,
                             style.line_height,
                             style.tracking,
+                            style.word_spacing,
                             style.max_width,
                             style.max_height,
                         ])

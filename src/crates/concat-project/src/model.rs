@@ -216,6 +216,11 @@ fn is_unity(value: &f64) -> bool {
     *value == 1.0
 }
 
+/// Whether a dial is at nothing, so it is left out of the document.
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
+}
+
 fn is_false(value: &bool) -> bool {
     !value
 }
@@ -1684,6 +1689,11 @@ pub struct TextStyle {
     /// Extra letter spacing, in the same frame-height fractions as
     /// `font_size`. Zero is the font's natural fit.
     pub tracking: f64,
+    /// Extra room at every space, in the same frame-height fractions, on top
+    /// of `tracking`. Zero is the font's own space; negative closes it, as
+    /// display faces with a wide space need. Not written when it is zero.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub word_spacing: f64,
     /// The widest a line may run, as a fraction of frame width, before its
     /// words wrap onto the next; the stage's side grips set it. Zero - the
     /// default - is no limit: a line is as long as its words. With a limit
@@ -1748,6 +1758,7 @@ impl TextStyle {
         self.stroke_width = finite(self.stroke_width, base.stroke_width).max(0.0);
         self.line_height = finite(self.line_height, base.line_height).max(0.5);
         self.tracking = finite(self.tracking, base.tracking);
+        self.word_spacing = finite(self.word_spacing, base.word_spacing);
         self.window_dim = finite(self.window_dim, base.window_dim).clamp(0.0, 1.0);
         self.window_soften = finite(self.window_soften, base.window_soften).clamp(0.0, 0.05);
         self.max_width = finite(self.max_width, base.max_width).max(0.0);
@@ -1792,6 +1803,7 @@ impl Default for TextStyle {
             background_padding_y: 0.018,
             line_height: 1.2,
             tracking: 0.0,
+            word_spacing: 0.0,
             max_width: 0.0,
             max_height: 0.0,
             runs: Vec::new(),

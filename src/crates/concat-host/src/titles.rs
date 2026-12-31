@@ -897,6 +897,7 @@ fn title_style(style: &TextStyle) -> TitleStyle {
         room: 0.0,
         max_height: style.max_height,
         tracking: style.tracking,
+        word_spacing: style.word_spacing,
         vertical: style.vertical,
         background_shape: concat_text::PlateShape::from_name(&style.background_shape),
         background_outline: style.background_outline.clone(),

@@ -99,11 +99,12 @@ internal fun lookAnimations(vm: EditorViewModel, look: ClipLook, ids: List<Strin
     return batch
 }
 
-/** El estilo con que nacen las letras si el proyecto todavía no tiene textos: Spire blanca al centro, con aparecer y desaparecer. */
+/** El estilo con que nacen las letras si el proyecto todavía no tiene textos: Spire blanca al centro, con las
+ * medidas de CapCut (letras y palabras más juntas que en la fuente), con aparecer y desaparecer. */
 internal fun firstLook(): ClipLook = ClipLook(
     text = JSONObject()
-        .put("fontFamily", "Spire").put("fontSize", 0.107).put("fontWeight", 400).put("color", "#ffffff")
-        .put("align", "center").put("textCase", "upper").put("shadow", true).put("maxWidth", 0.0),
+        .put("fontFamily", "Spire").put("fontSize", 0.102).put("tracking", -0.00128).put("wordSpacing", -0.0117).put("fontWeight", 400).put("color", "#ffffff")
+        .put("align", "center").put("textCase", "upper").put("shadow", false).put("maxWidth", 0.0),
     effects = JSONArray(),
     transform = JSONObject().put("scale", 1.0).put("offsetX", 0.0).put("offsetY", 0.0).put("rotation", 0.0),
     blend = "",

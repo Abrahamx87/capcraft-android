@@ -29,24 +29,28 @@ use concat_media::{ColorRange, EncodeOptions, Encoder, FrameSink, Priority, Rate
 /// 60 frames a second HEVC stutters in software decode, so full HD itself
 /// is included.
 const PIXELS_FOR_PROXY: u64 = 1920 * 1080;
-/// The proxy's long side is the original's divided by this, and never
-/// shorter than [`SHORTEST_LONG_SIDE`].
-const DIVISOR: u32 = 4;
-const SHORTEST_LONG_SIDE: u32 = 960;
+/// The proxy's short side. A wide file fills an upright canvas by its
+/// height, so only a third of its width is seen: at 540 lines, what was
+/// seen was a 304 by 540 picture blown up to the whole screen, and clips cut
+/// from 4K looked worse than the file they came from. Upright files are seen
+/// whole, and 720 across is plenty for them.
+const SHORT_SIDE_WIDE: u32 = 1080;
+const SHORT_SIDE_TALL: u32 = 720;
 
 /// Whether a `width` by `height` file is worth a proxy.
 pub fn wanted(width: u32, height: u32) -> bool {
     u64::from(width) * u64::from(height) >= PIXELS_FOR_PROXY
 }
 
-/// The proxy's size for a `width` by `height` original: the long side a
-/// quarter of the original's, not under [`SHORTEST_LONG_SIDE`] and never
-/// over the original, the aspect kept, both sides even.
+/// The proxy's size for a `width` by `height` original: the short side
+/// [`SHORT_SIDE_WIDE`] or [`SHORT_SIDE_TALL`] and never over the original,
+/// the aspect kept, both sides even.
 pub fn size_for(width: u32, height: u32) -> (u32, u32) {
     let (width, height) = (width.max(2), height.max(2));
-    let long = width.max(height);
-    let target = (long / DIVISOR).max(SHORTEST_LONG_SIDE).min(long);
-    let scale = f64::from(target) / f64::from(long);
+    let short = width.min(height);
+    let wide = width > height;
+    let target = if wide { SHORT_SIDE_WIDE } else { SHORT_SIDE_TALL }.min(short);
+    let scale = f64::from(target) / f64::from(short);
     let side = |px: u32| (((f64::from(px) * scale).round() as u32) & !1).max(2);
     (side(width), side(height))
 }
@@ -66,6 +70,8 @@ pub fn path_for(
 ) -> Option<PathBuf> {
     let meta = std::fs::metadata(media).ok()?;
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    // the size copies are written at: one of another size is written again
+    (SHORT_SIDE_WIDE, SHORT_SIDE_TALL).hash(&mut hasher);
     media.hash(&mut hasher);
     meta.len().hash(&mut hasher);
     if let Some(range) = range {
@@ -352,13 +358,13 @@ mod tests {
     }
 
     #[test]
-    fn a_proxy_is_a_quarter_of_the_long_side_but_never_tiny_or_larger() {
-        assert_eq!(size_for(3840, 2160), (960, 540));
+    fn a_proxy_is_sharp_enough_for_an_upright_canvas_and_never_larger() {
+        assert_eq!(size_for(3840, 2160), (1920, 1080));
         assert_eq!(size_for(7680, 4320), (1920, 1080));
         // A tall file keeps its way up.
-        assert_eq!(size_for(2160, 3840), (540, 960));
-        // A file too small for a quarter gets the floor, never upscaled.
-        assert_eq!(size_for(2560, 1440), (960, 540));
+        assert_eq!(size_for(2160, 3840), (720, 1280));
+        // Never upscaled.
+        assert_eq!(size_for(2560, 1440), (1920, 1080));
         assert_eq!(size_for(640, 480), (640, 480));
         // Odd sizes come out even, and nothing is ever under two.
         let (w, h) = size_for(3841, 2161);
@@ -406,7 +412,7 @@ mod tests {
         let proxy = existing(&project, &source, None).expect("the proxy was written");
         let info = concat_media::probe(&proxy).expect("probes");
         let video = info.video.expect("has pictures");
-        assert_eq!((video.width, video.height), (960, 540));
+        assert_eq!((video.width, video.height), (1920, 1080));
         let pool = crate::scheduler().pool();
         assert_eq!(
             pool.proxy_of(Path::new(&source)).as_deref(),

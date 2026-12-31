@@ -307,6 +307,9 @@ pub struct TitleStyle {
     pub line_height: f64,
     /// Extra advance after every glyph, as a fraction of frame height.
     pub tracking: f64,
+    /// Extra advance after every space on top of `tracking`, as a fraction of
+    /// frame height: negative brings the words closer together.
+    pub word_spacing: f64,
     /// The widest a line may run, as a fraction of frame width, before its
     /// words wrap; zero for no limit. With a limit the block is a box that
     /// wide - a word no line can hold still widens it - and the lines
@@ -1370,6 +1373,7 @@ struct Setter<'a> {
     /// The title's em; a look's is this times its scale.
     em: f32,
     tracking: f32,
+    word_spacing: f32,
     looks: &'a [Look],
     /// Per look, its own face's ascent and descent at the look's size.
     metrics: &'a [(f32, f32)],
@@ -1552,6 +1556,9 @@ impl Setter<'_> {
                         look,
                     ));
                     pen += advance + self.tracking;
+                    if para.text[piece.start + info.cluster as usize..].starts_with(' ') {
+                        pen += self.word_spacing;
+                    }
                 }
             }
         }
@@ -2047,6 +2054,7 @@ fn paint(
     let frame_h = height as f32;
     let em = (style.font_size.clamp(0.005, 1.0) as f32) * frame_h;
     let tracking = style.tracking as f32 * frame_h;
+    let word_spacing = style.word_spacing as f32 * frame_h;
     let line_height = style.line_height.max(0.5) as f32;
 
     // The title's own look and its runs', and which each byte is in.
@@ -2125,6 +2133,7 @@ fn paint(
         faces: &faces,
         em,
         tracking,
+        word_spacing,
         looks: &looks,
         metrics: &metrics,
     };
@@ -2571,6 +2580,7 @@ fn paint_turned(
         background_padding_x: style.background_padding_y * k,
         background_padding_y: style.background_padding_x * k,
         tracking: style.tracking * k,
+        word_spacing: style.word_spacing * k,
         max_width: style.max_height,
         max_height: style.max_width,
         room: 0.0,
@@ -3028,6 +3038,7 @@ mod tests {
             background_padding_y: 0.018,
             line_height: 1.2,
             tracking: 0.0,
+            word_spacing: 0.0,
             max_width: 0.0,
             room: 0.0,
             max_height: 0.0,
@@ -4612,6 +4623,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn word_spacing_moves_words_and_not_letters() {
+        let wide = |content: &str, word_spacing: f64| {
+            let mut title = style(content);
+            title.word_spacing = word_spacing;
+            title.shadow = false;
+            let made = render(&Fonts::new(), &title, 1080, 1920).expect("renders");
+            let lit: Vec<i64> = (0..made.width as i64)
+                .filter(|x| (0..made.height as i64).any(|y| made.rgba[((y * made.width as i64 + x) * 4 + 3) as usize] > 127))
+                .collect();
+            lit[lit.len() - 1] - lit[0]
+        };
+        assert_eq!(wide("UNO", -0.01), wide("UNO", 0.0));
+        let closed = wide("UNO DOS", 0.0) - wide("UNO DOS", -0.01);
+        assert!((18..=21).contains(&closed), "{closed}");
     }
 
     #[test]

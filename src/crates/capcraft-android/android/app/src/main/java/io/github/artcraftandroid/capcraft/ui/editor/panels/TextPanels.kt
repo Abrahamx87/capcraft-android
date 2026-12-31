@@ -1444,6 +1444,15 @@ private fun StylesTab(
                 onDone = { vm.endGesture() },
                 title = "Character",
             )
+            // hay fuentes, como Spire, con el espacio muy ancho: aquí se juntan las palabras sin tocar las letras
+            ValueSlider(
+                value = (style.optDouble("wordSpacing", 0.0) * 1000).toFloat().coerceIn(-20f, 50f),
+                range = -20f..50f,
+                label = { "${it.toInt()}" },
+                onChange = { v -> change("text-words") { put("wordSpacing", v.toInt() / 1000.0) } },
+                onDone = { vm.endGesture() },
+                title = "Palabras",
+            )
             ValueSlider(
                 value = (style.optDouble("lineHeight", 1.2) * 10).toFloat().coerceIn(6f, 30f),
                 range = 6f..30f,
