@@ -23,7 +23,7 @@ def projects():
 
 
 def run(d):
-    PUNTOS[6] = False
+    raise RuntimeError("ensayo: falla puesta a propósito para ver que el semáforo frena")
     sh("adb", "root", check=False)
     time.sleep(5)
     sh("adb", "wait-for-device")
