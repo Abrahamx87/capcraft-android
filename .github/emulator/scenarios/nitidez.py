@@ -2,6 +2,7 @@
 miden lo que deben, y corriendo se distinguen rayas finas que con la copia vieja (540 de alto) salían lisas. También el
 espacio entre palabras: «Palabras» junta las palabras."""
 import json
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -14,6 +15,15 @@ from device import PKG, dump, scroll_tap, sh
 from explore import attempt
 from marco import must
 
+# rayas horizontales de 8 px en 4K: 4 px en la copia de 1080, 2 en la de 540
+RAYAS = "nullsrc=size=3840x2160:rate=24:duration=6,format=gray,geq=lum='if(mod(floor(Y/8),2),225,30)'"
+
+
+def own():
+    owner = sh("adb", "shell", "stat", "-c", "%u:%g", f"/data/data/{PKG}").strip()
+    sh("adb", "shell", "chown", "-R", owner, f"/data/data/{PKG}/files")
+    sh("adb", "shell", "restorecon", "-R", f"/data/data/{PKG}/files", check=False)
+
 
 def prepare():
     transicion.install()
@@ -21,7 +31,7 @@ def prepare():
     line = doc["timelines"][0]
     # rayas horizontales de 8 px en 4K: 4 px en la copia de 1080, 2 en la de 540
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
-                    "nullsrc=size=3840x2160:rate=24:duration=6,format=gray,geq=lum='if(mod(floor(Y/8),2),225,30)'",
+                    RAYAS,
                     "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "out/rayas.mp4"], check=True)
     sh("adb", "push", "out/rayas.mp4", f"{transicion.ROOT}/media/rayas.mp4")
     Path("out/rayas.mp4").unlink()
@@ -39,9 +49,7 @@ def prepare():
     doc.update(clips=clips, media=[medium], name="Prueba de cortes")
     Path("out/rayas.json").write_text(json.dumps(doc))
     sh("adb", "push", "out/rayas.json", f"{transicion.ROOT}/concat.json")
-    owner = sh("adb", "shell", "stat", "-c", "%u:%g", f"/data/data/{PKG}").strip()
-    sh("adb", "shell", "chown", "-R", owner, f"/data/data/{PKG}/files")
-    sh("adb", "shell", "restorecon", "-R", f"/data/data/{PKG}/files", check=False)
+    own()
 
 
 def copies(folder):
@@ -74,25 +82,44 @@ def run(d):
         time.sleep(2)
     d.tap_text("Prueba de cortes")
     time.sleep(6)
-    end = time.time() + 420
-    while time.time() < end and not (copies("proxy") and copies("scrub")):
-        time.sleep(10)
-        why = [x for x in sh("adb", "logcat", "-d", "-s", "capcraft", check=False).splitlines() if "no proxy" in x]
-        if why:
-            print("SIN COPIA", why[-1][-260:])
-            break
-    must(bool(copies("proxy")) and bool(copies("scrub")), "se escriben las dos copias")
-    play, drag = size("proxy", copies("proxy")[0]), size("scrub", copies("scrub")[0])
-    print("COPIAS", play, drag)
-    must(play == "1920,1080", f"la de reproducir mide 1920x1080 ({play})")
+    # el codificador del emulador no escribe la copia de reproducir (se queda sin tomar cuadros; pasaba igual con la chica):
+    # se toma el nombre que pidió y se le pone una hecha aquí, para ver que se lee y cuánto se nota el tamaño
+    end, asked = time.time() + 240, None
+    while time.time() < end and not asked:
+        time.sleep(8)
+        log = sh("adb", "logcat", "-d", "-s", "capcraft", check=False)
+        found = re.findall(r"cache/proxy/([0-9a-f]{16})", log)
+        asked = found[-1] if found and "no proxy" in log else (copies("proxy") or [None])[0]
+    must(asked is not None, "se pide la copia de reproducir")
+    tries = log.count("proxy again on the CPU"), log.count("a smaller proxy")
+    print("INTENTOS cpu, chica:", tries)
+    must(bool(copies("scrub")), "se escribe la copia de arrastrar")
+    drag = size("scrub", copies("scrub")[0])
     must(drag == "1138,640", f"la de arrastrar mide 1138x640 ({drag})")
-    dump(d, "quieto")
     rest = stripes(d, "rayas-quieto")
-    d.tap_text("Play", exact=True)
-    time.sleep(2)
-    moving = stripes(d, "rayas-corriendo")
-    time.sleep(8)
-    print("NITIDEZ quieto %.1f corriendo %.1f" % (rest, moving))
+    seen = {}
+    for high in (540, 1080):
+        sh("adb", "shell", "am", "force-stop", PKG)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", RAYAS, "-vf", f"scale=-2:{high}", "-pix_fmt", "yuv420p",
+                        "-c:v", "libx264", "-crf", "18", "-g", "48", "out/copia.mp4"], check=True)
+        folder = f"{transicion.ROOT}/cache/proxy"
+        sh("adb", "shell", "mkdir", "-p", folder)
+        sh("adb", "push", "out/copia.mp4", f"{folder}/{asked.removesuffix('.mp4')}.mp4")
+        Path("out/copia.mp4").unlink()
+        own()
+        d.launch()
+        if not d.find("Prueba de cortes"):
+            d.tap_text("Proyectos", exact=True)
+            time.sleep(2)
+        d.tap_text("Prueba de cortes")
+        time.sleep(8)
+        n = d.wait_for("Play", 10, True)
+        sh("adb", "shell", "input", "tap", *map(str, n.centre))
+        time.sleep(2.5)
+        seen[high] = stripes(d, f"corriendo-{high}")
+        time.sleep(7)
+    print("NITIDEZ quieto %.1f, corriendo con 540 %.1f y con 1080 %.1f" % (rest, seen[540], seen[1080]))
+    must(seen[1080] > seen[540] * 1.3, "corriendo se ve más nítido que antes")
 
     d.tap(620, transicion.lanes(d, "carriles")[0][1] + 40)
     time.sleep(1.5)

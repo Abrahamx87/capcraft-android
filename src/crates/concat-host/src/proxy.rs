@@ -141,7 +141,20 @@ pub fn ensure(
     let source = media.to_owned();
     let size = size_for(width, height);
     crate::scheduler().submit(Priority::Proxy, move || {
-        match write(&source, &target, size, range) {
+        // A phone's chip can stop part way through, busy with the preview
+        // itself: then the CPU writes the copy, and if it cannot either, a
+        // small one is still far better than none.
+        let made = write(&source, &target, size, range)
+            .or_else(|error| {
+                log::warn!("{source}: proxy again on the CPU: {error}");
+                write_with(&source, &target, size, range, true)
+            })
+            .or_else(|error| {
+                log::warn!("{source}: a smaller proxy: {error}");
+                let half = ((size.0 / 2) & !1, (size.1 / 2) & !1);
+                write_with(&source, &target, half, range, true)
+            });
+        match made {
             Ok(()) => {
                 crate::scheduler()
                     .pool()
@@ -204,8 +217,19 @@ pub fn sweep(project: &Path, keep: &HashSet<PathBuf>) -> usize {
 pub fn write(
     source: &str,
     target: &Path,
+    size: (u32, u32),
+    range: Option<ColorRange>,
+) -> Result<(), String> {
+    write_with(source, target, size, range, false)
+}
+
+/// [`write`], on the CPU's own encoder alone when `software_only`.
+fn write_with(
+    source: &str,
+    target: &Path,
     (width, height): (u32, u32),
     range: Option<ColorRange>,
+    software_only: bool,
 ) -> Result<(), String> {
     let info = concat_media::probe(source).map_err(|error| error.to_string())?;
     let (rate, signal) = info
@@ -244,9 +268,9 @@ pub fn write(
         color_range: ColorRange::Limited,
         // HEVC in ten bits costs the CPU far more than H.264 does; the
         // media engine does it for nothing where there is one.
-        hardware: hdr,
+        hardware: hdr && !software_only,
         threads: 2,
-        software_only: false,
+        software_only,
     };
     let mut encoder = if hdr {
         Encoder::create_hdr(&partial, width, height, rate, &encoding, signal)
