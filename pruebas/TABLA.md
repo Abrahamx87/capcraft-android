@@ -18,6 +18,7 @@ La regla: **con un punto en rojo no se publica versión nueva.** Lo que no se pu
 Además corren las pruebas internas del motor (Rust). Existían, pero ningún flujo de GitHub las corría hasta ahora.
 
 ## Cómo se corren
+- Antes de unir un arreglo: en una rama que empiece con `pruebas-`, al cambiar algo de `pruebas/`.
 - Solas, cuando la rama `espanol` cambia de versión: `.github/workflows/criticas.yml`. El semáforo sale en el resumen
   de la corrida: https://github.com/Abrahamx87/capcraft-android/actions/workflows/criticas.yml
 - Los escenarios viven en `.github/emulator/scenarios/`, y el video de prueba se arma en `.github/emulator/proyecto.py`. `medir.py` mide el video exportado y `test_medir.py`
