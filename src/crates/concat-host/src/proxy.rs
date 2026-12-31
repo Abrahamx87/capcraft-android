@@ -34,7 +34,7 @@ const PIXELS_FOR_PROXY: u64 = 1920 * 1080;
 /// seen was a 304 by 540 picture blown up to the whole screen, and clips cut
 /// from 4K looked worse than the file they came from. Upright files are seen
 /// whole, and 720 across is plenty for them.
-const SHORT_SIDE_WIDE: u32 = 1080;
+const SHORT_SIDE_WIDE: u32 = 540;
 const SHORT_SIDE_TALL: u32 = 720;
 
 /// Whether a `width` by `height` file is worth a proxy.
