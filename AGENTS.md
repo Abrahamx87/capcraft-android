@@ -324,6 +324,10 @@ de Abraham limita cada conexión con GitHub, igual que con `Updater`). Usa el `d
 de git y nada entra al proyecto hasta que llegaron todos. No depende de Android: se prueba en Linux con `kotlinc`. Subir sigue
 siendo uno por uno (cada archivo es un commit).
 
+**Subir con un archivo que GitHub rechaza (0.0.81):** el aviso «La nube cambió mientras subía» salía también con un 422, que no es
+eso: a Abraham lo detuvo en el archivo 1 de 31 de «Psycho - Neton Vega» y la letra nunca se guardó. Ahora el 409 se reintenta con la
+huella nueva, y un archivo con 422 o 413 se salta, se nombra al final y lo demás se sube. **Sin saber:** qué archivo era (sale en el aviso).
+
 **Textos que se iban al final (7:05 en vez de 3:47):** al dividir una toma, cerrar la pista principal la mueve millonésimas
 de segundo; los textos la seguían, chocaban con el de junto y `resolve_moves` mandaba a todo el grupo al primer hueco que lo
 aguantaba. Ahora `linkage.rs` ignora lo que mide menos de 2 ms y acomoda cada seguidor por separado (su carril, otro igual o

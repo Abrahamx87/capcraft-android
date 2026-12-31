@@ -15,8 +15,8 @@ from device import PKG, dump, scroll_tap, sh
 from explore import attempt
 from marco import must
 
-# rayas horizontales de 8 px en 4K: 4 px en la copia de 1080, 2 en la de 540
-RAYAS = "nullsrc=size=3840x2160:rate=24:duration=6,format=gray,geq=lum='if(mod(floor(Y/8),2),225,30)'"
+# rayas horizontales de 4 px en 4K: 2 px en la copia de 1080, un gris liso en la de 540
+RAYAS = "nullsrc=size=3840x2160:rate=24:duration=6,format=gray,geq=lum='if(mod(floor(Y/4),2),225,30)'"
 
 
 def own():
@@ -29,7 +29,7 @@ def prepare():
     transicion.install()
     doc = json.loads(Path("out/pcortes.json").read_text())
     line = doc["timelines"][0]
-    # rayas horizontales de 8 px en 4K: 4 px en la copia de 1080, 2 en la de 540
+    # rayas horizontales de 4 px en 4K: 2 px en la copia de 1080, un gris liso en la de 540
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
                     RAYAS,
                     "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "out/rayas.mp4"], check=True)

@@ -417,6 +417,7 @@ object ExynosCloud {
         class Load(val from: File, val to: String, val label: String)
         val loads = ArrayList<Load>()
         val tooBig = ArrayList<String>()
+        val refused = LinkedHashSet<String>()
         for (sub in listOf("fonts", "media")) {
             File(project, sub).listFiles { f -> f.isFile && !f.name.endsWith(".bajando") }?.sortedBy { it.name }?.forEach { f ->
                 if (f.length() > LARGEST_FILE) tooBig += f.name else loads += Load(f, "$root/$sub/${f.name}", f.name)
@@ -433,8 +434,20 @@ object ExynosCloud {
         pending.forEachIndexed { i, l ->
             meter.label = "Subiendo archivo ${i + 1} de ${pending.size}"
             meter.tell()
-            val sent = putFile(c, l.to, "Exynos: archivo ${l.from.name}", l.from, there[l.to]?.sha, meter::move)
-            if (sent.code !in 200..201) explain(sent, c)
+            var sent = putFile(c, l.to, "Exynos: archivo ${l.from.name}", l.from, there[l.to]?.sha, meter::move)
+            // 409: alguien guardó algo en la nube en ese instante; con la huella de ahora sí entra
+            if (sent.code == 409) {
+                Thread.sleep(1_500)
+                sent = putFile(c, l.to, "Exynos: archivo ${l.from.name}", l.from, tree(c)[l.to]?.sha) {}
+            }
+            // un archivo que GitHub no acepta (422, 413) no detiene lo demás: la edición y la letra se guardan igual
+            if (sent.code == 422 || sent.code == 413) {
+                val why = runCatching { JSONObject(sent.body).optString("message") }.getOrDefault("")
+                android.util.Log.w("ExynosNube", "GitHub no aceptó un archivo de ${l.from.length()} bytes: ${sent.code} $why")
+                refused += l.label
+            } else if (sent.code !in 200..201) {
+                explain(sent, c)
+            }
         }
         job.ensureActive()
         onProgress("Guardando la edición", 1f)
@@ -455,7 +468,8 @@ object ExynosCloud {
         remember(context, project, JSONObject(sent.body).getJSONObject("content").getString("sha"), document)
         Result(
             "\"$name\" ya está guardado en tu nube." +
-                if (tooBig.isEmpty()) "" else " Pesan demasiado y se quedaron solo en el celular: ${tooBig.joinToString()}.",
+                (if (tooBig.isEmpty()) "" else " Pesan demasiado y se quedaron solo en el celular: ${tooBig.joinToString()}.") +
+                (if (refused.isEmpty()) "" else " GitHub no aceptó: ${refused.joinToString()}. Lo demás sí se guardó."),
         )
     }
 
