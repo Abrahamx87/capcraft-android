@@ -1060,7 +1060,7 @@ mod tests {
     /// at the clip's own offset added to them (#512).
     #[test]
     fn a_keyed_title_plays_its_keys_from_a_neutral_base() {
-        let dirs = scratch("a_keyed_titl");
+        let dirs = scratch("a_title_once");
         let mut editor = Editor::new();
         let id = editor
             .apply(Command::AddTextClip {
