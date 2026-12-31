@@ -71,8 +71,13 @@ def run(d):
     spot = play.centre
     d.tap(*spot)
     time.sleep(1)
+    began = time.time()
     must(moves(d, picture), "la imagen corre al reproducir")
-    time.sleep(5)
+    if time.time() - began > 5:
+        # el video de prueba dura 13 s: ya casi acaba, y tocar ahora sería darle play otra vez
+        time.sleep(12)
+        d.tap(*spot)
+    time.sleep(3)
     d.tap(*spot)
     # sin tarjeta gráfica, el cuadro exacto de la pausa tarda varios segundos
     time.sleep(14)
