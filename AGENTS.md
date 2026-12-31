@@ -218,9 +218,9 @@ Abraham reportó que se trababa o brincaba al moverla, y que a veces no respond�
   video vertical, de una toma horizontal solo se ven 304×540 estirados. Ahora 1080 de alto (720 de ancho las verticales), y la
   de arrastrar (`scrub.rs`) 640. El tamaño va en el nombre, así que las copias viejas se rehacen solas al abrir.
   `TextStyle.wordSpacing` (alto del cuadro, como `tracking`): espacio extra en cada espacio; en Texto › Espaciado, «Palabras».
-  La «Spire» de CapCut es la de FontHaus (comercial: R de pata recta, U con dos patas); la nuestra es OPTISpire, otra
+  La «Spire» de CapCut es otra (R de pata recta, U con dos patas); quizá la comercial de FontHaus o GroupType, sin confirmar; la nuestra es OPTISpire, otra
   digitalización con el espacio al doble. Medido en su edit de Omar: tamaño .1021, tracking −.00128, wordSpacing −.0117,
-  sin sombra; marca .0098 y opacidad .66. No copiar la de FontHaus: que él la compre y la importe.
+  sin sombra; marca .0098 y opacidad .66. No copiar la comercial: que él la compre y la importe. Escenario `nitidez` del emulador.
 - **Comodidad al editar (0.0.80).** Abraham hizo un edit en CapCut porque Exynos se le hacía incómodo (cortar, textos,
   transiciones y lentitud). `QuickBar.kt`: barra fija entre la línea de tiempo y las herramientas; sin nada elegido trabaja
   sobre la toma bajo la línea blanca; su alto (`QUICK_HEIGHT`) va sumado en `vm.timelineHeight` para que los paneles la tapen.
