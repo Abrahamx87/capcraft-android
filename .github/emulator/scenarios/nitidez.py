@@ -77,6 +77,10 @@ def run(d):
     end = time.time() + 420
     while time.time() < end and not (copies("proxy") and copies("scrub")):
         time.sleep(10)
+        why = [x for x in sh("adb", "logcat", "-d", "-s", "capcraft", check=False).splitlines() if "no proxy" in x]
+        if why:
+            print("SIN COPIA", why[-1][-260:])
+            break
     must(bool(copies("proxy")) and bool(copies("scrub")), "se escriben las dos copias")
     play, drag = size("proxy", copies("proxy")[0]), size("scrub", copies("scrub")[0])
     print("COPIAS", play, drag)
