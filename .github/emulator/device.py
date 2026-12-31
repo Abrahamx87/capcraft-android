@@ -147,6 +147,9 @@ class Device:
         self.rec_name = name
 
     def stop_recording(self):
+        if not self.rec:
+            return
+        self.rec = None
         subprocess.run(["adb", "shell", "pkill", "-2", "screenrecord"], capture_output=True)
         time.sleep(3)
         sh("adb", "pull", f"/sdcard/{self.rec_name}", str(OUT / self.rec_name), check=False)
@@ -173,6 +176,15 @@ def scroll_tap(d, label, y=2250, exact=True, tries=6):
             d.tap(*n.centre)
             return n
         d.swipe(w * 0.85, y, w * 0.25, y, 250)
+    # el deslizón rápido puede pasarse de un botón: se regresa al inicio y se busca otra vez despacio
+    for _ in range(tries):
+        d.swipe(w * 0.2, y, w * 0.95, y, 200)
+    for _ in range(tries * 3):
+        n = d.find(label, exact)
+        if n and n.box[0] >= w * 0.11 and n.box[2] <= w * 0.86:
+            d.tap(*n.centre)
+            return n
+        d.swipe(w * 0.7, y, w * 0.45, y, 900)
     raise RuntimeError(f"no toolbar item {label!r}: {d.texts()}")
 
 

@@ -28,6 +28,9 @@ jobs:
       CARGO_TERM_COLOR: never
       CARGO_INCREMENTAL: 0
       GGML_NATIVE: "OFF"
+      # en Linux las dos bibliotecas de voz (sherpa-onnx y onnxruntime) van estáticas y repiten piezas; en Android van
+      # aparte y no chocan. Solo afecta a estas pruebas.
+      RUSTFLAGS: "-C link-arg=-Wl,--allow-multiple-definition"
     steps:
       - uses: actions/checkout@v7
       # el motor pide un FFmpeg más nuevo que el de Ubuntu; la gráfica es por software (lavapipe)
@@ -55,8 +58,13 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p ../out
-          cargo test --no-fail-fast -p concat-core -p concat-project -p concat-effects -p concat-text -p concat-media \
-            -p concat-render -p concat-export -p concat-host -p concat-speech -p capcraft-android 2>&1 | tee ../out/motor.txt
+          bad=0
+          # por partes: si una no compila, las demás corren igual
+          for part in "concat-core concat-project concat-effects concat-text" "concat-media concat-render concat-export concat-host" \
+            "concat-speech" "capcraft-android"; do
+            cargo test --no-fail-fast $(printf -- '-p %s ' $part) 2>&1 | tee -a ../out/motor.txt || bad=1
+          done
+          exit $bad
       - uses: actions/upload-artifact@v7
         if: always()
         with:

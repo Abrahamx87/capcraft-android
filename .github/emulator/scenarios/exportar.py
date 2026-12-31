@@ -73,6 +73,12 @@ def point(n, ok, what):
     PUNTOS[n] = PUNTOS.get(n, True) and bool(ok)
 
 
+def stuck():
+    """Lo que dijo el motor si dejó de exportar (primero prueba con el chip y luego sin él)."""
+    log = sh("adb", "logcat", "-d", "-s", "capcraft", check=False)
+    return [line for line in log.splitlines() if "encode failed" in line or "export failed" in line or "export timing" in line]
+
+
 def near(got, want, slack):
     return len(got) == len(want) and all(abs(a - b) <= slack for a, b in zip(got, want))
 
@@ -90,6 +96,8 @@ def run(d):
     time.sleep(6)
     dump(d, "editor")
     before = exports()
+    # la grabación de pantalla ocupa el mismo codificador del emulador que la exportación
+    d.stop_recording()
 
     d.tap_text("Exportar", exact=True)
     if not d.wait_for("%", 40):
@@ -102,9 +110,12 @@ def run(d):
     while time.time() - start < 1200 and not new:
         time.sleep(5)
         new = [f for f in exports() if f not in before]
+        if d.find("Error al exportar") or sum("encode failed" in line for line in stuck()) > 1:
+            break
     took = time.time() - start
     d.shot("fuera-de-la-app")
     point(5, bool(new) and going, f"con la app en segundo plano, el video se termina ({took:.0f} s)")
+    print("MOTOR:", "\n".join(stuck()) or "sin avisos")
     if not new:
         point(2, False, "hay un archivo exportado")
         raise RuntimeError("la exportación no terminó")
