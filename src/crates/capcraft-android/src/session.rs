@@ -1878,30 +1878,36 @@ impl MobileSession {
     }
 
     /// Points a clip at another file (the user's replacement), keeping its
-    /// length, place and look; a sound clip takes only the file's sound.
+    /// length, place and look; a sound clip takes only the file's sound. It
+    /// plays from `start_us` of the file on, or from as late as still fills
+    /// the clip.
     pub fn replace_media(
         &self,
         clip_id: String,
         path: String,
+        start_us: i64,
     ) -> Result<TimelineView, MobileError> {
         let summary = concat_host::media::probe(&path)?;
-        let sound = self
+        let (sound, span) = self
             .lock()
             .session
             .project()
             .active()
             .clips
             .iter()
-            .any(|clip| clip.id == clip_id && clip.kind == ClipKind::Audio);
+            .find(|clip| clip.id == clip_id)
+            .map(|clip| (clip.kind == ClipKind::Audio, clip.duration * clip.speed))
+            .unwrap_or((false, 0.0));
         let item = if sound {
             sound_only(&summary)?
         } else {
             summary.to_new_media()
         };
+        let latest = item.duration.map_or(0.0, |whole| (whole - span).max(0.0));
         self.run(vec![Command::ReplaceClipMedia {
             clip_id,
             item,
-            source_start: Some(0.0),
+            source_start: Some(seconds(start_us).clamp(0.0, latest)),
             enhanced: false,
             offset: 0.0,
         }])

@@ -459,6 +459,7 @@ pub(super) fn apply(
             if project.active().clip(&clip_id).is_none() {
                 return Ok(Outcome::default());
             }
+            let file_kind = item.kind;
             // The copy's bin entry, or the one already there for its path:
             // two clips of one file enhanced in turn share one copy.
             let media_id = match project.media.iter().find(|media| media.path == item.path) {
@@ -493,6 +494,13 @@ pub(super) fn apply(
                 return Ok(Outcome::default());
             };
             let clip = timeline.clip_at_mut(index);
+            // A photo in a video's place, or the other way: the clip is what
+            // it now shows.
+            let kind = match (clip.kind, file_kind) {
+                (ClipKind::Video | ClipKind::Image, MediaKind::Video) => ClipKind::Video,
+                (ClipKind::Video | ClipKind::Image, MediaKind::Image) => ClipKind::Image,
+                (kind, _) => kind,
+            };
             let link = if enhanced {
                 // The original is the one Enhance started from, kept through
                 // a second run on a clip already showing a copy.
@@ -512,6 +520,7 @@ pub(super) fn apply(
             };
             // Bitwise so no assignment is short-circuited away.
             let applied = assign(&mut clip.media_id, media_id.clone())
+                | assign(&mut clip.kind, kind)
                 | source_start.is_some_and(|start| assign(&mut clip.source_start, start.max(0.0)))
                 | assign(&mut clip.enhanced, link);
             if !applied {

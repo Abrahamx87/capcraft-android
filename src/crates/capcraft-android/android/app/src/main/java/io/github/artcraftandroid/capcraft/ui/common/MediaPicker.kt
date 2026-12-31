@@ -85,7 +85,15 @@ class MediaRequest(
     val onCancel: () -> Unit,
     val onPicked: (List<Uri>) -> Unit,
     val onCollage: ((List<Uri>) -> Unit)? = null,
+    val trim: TrimRequest? = null,
 )
+
+/**
+ * For a video that takes a clip's place: how long the clip is and how much of a file it plays, so
+ * which part of the video goes in is chosen before the pick ends. A photo has no parts and goes
+ * straight to the request's own answer.
+ */
+class TrimRequest(val clipUs: Long, val spanUs: Long, val muted: Boolean, val onTrimmed: (Uri, Long) -> Unit)
 
 /**
  * The app's own media picker, drawn over everything while a request is open: the phone's videos
@@ -103,9 +111,10 @@ object MediaPick {
         multiple: Boolean,
         onCancel: () -> Unit = {},
         onCollage: ((List<Uri>) -> Unit)? = null,
+        trim: TrimRequest? = null,
         onPicked: (List<Uri>) -> Unit,
     ) {
-        request = MediaRequest(kinds, multiple, onCancel, onPicked, onCollage)
+        request = MediaRequest(kinds, multiple, onCancel, onPicked, onCollage, trim)
     }
 }
 
@@ -201,12 +210,17 @@ fun MediaPickerHost() {
     val req = MediaPick.request ?: return
     val context = LocalContext.current
     var allowed by remember(req) { mutableStateOf(canRead(context)) }
+    // the video whose part is being chosen, over the grid: going back leaves the grid as it was
+    var trimming by remember(req) { mutableStateOf<Uri?>(null) }
     fun finish(uris: List<Uri>) {
         MediaPick.request = null
         if (uris.isEmpty()) req.onCancel() else req.onPicked(uris)
     }
     val many = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { finish(it) }
-    val one = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { finish(listOfNotNull(it)) }
+    val one = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
+        if (req.trim != null && it != null && context.contentResolver.getType(it)?.startsWith("video/") == true) trimming = it
+        else finish(listOfNotNull(it))
+    }
     val systemPicker: () -> Unit = {
         val type = when (req.kinds) {
             MediaKinds.VIDEO -> ActivityResultContracts.PickVisualMedia.VideoOnly
@@ -221,9 +235,16 @@ fun MediaPickerHost() {
     }
     LaunchedEffect(req) { if (!allowed) ask.launch(permissions()) }
     if (allowed) {
-        MediaPickerPage(req, onClose = { finish(emptyList()) }, onDone = ::finish) { uris ->
+        MediaPickerPage(req, onClose = { finish(emptyList()) }, onDone = ::finish, onTrim = { trimming = it }) { uris ->
             MediaPick.request = null
             req.onCollage?.invoke(uris)
+        }
+    }
+    val uri = trimming
+    if (req.trim != null && uri != null) {
+        ClipWindow(uri, req.trim.clipUs, req.trim.spanUs, req.trim.muted, onBack = { if (allowed) trimming = null else finish(emptyList()) }) { startUs ->
+            MediaPick.request = null
+            req.trim.onTrimmed(uri, startUs)
         }
     }
 }
@@ -235,7 +256,7 @@ fun MediaPickerHost() {
  * first choice.
  */
 @Composable
-private fun MediaPickerPage(req: MediaRequest, onClose: () -> Unit, onDone: (List<Uri>) -> Unit, onCollage: (List<Uri>) -> Unit) {
+private fun MediaPickerPage(req: MediaRequest, onClose: () -> Unit, onDone: (List<Uri>) -> Unit, onTrim: (Uri) -> Unit, onCollage: (List<Uri>) -> Unit) {
     val context = LocalContext.current
     val tabs = when (req.kinds) {
         MediaKinds.VIDEO -> listOf("Videos")
@@ -340,7 +361,9 @@ private fun MediaPickerPage(req: MediaRequest, onClose: () -> Unit, onDone: (Lis
                 ) {
                     items(shown, key = { it.uri.toString() }) { item ->
                         val place = chosen.indexOf(item)
-                        Tile(item, place, imported = item.uri.toString() in imported, onOpen = { previewing = item }, onPick = {
+                        // for a clip's place a tap is the choice: the video's part comes next, on its own page
+                        val straight: (() -> Unit)? = if (req.trim == null) null else ({ if (item.video) onTrim(item.uri) else onDone(listOf(item.uri)) })
+                        Tile(item, place, imported = item.uri.toString() in imported, ring = straight == null, onOpen = straight ?: { previewing = item }, onPick = {
                             when {
                                 !multiple -> onDone(listOf(item.uri))
                                 place >= 0 -> chosen.remove(item)
@@ -431,7 +454,7 @@ private fun shadowed(size: Int) = Type.Small.copy(
  * The ring chooses it; anywhere else opens it large first, as the reference's picker does.
  */
 @Composable
-private fun Tile(item: Item, place: Int, imported: Boolean, onOpen: () -> Unit, onPick: () -> Unit) {
+private fun Tile(item: Item, place: Int, imported: Boolean, ring: Boolean, onOpen: () -> Unit, onPick: () -> Unit) {
     Box(Modifier.fillMaxWidth().aspectRatio(1f).clickable(onClick = onOpen)) {
         Thumb(item, Modifier.fillMaxSize())
         if (place >= 0) Box(Modifier.fillMaxSize().background(Color(0x7A06343A)))
@@ -448,7 +471,7 @@ private fun Tile(item: Item, place: Int, imported: Boolean, onOpen: () -> Unit, 
             Text(clock(item.durationMs), style = shadowed(12), modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 4.dp))
         }
         // the ring, with room round it for a thumb
-        Box(Modifier.align(Alignment.TopEnd).size(40.dp).clickable(onClick = onPick), contentAlignment = Alignment.Center) {
+        if (ring) Box(Modifier.align(Alignment.TopEnd).size(40.dp).clickable(onClick = onPick), contentAlignment = Alignment.Center) {
             Box(
                 Modifier.size(20.dp).clip(CircleShape)
                     .then(if (place >= 0) Modifier.background(Palette.Accent) else Modifier.border(1.5.dp, Color.White, CircleShape)),
