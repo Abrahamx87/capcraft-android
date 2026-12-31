@@ -4631,7 +4631,7 @@ mod tests {
             let mut title = style(content);
             title.word_spacing = word_spacing;
             title.shadow = false;
-            let made = render(&Fonts::new(), &title, 1080, 1920).expect("renders");
+            let made = render_frame(&Fonts::new(), &title, 1080, 1920).expect("renders");
             let lit: Vec<i64> = (0..made.width as i64)
                 .filter(|x| (0..made.height as i64).any(|y| made.rgba[((y * made.width as i64 + x) * 4 + 3) as usize] > 127))
                 .collect();
