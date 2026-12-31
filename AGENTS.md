@@ -68,7 +68,7 @@ Se le acabó la suscripción de CapCut y no la va a pagar: Exynos es su editor p
 - **Toda su versión vive en la rama `espanol`** (la rama `main` es la del proyecto original; no trabajes ahí).
 - Releases (APK): https://github.com/Abrahamx87/capcraft-android/releases
 - Compilaciones: https://github.com/Abrahamx87/capcraft-android/actions
-- Versión actual: **0.0.83-beta** (`capcraft.version` y `capcraft.versionCode` en
+- Versión actual: **0.0.84-beta** (`capcraft.version` y `capcraft.versionCode` en
   `src/crates/capcraft-android/android/gradle.properties`).
 
 ### Cómo se publica
@@ -307,7 +307,7 @@ Abraham grabó «Lyric PRO» trabándose. Medido en su video: la línea de tiemp
 - Lo que sigue, también en Concat: cuadros en vuelo en la GPU, conversión a YUV en la GPU (`planar`) y exportar por partes (`parts.rs`).
 
 ### Estado y pendientes (29 dic 2026)
-- Última versión: 0.0.83 (reproducir edits con muchos cortes sin congelarse; antes, 0.0.82: Sustituir como en CapCut: se elige qué pedazo del video entra; antes, 0.0.81: vista previa nítida con videos horizontales y espacio entre palabras; antes, 0.0.80: editar más cómodo, ver «Comodidad al editar»; antes, 0.0.79: la Guía acepta casi cualquier archivo de letra y acomoda con la canción la que no trae tiempos; antes, 0.0.78: la nube baja en paralelo y reanuda; antes, 0.0.77: exportar lee por adelantado; antes, 0.0.76: Empalme en textos y subtítulos: Diferencia y los demás modos de fusión, con «Aplicar a todos los subtítulos»; escenario `fusion` del emulador; antes, 0.0.75: fuego y velas: Encender, letras en llamas con rayos, brasas, destellos y paneles; antes, 0.0.74: los textos ya no se van lejos al dividir o mover una toma; antes, 0.0.73: reproducción de lyrics con muchas letras de luz; antes, 0.0.72: nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
+- Última versión: 0.0.84 (el rescate al exportar entrega el video completo y nunca uno sin su primer cuadro; antes, 0.0.83: reproducir edits con muchos cortes sin congelarse; antes, 0.0.82: Sustituir como en CapCut: se elige qué pedazo del video entra; antes, 0.0.81: vista previa nítida con videos horizontales y espacio entre palabras; antes, 0.0.80: editar más cómodo, ver «Comodidad al editar»; antes, 0.0.79: la Guía acepta casi cualquier archivo de letra y acomoda con la canción la que no trae tiempos; antes, 0.0.78: la nube baja en paralelo y reanuda; antes, 0.0.77: exportar lee por adelantado; antes, 0.0.76: Empalme en textos y subtítulos: Diferencia y los demás modos de fusión, con «Aplicar a todos los subtítulos»; escenario `fusion` del emulador; antes, 0.0.75: fuego y velas: Encender, letras en llamas con rayos, brasas, destellos y paneles; antes, 0.0.74: los textos ya no se van lejos al dividir o mover una toma; antes, 0.0.73: reproducción de lyrics con muchas letras de luz; antes, 0.0.72: nombres completos y portadas que se distinguen; antes, 0.0.71: menús amigables, pestaña Nube, Exportar por destino). Falta que Abraham la pruebe en su S25 Ultra.
 - **Pruebas críticas (30 dic, rama `pruebas-criticas`):** `criticas.yml` corre las pruebas del motor y siete escenarios, y arma un
   semáforo. `pruebas/exportar_motor.py` exporta a 1080p y 4K y mide el archivo. Escenarios nuevos: `exportar` (salir a media
   exportación) y `guardar` (matar la app y revisar el proyecto). Solo avisa. El rescate al exportar
